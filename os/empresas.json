@@ -3,17 +3,39 @@
   "empresas": [
     {
       "slug": "agencia",
-      "d1": { "nombre": "juancitoads-os-agencia", "id": "52aa95bb-6fc8-4a88-990e-f600280a8c3e" },
+      "d1": {
+        "nombre": "juancitoads-os-agencia",
+        "id": "52aa95bb-6fc8-4a88-990e-f600280a8c3e"
+      },
       "r2": "juancitoads-os-agencia-archivos",
-      "hosts": ["agencia.juancitoads.com"],
+      "hosts": [
+        "agencia.juancitoads.com"
+      ],
       "etapa": "general"
     },
     {
       "slug": "prueba",
-      "d1": { "nombre": "juancitoads-os-prueba", "id": "b853fa65-8a50-42d7-a8d9-49f553887440" },
+      "d1": {
+        "nombre": "juancitoads-os-prueba",
+        "id": "b853fa65-8a50-42d7-a8d9-49f553887440"
+      },
       "r2": "juancitoads-os-prueba-archivos",
-      "hosts": ["prueba.juancitoads.com"],
+      "hosts": [
+        "prueba.juancitoads.com"
+      ],
       "etapa": "canario"
+    },
+    {
+      "slug": "demo",
+      "d1": {
+        "nombre": "juancitoads-os-demo",
+        "id": "f84e11a0-cef0-491a-b25f-f4a63fd3fe78"
+      },
+      "r2": "juancitoads-os-demo-archivos",
+      "hosts": [
+        "demo.juancitoads.com"
+      ],
+      "etapa": "general"
     }
   ]
 }

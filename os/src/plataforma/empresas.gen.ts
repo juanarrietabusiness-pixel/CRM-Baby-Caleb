@@ -25,5 +25,14 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
       "prueba.juancitoads.com"
     ],
     "etapa": "canario"
+  },
+  {
+    "slug": "demo",
+    "d1": "DB_DEMO",
+    "r2": "ARCHIVOS_DEMO",
+    "hosts": [
+      "demo.juancitoads.com"
+    ],
+    "etapa": "general"
   }
 ];

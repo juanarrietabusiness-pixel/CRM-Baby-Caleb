@@ -49,3 +49,14 @@ migrations_dir = "migrations/empresa"
 [[r2_buckets]]
 binding = "ARCHIVOS_PRUEBA"
 bucket_name = "juancitoads-os-prueba-archivos"
+
+# ── demo (general) ──
+[[d1_databases]]
+binding = "DB_DEMO"
+database_name = "juancitoads-os-demo"
+database_id = "f84e11a0-cef0-491a-b25f-f4a63fd3fe78"
+migrations_dir = "migrations/empresa"
+
+[[r2_buckets]]
+binding = "ARCHIVOS_DEMO"
+bucket_name = "juancitoads-os-demo-archivos"
