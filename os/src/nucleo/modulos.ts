@@ -50,9 +50,35 @@ export const MODULOS: readonly Modulo[] = [
       { etiqueta: "Igualas", ruta: "/articulos?tipo=iguala" },
     ],
   },
-  { id: "ventas", nombre: "Ventas", icono: "handshake", descripcion: "Cotización, pedido, kits, descuentos con clave e igualas.", fase: 1, disponible: false, porDefecto: true, menu: [] },
-  { id: "facturacion", nombre: "Facturación", icono: "receipt-text", descripcion: "Facturas, notas de crédito, cobros y factura electrónica.", fase: 1, disponible: false, porDefecto: true, menu: [] },
-  { id: "gastos", nombre: "Gastos", icono: "wallet", descripcion: "Facturas de proveedor, gastos y reembolsos; foto del recibo.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  {
+    id: "ventas", nombre: "Ventas", icono: "handshake", descripcion: "Cotizaciones, ventas confirmadas, descuentos con tope e igualas mensuales.",
+    fase: 1, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Cotizaciones y ventas", ruta: "/ventas" },
+      { etiqueta: "Abiertas", ruta: "/ventas?estado=abiertas" },
+      { etiqueta: "Igualas", ruta: "/igualas" },
+    ],
+  },
+  {
+    id: "facturacion", nombre: "Facturación", icono: "receipt-text", descripcion: "Facturas, notas de crédito, cobros validados por una persona y cuentas por cobrar.",
+    fase: 1, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Facturas", ruta: "/facturas" },
+      { etiqueta: "Por cobrar", ruta: "/facturas?vista=por_cobrar" },
+      { etiqueta: "Borradores", ruta: "/facturas?vista=borradores" },
+      { etiqueta: "Cobros", ruta: "/cobros" },
+      { etiqueta: "Notas de crédito", ruta: "/facturas?vista=notas_credito" },
+      { etiqueta: "Quién debe", ruta: "/facturas/por-cobrar" },
+    ],
+  },
+  {
+    id: "gastos", nombre: "Gastos", icono: "wallet", descripcion: "Facturas de proveedor y gastos, con foto del recibo y categorías fijas.",
+    fase: 1, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Gastos", ruta: "/gastos" },
+      { etiqueta: "Por pagar", ruta: "/gastos?estado=por_pagar" },
+    ],
+  },
   { id: "crm", nombre: "Conversaciones", icono: "messages-square", descripcion: "Chatbot CRM: WhatsApp, Instagram y Facebook, oportunidades y vendedoras.", fase: 1, disponible: false, porDefecto: true, menu: [] },
   { id: "conocimiento", nombre: "Conocimiento", icono: "book-open", descripcion: "Lo que el bot sabe, en fichas que usted edita.", fase: 1, disponible: false, porDefecto: true, menu: [] },
   { id: "contabilidad", nombre: "Contabilidad", icono: "landmark", descripcion: "Cierre de mes, estados, ITBMS y renta del año.", fase: 2, disponible: false, porDefecto: true, menu: [] },

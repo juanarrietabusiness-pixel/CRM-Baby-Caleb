@@ -6,6 +6,7 @@ import { ErrorUsuario } from "../nucleo/errores";
 import { anotar } from "../nucleo/bitacora";
 import type { Accion } from "./registro";
 import { CATALOGO } from "./catalogo";
+import { frenoPuesto } from "./sistema";
 
 export type Resultado<S = unknown> =
   | { ok: true; datos: S }
@@ -76,6 +77,12 @@ export async function ejecutarAccion(
   }
   if (a.soloPanel && ctx.canal !== "panel" && !opciones.confirmada) {
     return { ok: false, codigo: "prohibido", mensaje: "Esto solo se puede hacer desde el panel, por una persona." };
+  }
+
+  // Freno de emergencia: con el freno puesto, el agente y MCP solo leen.
+  const pideMaquinaAntes = ctx.canal !== "panel" || ctx.usuario.rol === "agente";
+  if (a.escribe && pideMaquinaAntes && !opciones.confirmada && frenoPuesto(empresa)) {
+    return { ok: false, codigo: "bloqueado", mensaje: "El freno de emergencia está puesto: por ahora nada se cambia desde aquí. Una persona lo quita en Ajustes." };
   }
 
   const p = a.entrada.safeParse(argumentos ?? {});

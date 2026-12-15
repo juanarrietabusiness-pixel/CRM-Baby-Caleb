@@ -1,0 +1,159 @@
+import { z } from "zod";
+import { accion } from "./registro";
+import type { Empresa } from "../nucleo/empresa";
+import { hoyPanama, todos, uno } from "../nucleo/db";
+import { ErrorUsuario } from "../nucleo/errores";
+import { sentenciaBitacora } from "../nucleo/bitacora";
+import { avisosPara } from "../nucleo/avisos";
+import { FECHA } from "../nucleo/lineas";
+import { TODOS } from "../nucleo/roles";
+
+/** ¿Está puesto el freno de emergencia? Con freno, ni el agente ni MCP cambian nada. */
+export function frenoPuesto(e: Empresa): boolean {
+  return (e.ajustes.sistema as { freno?: boolean } | undefined)?.freno === true;
+}
+
+export interface AjustesVentas {
+  descuento_max: number;
+  dias_validez: number;
+}
+export interface AjustesFacturacion {
+  dias_credito: number;
+  pie: string;
+  datos_pago: string;
+}
+
+export function ajustesVentas(e: Empresa): AjustesVentas {
+  const a = (e.ajustes.ventas ?? {}) as Partial<AjustesVentas>;
+  return { descuento_max: a.descuento_max ?? 10, dias_validez: a.dias_validez ?? 15 };
+}
+export function ajustesFacturacion(e: Empresa): AjustesFacturacion {
+  const a = (e.ajustes.facturacion ?? {}) as Partial<AjustesFacturacion>;
+  return { dias_credito: a.dias_credito ?? 15, pie: a.pie ?? "", datos_pago: a.datos_pago ?? "" };
+}
+
+export const accionesSistema = [
+  accion({
+    id: "sistema.freno",
+    modulo: "ajustes",
+    titulo: "Freno de emergencia",
+    descripcion: "Pone o quita el freno: con el freno puesto, el agente y las llaves de MCP solo pueden leer; nada se crea ni se cambia hasta que una persona lo quite.",
+    roles: ["gerencia", "administrador"],
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ puesto: z.boolean(), motivo: z.string().trim().max(300).optional() }),
+    ejecutar: async (ctx, e, emp) => {
+      const ajustes = { ...emp.ajustes, sistema: { ...(emp.ajustes.sistema ?? {}), freno: e.puesto } };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify(ajustes), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: e.puesto ? "freno_puesto" : "freno_quitado", ...(e.motivo ? { motivo: e.motivo } : {}) }),
+      ]);
+      return { freno: e.puesto };
+    },
+  }),
+  accion({
+    id: "periodo.cerrar",
+    modulo: "ajustes",
+    titulo: "Cerrar el mes (fecha de bloqueo)",
+    descripcion:
+      "Cierra lo de esa fecha y antes: ya no se crean, publican, anulan ni corrigen facturas, cobros ni gastos con esas fechas. No se cierra si quedan borradores o cobros sin validar en el periodo. Reabrir (una fecha anterior) solo lo hace Administración, con motivo.",
+    roles: ["contador", "gerencia", "administrador"],
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ hasta: FECHA.describe("Último día cerrado, p. ej. 2027-01-31."), motivo: z.string().trim().max(300).optional() }),
+    ejecutar: async (ctx, e, emp) => {
+      if (e.hasta >= hoyPanama(ctx.ahora)) throw new ErrorUsuario("Solo se cierra un periodo que ya terminó.");
+      const reabre = !!emp.fecha_bloqueo && e.hasta < emp.fecha_bloqueo;
+      if (reabre && ctx.usuario.rol !== "administrador") throw new ErrorUsuario("Reabrir un periodo cerrado lo hace solo Administración.", "prohibido");
+      if (reabre && !e.motivo) throw new ErrorUsuario("Escriba por qué se reabre el periodo.");
+      if (!reabre) {
+        const borradores = (await uno<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM facturas WHERE estado = 'borrador' AND fecha <= ?", e.hasta))?.n ?? 0;
+        const cobros = (await uno<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM cobros WHERE estado = 'propuesto' AND fecha <= ?", e.hasta))?.n ?? 0;
+        if (borradores || cobros) {
+          const partes = [borradores ? `${borradores} factura${borradores === 1 ? "" : "s"} en borrador` : "", cobros ? `${cobros} cobro${cobros === 1 ? "" : "s"} sin validar` : ""].filter(Boolean);
+          throw new ErrorUsuario(`Antes de cerrar, resuelva ${partes.join(" y ")} con fecha hasta el ${e.hasta}.`, "conflicto");
+        }
+      }
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET fecha_bloqueo = ?, actualizada_en = ? WHERE id = 1").bind(e.hasta, ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: reabre ? "periodo_reabierto" : "periodo_cerrado", antes: { fecha_bloqueo: emp.fecha_bloqueo }, despues: { fecha_bloqueo: e.hasta }, ...(e.motivo ? { motivo: e.motivo } : {}) }),
+      ]);
+      return { fecha_bloqueo: e.hasta };
+    },
+  }),
+  accion({
+    id: "ventas.ajustes",
+    modulo: "ventas",
+    titulo: "Ajustes de ventas",
+    descripcion: "Tope de descuento que un vendedor puede dar sin Gerencia (en %) y días que vale una cotización.",
+    roles: ["gerencia", "administrador"],
+    escribe: true,
+    entrada: z.object({ descuento_max: z.number().min(0).max(100).optional(), dias_validez: z.number().int().min(1).max(180).optional() }),
+    ejecutar: async (ctx, e, emp) => {
+      const antes = ajustesVentas(emp);
+      const nuevo = { ...antes, ...Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)) };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify({ ...emp.ajustes, ventas: nuevo }), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "ajustes_ventas", antes, despues: nuevo }),
+      ]);
+      return nuevo;
+    },
+  }),
+  accion({
+    id: "facturacion.ajustes",
+    modulo: "facturacion",
+    titulo: "Ajustes de facturación",
+    descripcion: "Días de crédito por defecto, los datos para pagar (cuenta bancaria, Yappy) y el pie que sale en cada factura.",
+    roles: ["gerencia", "administrador"],
+    escribe: true,
+    entrada: z.object({
+      dias_credito: z.number().int().min(0).max(120).optional(),
+      datos_pago: z.string().trim().max(600).optional().describe("Cómo le pagan: banco, tipo y número de cuenta, Yappy…"),
+      pie: z.string().trim().max(600).optional(),
+    }),
+    ejecutar: async (ctx, e, emp) => {
+      const antes = ajustesFacturacion(emp);
+      const nuevo = { ...antes, ...Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)) };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify({ ...emp.ajustes, facturacion: nuevo }), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "ajustes_facturacion", antes, despues: nuevo }),
+      ]);
+      return nuevo;
+    },
+  }),
+  accion({
+    id: "avisos.ver",
+    modulo: "inicio",
+    titulo: "Mis avisos",
+    descripcion: "Lo que espera a una persona de su rol: cobros por validar y otros avisos sin atender.",
+    roles: TODOS,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => avisosPara(ctx.db, ctx.usuario.rol, 50),
+  }),
+  accion({
+    id: "avisos.atender",
+    modulo: "inicio",
+    titulo: "Dar un aviso por visto",
+    descripcion: "Quita un aviso de la lista (no cambia nada más).",
+    roles: TODOS,
+    escribe: true,
+    entrada: z.object({ id: z.string().min(3) }),
+    ejecutar: async (ctx, e) => {
+      const r = await ctx.db.prepare("UPDATE avisos SET atendido = 1 WHERE id = ? AND (',' || para_roles || ',') LIKE ?").bind(e.id, `%,${ctx.usuario.rol},%`).run();
+      if (!r.meta.changes) throw new ErrorUsuario("No encontré ese aviso.", "no_encontrado");
+      return { id: e.id, atendido: true };
+    },
+  }),
+];
+
+export async function contarPendientesFinanzas(db: D1Database) {
+  const r = await todos<{ k: string; n: number; s: number }>(
+    db,
+    `SELECT 'por_validar' AS k, COUNT(*) AS n, COALESCE(SUM(monto), 0) AS s FROM cobros WHERE estado = 'propuesto'
+     UNION ALL SELECT 'borradores', COUNT(*), COALESCE(SUM(total), 0) FROM facturas WHERE estado = 'borrador'
+     UNION ALL SELECT 'por_cobrar', COUNT(*), COALESCE(SUM(total - pagado - acreditado), 0) FROM facturas WHERE estado = 'publicada' AND tipo = 'factura' AND total - pagado - acreditado > 0`,
+  );
+  const m = Object.fromEntries(r.map((x) => [x.k, { n: x.n, s: x.s }]));
+  return { por_validar: m.por_validar ?? { n: 0, s: 0 }, borradores: m.borradores ?? { n: 0, s: 0 }, por_cobrar: m.por_cobrar ?? { n: 0, s: 0 } };
+}

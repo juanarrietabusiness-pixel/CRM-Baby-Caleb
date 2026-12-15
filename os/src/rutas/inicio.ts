@@ -12,6 +12,9 @@ import { formatoDinero } from "../nucleo/dinero";
 import { celularBonito } from "../nucleo/formatos";
 import { REQUISITOS } from "../plataforma/requisitos";
 import { sentenciaBitacora } from "../nucleo/bitacora";
+import { avisosPara } from "../nucleo/avisos";
+import { contarPendientesFinanzas } from "../acciones/sistema";
+import { verArchivo } from "../acciones/archivos";
 
 export const inicio = new Hono<App>();
 
@@ -29,6 +32,7 @@ inicio.get("/", async (c) => {
        FROM notas_actividades n WHERE n.tipo = 'tarea' AND n.hecha = 0 ORDER BY n.vence IS NULL, n.vence LIMIT 6`,
   );
   const enc = (id: string) => moduloEncendido(e, id);
+  const avisos = await avisosPara(c.get("db"), marco.usuario.rol, 8);
   const rol = marco.usuario.rol;
   const manda = rol === "gerencia" || rol === "administrador";
 
@@ -36,7 +40,8 @@ inicio.get("/", async (c) => {
   if (enc("contactos")) rapidos.push(h`<a class="rapido" href="/contactos/nuevo?cliente=1">${ico("user-plus", 20)} Nuevo cliente</a>`);
   if (enc("articulos") && manda) rapidos.push(h`<a class="rapido" href="/articulos/nuevo">${ico("package", 20)} Nuevo producto o servicio</a>`);
   if (enc("ventas")) rapidos.push(h`<a class="rapido" href="/ventas/nueva">${ico("file-text", 20)} Nueva cotización</a>`);
-  if (enc("facturacion")) rapidos.push(h`<a class="rapido" href="/cobros/nuevo">${ico("wallet", 20)} Registrar cobro</a>`);
+  if (enc("facturacion") && rol !== "contador") rapidos.push(h`<a class="rapido" href="/facturas?vista=por_cobrar">${ico("banknote", 20)} Registrar cobro</a>`);
+  if (enc("gastos") && ["caja", "contador", "gerencia", "administrador"].includes(rol)) rapidos.push(h`<a class="rapido" href="/gastos/nuevo">${ico("wallet", 20)} Nuevo gasto</a>`);
   rapidos.push(h`<a class="rapido" href="/guia">${ico("compass", 20)} ¿Dónde se hace…?</a>`);
 
   const tarjetas: Html[] = [];
@@ -46,6 +51,12 @@ inicio.get("/", async (c) => {
   }
   if (enc("articulos")) tarjetas.push(h`<a class="contador" href="/articulos"><span class="num">${n.articulos ?? 0}</span><span class="que">${ico("package", 14)} ${e.modo === "servicios" ? "Servicios" : e.modo === "productos" ? "Productos" : "Productos y servicios"}</span></a>`);
   tarjetas.push(h`<div class="contador"><span class="num">${n.tareas_abiertas ?? 0}</span><span class="que">${ico("list-checks", 14)} Tareas abiertas</span></div>`);
+  if (enc("facturacion")) {
+    const f = await contarPendientesFinanzas(c.get("db"));
+    if (["caja", "gerencia", "administrador"].includes(rol)) tarjetas.push(h`<a class="contador" href="/cobros?estado=propuesto" style="${f.por_validar.n > 0 ? "border-color:var(--warn)" : ""}"><span class="num">${f.por_validar.n}</span><span class="que">${ico("banknote", 14)} Cobros por validar</span></a>`);
+    tarjetas.push(h`<a class="contador" href="/facturas/por-cobrar"><span class="num" style="font-size:22px">${formatoDinero(f.por_cobrar.s)}</span><span class="que">${ico("receipt-text", 14)} Por cobrar (${f.por_cobrar.n})</span></a>`);
+    if (f.borradores.n) tarjetas.push(h`<a class="contador" href="/facturas?vista=borradores"><span class="num">${f.borradores.n}</span><span class="que">${ico("file-text", 14)} Facturas en borrador</span></a>`);
+  }
   if (manda) tarjetas.push(h`<a class="contador" href="/ajustes/por-confirmar" style="${(n.por_confirmar ?? 0) > 0 ? "border-color:var(--warn)" : ""}"><span class="num">${n.por_confirmar ?? 0}</span><span class="que">${ico("shield-check", 14)} Por confirmar</span></a>`);
 
   const proximos = MODULOS.filter((m) => !m.disponible).slice(0, 4);
@@ -72,6 +83,12 @@ inicio.get("/", async (c) => {
             : vacio("list-checks", "Nada pendiente", "Las tareas que anote en el hilo de una ficha aparecen aquí.")
         }
       </section>
+      ${avisos.length ? h`<section class="tarjeta" aria-labelledby="t-avisos">
+        <div class="tarjeta-titulo" id="t-avisos">${ico("bell", 18)} Avisos para usted</div>
+        <div style="display:flex;flex-direction:column;gap:8px">${avisos.map((a) => h`<div class="ficha-mini" style="flex-direction:row;align-items:center;gap:10px">
+          <a href="${a.enlace ?? "/"}" style="flex:1;color:inherit">${a.texto}<br><span class="ayuda-texto" style="font-size:12px">${cuando(a.creado_en)}</span></a>
+          <form method="post" action="/avisos/${a.id}/visto"><button class="btn btn-icono" aria-label="Dar por visto">${ico("check", 16)}</button></form></div>`)}</div>
+      </section>` : ""}
       <section class="tarjeta" aria-labelledby="t-viene">
         <div class="tarjeta-titulo" id="t-viene">${ico("sparkles", 18)} Lo que viene</div>
         <p class="ayuda-texto" style="margin-bottom:10px">El sistema crece por fases. Cada módulo se enciende en Ajustes cuando llega.</p>
@@ -154,6 +171,26 @@ inicio.post("/notas/:id/hecha", async (c) => {
 });
 
 // ── Logo de la empresa (R2 propio) ────────────────────────────────────────
+inicio.post("/avisos/:id/visto", async (c) => {
+  await correrAccion(c, "avisos.atender", { id: c.req.param("id") });
+  return ir(c, "/");
+});
+
+/** Cabeceras para servir un archivo subido sin que pueda ejecutar nada (un SVG o un PDF raro). */
+const CABECERAS_ARCHIVO = { "cache-control": "private, max-age=300", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" };
+
+/** Un respaldo (recibo, comprobante). Lo ven quienes ven el gasto o el cobro. */
+inicio.get("/archivos/:id{arc_[a-z0-9]+}", async (c) => {
+  const rol = c.get("marco").usuario.rol;
+  if (rol === "vendedor") return c.notFound();
+  const a = await verArchivo(c.get("db"), c.req.param("id"));
+  if (!a) return c.notFound();
+  const obj = await c.get("r2").get(a.clave_r2);
+  if (!obj) return c.notFound();
+  const nombre = a.nombre.replace(/[^\w.\- ]+/g, "_");
+  return new Response(obj.body, { headers: { ...CABECERAS_ARCHIVO, "content-type": a.tipo_mime, "content-disposition": `inline; filename="${nombre}"` } });
+});
+
 inicio.get("/archivos/logo", async (c) => {
   const e = c.get("marco").empresa;
   if (!e.logo_archivo) return c.notFound();
@@ -161,7 +198,7 @@ inicio.get("/archivos/logo", async (c) => {
   if (!a) return c.notFound();
   const obj = await c.get("r2").get(a.clave_r2);
   if (!obj) return c.notFound();
-  return new Response(obj.body, { headers: { "content-type": a.tipo_mime, "cache-control": "private, max-age=300", "x-content-type-options": "nosniff" } });
+  return new Response(obj.body, { headers: { ...CABECERAS_ARCHIVO, "content-type": a.tipo_mime } });
 });
 
 // ── Asistente de configuración (primera vez) ──────────────────────────────

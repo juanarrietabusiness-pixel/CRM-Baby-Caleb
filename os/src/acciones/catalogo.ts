@@ -2,6 +2,11 @@ import type { Accion } from "./registro";
 import { accionesContactos } from "./contactos";
 import { accionesArticulos } from "./articulos";
 import { accionesEmpresa } from "./empresa";
+import { accionesFacturacion, accionesCobros } from "./facturacion";
+import { accionesIgualas, accionesVentas } from "./ventas";
+import { accionesGastos } from "./gastos";
+import { accionesSistema } from "./sistema";
+import { accionesArchivos } from "./archivos";
 import { accionesBitacora, accionesConfirmar, accionesCuenta, accionesGuia, accionesLlaves, accionesNotas, accionesUsuarios } from "./administracion";
 
 /**
@@ -13,6 +18,13 @@ export const CATALOGO: readonly Accion[] = [
   ...accionesEmpresa,
   ...accionesContactos,
   ...accionesArticulos,
+  ...accionesVentas,
+  ...accionesIgualas,
+  ...accionesFacturacion,
+  ...accionesCobros,
+  ...accionesGastos,
+  ...accionesSistema,
+  ...accionesArchivos,
   ...accionesNotas,
   ...accionesBitacora,
   ...accionesUsuarios,

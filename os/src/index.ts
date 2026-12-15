@@ -7,6 +7,9 @@ import { inicio } from "./rutas/inicio";
 import { contactos } from "./rutas/contactos";
 import { articulos } from "./rutas/articulos";
 import { ajustes } from "./rutas/ajustes";
+import { ventas } from "./rutas/ventas";
+import { facturas } from "./rutas/facturas";
+import { gastos } from "./rutas/gastos";
 import { COOKIE_EMPRESA, buscarEmpresa, empresaDePeticion, empresaPorHost, leerCookie, recursosDe } from "./plataforma/tenencia";
 import { EMPRESAS } from "./plataforma/empresas.gen";
 import { hacerRespaldo } from "./plataforma/respaldos";
@@ -110,6 +113,9 @@ app.use("*", async (c, next) => {
 app.route("/", inicio);
 app.route("/", contactos);
 app.route("/", articulos);
+app.route("/", ventas);
+app.route("/", facturas);
+app.route("/", gastos);
 app.route("/", ajustes);
 
 app.notFound((c) => {

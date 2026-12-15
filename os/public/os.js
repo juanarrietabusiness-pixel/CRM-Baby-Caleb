@@ -82,6 +82,38 @@
     }
   });
 
+  // ── Editor de líneas: agregar, quitar y llenar la descripción del artículo ──
+  document.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    var agregar = t.closest("[data-agregar]");
+    if (agregar) {
+      var ed = agregar.closest("[data-lineas]"); if (!ed) return;
+      var plantilla = ed.querySelector("template[data-plantilla]"); var filas = ed.querySelector("[data-filas]");
+      if (!plantilla || !filas) return;
+      var n = filas.children.length + 1000;
+      var div = document.createElement("div");
+      div.innerHTML = plantilla.innerHTML.replace(/-999"/g, "-" + n + '"');
+      var nueva = div.firstElementChild; filas.appendChild(nueva);
+      var sel = nueva.querySelector("select"); if (sel) sel.focus();
+      return;
+    }
+    var quitar = t.closest("[data-quitar]");
+    if (quitar) {
+      var fila = quitar.closest("[data-linea]"); var cont = fila && fila.parentElement;
+      if (!fila || !cont) return;
+      if (cont.children.length > 1) fila.remove();
+      else fila.querySelectorAll("input").forEach(function (i) { i.value = ""; });
+    }
+  });
+  document.addEventListener("change", function (e) {
+    var sel = e.target; if (!sel || !sel.matches || !sel.matches("select[data-art]")) return;
+    var fila = sel.closest("[data-linea]"); var op = sel.options[sel.selectedIndex];
+    if (!fila || !op) return;
+    var desc = fila.querySelector("input[data-desc]"); var precio = fila.querySelector("input[data-precio]");
+    if (desc && !desc.value && op.dataset.desc) desc.value = op.dataset.desc;
+    if (precio && op.dataset.precio) precio.placeholder = op.dataset.precio;
+  });
+
   // ── QR de la verificación en dos pasos (lo dibuja aquí, sin mandar el secreto a nadie) ──
   function pintarQr() {
     var el = $("#qr[data-qr]"); if (!el || el.dataset.hecho) return;
