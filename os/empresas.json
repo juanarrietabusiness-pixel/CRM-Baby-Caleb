@@ -1,0 +1,19 @@
+{
+  "_leeme": "Una entrada por negocio. La agrega `pnpm nueva-empresa` (o el workflow «OS · Nueva empresa»); de aquí salen wrangler.toml y src/plataforma/empresas.gen.ts con `pnpm config`. Ninguna empresa ve la base ni los archivos de otra.",
+  "empresas": [
+    {
+      "slug": "agencia",
+      "d1": { "nombre": "juancitoads-os-agencia", "id": "52aa95bb-6fc8-4a88-990e-f600280a8c3e" },
+      "r2": "juancitoads-os-agencia-archivos",
+      "hosts": ["agencia.juancitoads.com"],
+      "etapa": "general"
+    },
+    {
+      "slug": "prueba",
+      "d1": { "nombre": "juancitoads-os-prueba", "id": "b853fa65-8a50-42d7-a8d9-49f553887440" },
+      "r2": "juancitoads-os-prueba-archivos",
+      "hosts": ["prueba.juancitoads.com"],
+      "etapa": "canario"
+    }
+  ]
+}

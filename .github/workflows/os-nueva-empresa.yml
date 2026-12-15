@@ -1,0 +1,83 @@
+# Juancito Ads OS — crear una empresa NUEVA y VACÍA, o pedir un código de
+# instalación nuevo para una que ya existe. Se dispara a mano desde Actions.
+#
+# Crear: base D1 + bucket R2 + entrada en os/empresas.json (que se commitea a
+# main) + migraciones + código de instalación (sale en el resumen del job,
+# sirve una vez y vence en 72 h). Luego despliega, para que el Worker vea la
+# base nueva. No copia datos de ninguna otra empresa.
+name: OS · Nueva empresa
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Identificador (minúsculas y guiones, p. ej. feria-del-lente)"
+        required: true
+      que:
+        description: "crear = empresa nueva · codigo = solo un código de instalación nuevo"
+        required: true
+        default: crear
+        type: choice
+        options: [crear, codigo]
+      nombre:
+        description: "Nombre del negocio (opcional)"
+        required: false
+      modo:
+        description: "Qué vende"
+        required: false
+        default: ambos
+        type: choice
+        options: [ambos, servicios, productos]
+
+concurrency:
+  group: juancitoads-os-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: os
+
+jobs:
+  empresa:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SLUG: ${{ inputs.slug }}
+      NOMBRE: ${{ inputs.nombre }}
+      MODO: ${{ inputs.modo }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: os/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Solo un código nuevo
+        if: inputs.que == 'codigo'
+        run: node scripts/nueva-empresa.mjs codigo "$SLUG"
+      - name: Crear la empresa vacía
+        if: inputs.que == 'crear'
+        run: node scripts/nueva-empresa.mjs "$SLUG" --modo "$MODO" ${NOMBRE:+--nombre "$NOMBRE"}
+      - name: Probar con la empresa nueva y guardar el registro
+        if: inputs.que == 'crear'
+        run: |
+          pnpm typecheck
+          pnpm test
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add empresas.json wrangler.toml src/plataforma/empresas.gen.ts
+          git commit -m "OS: nueva empresa «$SLUG» (vacía)"
+          git push origin HEAD:main
+      - name: Desplegar para que el Worker vea la base nueva
+        if: inputs.que == 'crear'
+        run: npx wrangler deploy

@@ -1,0 +1,154 @@
+import { Hono } from "hono";
+import type { Env } from "./env";
+import type { App } from "./rutas/comun";
+import { COOKIE_AVISO, esSegura, html, leerAviso } from "./rutas/comun";
+import { acceso } from "./rutas/acceso";
+import { inicio } from "./rutas/inicio";
+import { contactos } from "./rutas/contactos";
+import { articulos } from "./rutas/articulos";
+import { ajustes } from "./rutas/ajustes";
+import { COOKIE_EMPRESA, buscarEmpresa, empresaDePeticion, empresaPorHost, leerCookie, recursosDe } from "./plataforma/tenencia";
+import { EMPRESAS } from "./plataforma/empresas.gen";
+import { hacerRespaldo } from "./plataforma/respaldos";
+import { servidorMcp } from "./mcp/servidor";
+import { leerEmpresa } from "./nucleo/empresa";
+import { ErrorUsuario } from "./nucleo/errores";
+import { COOKIE_SESION, cookieBorrar, leerSesion } from "./seguridad/sesiones";
+import { h, ico } from "./ui/html";
+import { pagina, paginaSuelta } from "./ui/layout";
+import { aviso } from "./ui/componentes";
+
+const app = new Hono<App>();
+
+// Cabeceras de seguridad en todo lo que sale del Worker.
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "same-origin");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (esSegura(c)) c.header("Strict-Transport-Security", "max-age=31536000");
+});
+
+app.get("/salud", (c) => c.json({ ok: true, version: c.env.OS_VERSION ?? "dev" }));
+
+// ── MCP: la llave dice de qué empresa es; el subdominio, si lo hay, también ──
+app.all("/mcp", (c) => servidorMcp(c.req.raw, c.env, empresaPorHost(new URL(c.req.url).host)));
+app.all("/e/:slug/mcp", (c) => {
+  const e = buscarEmpresa(c.req.param("slug"));
+  if (!e) return c.json({ error: "no existe esa empresa" }, 404);
+  return servidorMcp(c.req.raw, c.env, e);
+});
+
+// ── En la URL compartida (workers.dev) se elige la empresa con /e/<slug> ──
+app.get("/e/:slug", (c) => {
+  const e = buscarEmpresa(c.req.param("slug"));
+  if (!e) return c.notFound();
+  c.header("Set-Cookie", `${COOKIE_EMPRESA}=${e.slug}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${esSegura(c) ? "; Secure" : ""}`, { append: true });
+  // Cambiar de empresa cierra la sesión de la anterior en este navegador.
+  c.header("Set-Cookie", cookieBorrar(COOKIE_SESION, esSegura(c)), { append: true });
+  const destino = c.req.query("a");
+  return c.redirect(destino && destino.startsWith("/") && !destino.startsWith("//") ? destino : "/", 302);
+});
+
+// ── Empresa de la petición. Nunca se adivina. ────────────────────────────
+app.use("*", async (c, next) => {
+  const e = empresaDePeticion(c.req.raw);
+  if (!e) {
+    return c.html(
+      paginaSuelta("Juancito Ads OS", h`<div class="caja">${ico("building-2", 24)}<h1 style="font-size:20px;font-weight:700">Juancito Ads OS</h1><p class="ayuda-texto">Entre por el enlace de su empresa (por ejemplo, <span class="mono">suempresa.juancitoads.com</span>).</p></div>`).s,
+      404,
+    );
+  }
+  const { db, r2 } = recursosDe(c.env, e);
+  c.set("empresaReg", e);
+  c.set("db", db);
+  c.set("r2", r2);
+  await next();
+});
+
+// Formularios solo desde la misma página (además de SameSite=Lax).
+app.use("*", async (c, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const origen = c.req.header("origin");
+    if (origen && origen !== "null" && new URL(origen).host !== new URL(c.req.url).host) {
+      return c.text("Petición de otro sitio rechazada.", 403);
+    }
+  }
+  await next();
+});
+
+app.route("/", acceso);
+
+// ── Sesión: todo lo demás exige haber entrado ────────────────────────────
+app.use("*", async (c, next) => {
+  const db = c.get("db");
+  const empresa = await leerEmpresa(db);
+  if (!empresa.instalada) return c.redirect("/instalar", 302);
+  const inactividad = (empresa.ajustes.seguridad as { inactividad_min?: number } | undefined)?.inactividad_min;
+  const ahora = Date.now();
+  const s = await leerSesion(db, leerCookie(c.req.header("cookie") ?? null, COOKIE_SESION), ahora, inactividad);
+  const fuera = (ruta: string) => {
+    if (c.req.header("hx-request")) {
+      c.header("HX-Redirect", ruta);
+      return c.body(null, 200);
+    }
+    return c.redirect(ruta, c.req.method === "GET" ? 302 : 303);
+  };
+  if (!s) return fuera("/ingresar");
+  if (s.dosfaPendiente) return fuera("/ingresar/2fa");
+  if (s.usuario.rol === "agente") return fuera("/ingresar");
+  const aviso = leerAviso(leerCookie(c.req.header("cookie") ?? null, COOKIE_AVISO));
+  if (aviso) c.header("Set-Cookie", `${COOKIE_AVISO}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSegura(c) ? "; Secure" : ""}`, { append: true });
+  c.set("sesionId", s.id);
+  c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora });
+  c.set("marco", { empresa, usuario: s.usuario, aviso });
+  c.header("Cache-Control", "no-store");
+  await next();
+});
+
+app.route("/", inicio);
+app.route("/", contactos);
+app.route("/", articulos);
+app.route("/", ajustes);
+
+app.notFound((c) => {
+  const marco = c.get("marco");
+  const cuerpo = h`<div class="vacio">${ico("compass", 36)}<b>No encontré esa página</b><span class="ayuda-texto">Puede que el módulo esté apagado o que el enlace sea viejo.</span><a class="btn" href="/">Ir al Inicio</a></div>`;
+  if (marco) return c.html(pagina(marco, { titulo: "No encontrado", activo: "", ruta: c.req.path, cuerpo }).s, 404);
+  return c.html(paginaSuelta("No encontrado", h`<div class="caja">${cuerpo}</div>`).s, 404);
+});
+
+app.onError((err, c) => {
+  const marco = c.get("marco");
+  if (err instanceof ErrorUsuario) {
+    const cuerpo = h`${aviso(err.message, "bad")}<a class="btn" href="/">Ir al Inicio</a>`;
+    if (marco) return html(c, pagina(marco, { titulo: err.codigo === "prohibido" ? "Sin permiso" : "No se pudo", activo: "", ruta: c.req.path, cuerpo }), err.status);
+    return html(c, paginaSuelta("No se pudo", h`<div class="caja">${cuerpo}</div>`), err.status);
+  }
+  console.error("error no esperado", c.req.method, c.req.path, err);
+  const cuerpo = h`${aviso("Algo falló de nuestro lado. Ya quedó registrado; intente de nuevo en un momento.", "bad")}<a class="btn" href="/">Ir al Inicio</a>`;
+  if (marco) return html(c, pagina(marco, { titulo: "Algo falló", activo: "", ruta: c.req.path, cuerpo }), 500);
+  return html(c, paginaSuelta("Algo falló", h`<div class="caja">${cuerpo}</div>`), 500);
+});
+
+export default {
+  fetch: app.fetch,
+  /** Cada día: respaldo comprobado de cada empresa, una por una. */
+  async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      (async () => {
+        for (const e of EMPRESAS) {
+          try {
+            const r = await hacerRespaldo(env, e, Date.now());
+            console.log(`respaldo ${e.slug}: ${r.filas} filas, verificado=${r.verificado}`);
+          } catch (err) {
+            console.error(`respaldo ${e.slug} falló`, err);
+          }
+        }
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;
+
+export { app };

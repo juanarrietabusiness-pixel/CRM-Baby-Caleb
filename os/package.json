@@ -1,0 +1,42 @@
+{
+  "name": "juancitoads-os",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juancito Ads OS — el sistema de gestión liviano (ventas, facturas, CRM, inventario…) que corre en Cloudflare, una base por negocio.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "css:build": "tailwindcss -c tailwind.config.cjs -i src/ui/estilos.css -o public/os.css --minify",
+    "css:check": "node scripts/css-check.mjs",
+    "config": "node scripts/config.mjs",
+    "config:check": "node scripts/config.mjs --check",
+    "nueva-empresa": "node scripts/nueva-empresa.mjs",
+    "migrar": "node scripts/migrar.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.10.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.6.1",
+    "@cloudflare/workers-types": "^5.20261201.0",
+    "htmx.org": "2.0.4",
+    "lucide-static": "^1.35.0",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.0",
+    "vitest": "~4.1.12",
+    "wrangler": "4.159.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  }
+}

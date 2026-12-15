@@ -1,0 +1,96 @@
+# Juancito Ads OS — probar → migrar (canario primero) → desplegar → comprobar.
+#
+# Es OTRO Worker (juancitoads-os), con sus propias bases: este workflow no toca
+# al bot (deploy.yml) ni al puente de WhatsApp, y deploy.yml ignora os/**.
+#
+# Usa los mismos secrets del repositorio que el bot: CLOUDFLARE_API_TOKEN y
+# CLOUDFLARE_ACCOUNT_ID. La clave maestra que cifra las llaves de cada empresa
+# (OS_MASTER_KEY) la crea este workflow UNA vez si falta, con `wrangler secret
+# put`, y nunca se imprime ni vive en ningún archivo.
+name: OS · probar y desplegar
+
+on:
+  push:
+    branches: [main]
+    paths: ["os/**", ".github/workflows/os.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["os/**", ".github/workflows/os.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: juancitoads-os-deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: os
+
+jobs:
+  probar:
+    name: os · test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: os/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm config:check
+      - run: node scripts/iconos.mjs --check
+      - run: pnpm css:check
+      - run: pnpm test
+
+  desplegar:
+    needs: probar
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: os/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Migraciones (canario primero; anota el marcador para volver atrás)
+        run: node scripts/migrar.mjs
+      - name: Desplegar el Worker
+        id: deploy
+        run: |
+          npx wrangler deploy 2>&1 | tee /tmp/deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Clave maestra (solo si falta; nunca se imprime)
+        run: |
+          if npx wrangler secret list --format json 2>/dev/null | grep -q '"OS_MASTER_KEY"'; then
+            echo "La clave maestra ya existe: no se toca."
+          else
+            openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put OS_MASTER_KEY >/dev/null
+            echo "Clave maestra creada."
+          fi
+      - name: Comprobar que responde
+        run: |
+          url="${{ steps.deploy.outputs.url }}"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "$url/salud"; then echo; break; fi
+            sleep 5
+          done
+          curl -fsS "$url/salud" | grep -q '"ok":true'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url/mcp")
+          test "$code" = "401"
+          echo "### Juancito Ads OS desplegado" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL: $url (entrar con \`$url/e/agencia\`)" >> "$GITHUB_STEP_SUMMARY"
