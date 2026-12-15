@@ -310,7 +310,7 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
   const marco = c.get("marco");
   const u = marco.usuario;
   const db = c.get("db");
-  const fila = await db.prepare("SELECT totp_activo FROM usuarios WHERE id = ?").bind(u.id).first<{ totp_activo: number }>();
+  const fila = await db.prepare("SELECT totp_activo, telegram_chat_id FROM usuarios WHERE id = ?").bind(u.id).first<{ totp_activo: number; telegram_chat_id: string | null }>();
   const llaves = datosDe<FilaLlave[]>(await correrAccion(c, "llaves.listar", {})) ?? [];
   const esAdmin = u.rol === "administrador";
   const agentes = esAdmin ? ((await db.prepare("SELECT id, nombre FROM usuarios WHERE rol = 'agente' AND activo = 1 ORDER BY nombre").all<{ id: string; nombre: string }>()).results ?? []) : [];
@@ -319,6 +319,10 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
       <p class="ayuda-texto">${u.correo} · ${NOMBRE_ROL[u.rol]}</p></section>
     <section class="tarjeta" aria-labelledby="t-2fa"><div class="tarjeta-titulo" id="t-2fa">${ico("shield-check", 18)} Verificación en dos pasos</div>
       ${fila?.totp_activo ? h`<p>${insignia("Activa", "ok")} Al entrar se le pide el código de su app.</p>` : h`<p class="ayuda-texto">Además de la contraseña, un código de 6 dígitos del teléfono.</p><a class="btn btn-primario" href="/ajustes/cuenta/2fa">Activarla</a>`}
+    </section>
+    <section class="tarjeta" id="telegram" aria-labelledby="t-tg"><div class="tarjeta-titulo" id="t-tg">${ico("send", 18)} Avisos por Telegram</div>
+      ${fila?.telegram_chat_id ? h`<p>${insignia("Vinculado", "ok")} Los avisos para su rol le llegan a Telegram.</p>` : h`<p class="ayuda-texto">Reciba en Telegram los avisos del sistema (pagos por validar, clientes que esperan a una persona).</p>`}
+      <form method="post" action="/ajustes/cuenta/telegram" style="margin-top:8px"><button class="btn">${ico("send", 16)} ${fila?.telegram_chat_id ? "Vincular otro Telegram" : "Vincular mi Telegram"}</button></form>
     </section>
     <section class="tarjeta" aria-labelledby="t-clave"><div class="tarjeta-titulo" id="t-clave">${ico("lock", 18)} Cambiar contraseña</div>
       <form method="post" action="/ajustes/cuenta/clave" class="form">
@@ -349,6 +353,15 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
 }
 
 ajustes.get("/ajustes/cuenta", async (c) => html(c, await pantallaCuenta(c)));
+
+ajustes.post("/ajustes/cuenta/telegram", async (c) => {
+  const r = await correrAccion(c, "telegram.codigo", {});
+  const d = datosDe<{ codigo: string }>(r);
+  const extra = d
+    ? aviso(h`Abra el bot de Telegram de la empresa y escríbale exactamente esto (vale 30 minutos):<div class="codigo" style="margin-top:8px">/start ${d.codigo}</div>`, "ok")
+    : aviso(r.ok ? "" : r.mensaje, "bad");
+  return html(c, await pantallaCuenta(c, extra), d ? 200 : 422);
+});
 
 ajustes.post("/ajustes/cuenta/clave", async (c) => {
   const b = await formulario(c);

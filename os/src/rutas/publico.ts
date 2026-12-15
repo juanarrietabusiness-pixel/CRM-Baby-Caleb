@@ -1,0 +1,128 @@
+import { Hono } from "hono";
+import type { App } from "./comun";
+import { html } from "./comun";
+import { buscarEmpresa, recursosDe } from "../plataforma/tenencia";
+import { leerEmpresa } from "../nucleo/empresa";
+import { SISTEMA, type Ctx } from "../nucleo/contexto";
+import { uno } from "../nucleo/db";
+import { credencialesDe, firmaMetaValida, leerMeta, leerPuenteQr, leerTelegram, type Canal, type Entrante } from "../canales/conectores";
+import { procesarEntrante } from "../bot/motor";
+import { despacharAvisosTelegram, telegramDelEquipo } from "../acciones/conexiones";
+import { leerEnlace } from "../seguridad/enlaces";
+import { facturaCompleta, type Factura } from "../acciones/facturacion";
+import { ventaCompleta, type Venta } from "../acciones/ventas";
+import { docCotizacion, docFactura } from "../ui/impreso";
+import { paginaSuelta } from "../ui/layout";
+import { h } from "../ui/html";
+
+/**
+ * Lo que entra sin sesión: los webhooks de los canales y el enlace firmado de
+ * un documento. Va antes del middleware de la empresa porque la empresa sale
+ * de la URL (`/w/<slug>/…`, `/doc/<slug>/…`), y el secreto o la firma son la
+ * única llave: nada de esto deja entrar al panel.
+ */
+export const publico = new Hono<App>();
+
+function iguales(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+async function canalDe(env: App["Bindings"], slug: string, secreto: string) {
+  const reg = buscarEmpresa(slug);
+  if (!reg || !/^[A-Za-z0-9_-]{16,64}$/.test(secreto)) return null;
+  const { db, r2 } = recursosDe(env, reg);
+  const canal = await uno<Canal>(db, "SELECT * FROM canales WHERE secreto = ? AND activo = 1", secreto);
+  if (!canal) return null;
+  return { reg, db, r2, canal };
+}
+
+// Meta verifica el webhook con un GET: hub.verify_token es el mismo secreto de la URL.
+publico.get("/w/:slug/:secreto", async (c) => {
+  const x = await canalDe(c.env, c.req.param("slug"), c.req.param("secreto"));
+  if (!x) return c.text("no", 404);
+  const modo = c.req.query("hub.mode");
+  const token = c.req.query("hub.verify_token") ?? "";
+  if (modo === "subscribe" && iguales(token, x.canal.secreto)) return c.text(c.req.query("hub.challenge") ?? "", 200);
+  return c.text("no", 403);
+});
+
+publico.post("/w/:slug/:secreto", async (c) => {
+  const x = await canalDe(c.env, c.req.param("slug"), c.req.param("secreto"));
+  if (!x) return c.text("no", 404);
+  const { canal, db } = x;
+  const cuerpo = await c.req.text();
+  if (cuerpo.length > 512_000) return c.text("demasiado grande", 413);
+  let datos: unknown;
+  try {
+    datos = JSON.parse(cuerpo);
+  } catch {
+    return c.text("no es JSON", 400);
+  }
+  const cred = await credencialesDe(canal, c.env.OS_MASTER_KEY);
+  const ahora = Date.now();
+  const ctx: Ctx = { env: c.env, empresa: x.reg, db, r2: x.r2, usuario: SISTEMA, canal: "sistema", ahora, origen: new URL(c.req.url).origin };
+
+  let entrantes: Entrante[] = [];
+  switch (canal.tipo) {
+    case "whatsapp_api":
+    case "facebook":
+    case "instagram":
+      if (canal.modo === "real" && cred.app_secret && !(await firmaMetaValida(cuerpo, c.req.header("x-hub-signature-256"), cred.app_secret))) return c.text("firma", 401);
+      entrantes = leerMeta(datos);
+      break;
+    case "whatsapp_qr": {
+      const auth = c.req.header("authorization") ?? "";
+      if (cred.puente_token && !iguales(auth, `Bearer ${cred.puente_token}`)) return c.text("clave", 401);
+      entrantes = leerPuenteQr(datos);
+      break;
+    }
+    case "telegram": {
+      const t = leerTelegram(datos);
+      await db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ahora, canal.id).run();
+      if (t) await telegramDelEquipo(ctx, canal, t.chat, t.texto);
+      return c.text("ok");
+    }
+    default:
+      return c.text("no", 404);
+  }
+
+  await db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ahora, canal.id).run();
+  if (!entrantes.length) return c.text("ok");
+  const empresa = await leerEmpresa(db);
+  for (const m of entrantes.slice(0, 20)) {
+    try {
+      await procesarEntrante({ ...ctx, ahora: Date.now() }, empresa, canal, m);
+    } catch (err) {
+      console.error("webhook: no se pudo procesar un mensaje", canal.tipo, err);
+    }
+  }
+  await despacharAvisosTelegram(ctx).catch(() => 0);
+  // Meta reintenta si no recibe 200; un error nuestro no debe repetir mensajes.
+  return c.text("ok");
+});
+
+// ── El documento que recibe el cliente por chat ────────────────────────────
+publico.get("/doc/:slug/:token", async (c) => {
+  const reg = buscarEmpresa(c.req.param("slug"));
+  const noHay = () => html(c, paginaSuelta("Documento", h`<div class="caja"><b>Este enlace no sirve</b><p class="ayuda-texto">Pida uno nuevo a quien se lo mandó.</p></div>`), 404);
+  if (!reg) return noHay();
+  const enlace = await leerEnlace(c.env.OS_MASTER_KEY, reg.slug, c.req.param("token"));
+  if (!enlace) return noHay();
+  const { db } = recursosDe(c.env, reg);
+  const e = await leerEmpresa(db);
+  c.header("Cache-Control", "private, no-store");
+  c.header("X-Robots-Tag", "noindex");
+  if (enlace.tipo === "fac") {
+    const f = await uno<Factura>(db, "SELECT * FROM facturas WHERE id = ?", enlace.id);
+    if (!f || f.estado === "borrador") return noHay();
+    const fc = await facturaCompleta(db, f);
+    return html(c, paginaSuelta(`${f.tipo === "nota_credito" ? "Nota de crédito" : f.cufe ? "Factura" : "Comprobante"} ${f.numero ?? ""}`, docFactura(e, fc, { conLogo: false }), e.color_acento));
+  }
+  const v = await uno<Venta>(db, "SELECT * FROM ventas WHERE id = ?", enlace.id);
+  if (!v) return noHay();
+  const vc = await ventaCompleta(db, v);
+  return html(c, paginaSuelta(`Cotización ${v.numero}`, docCotizacion(e, vc, { conLogo: false }), e.color_acento));
+});

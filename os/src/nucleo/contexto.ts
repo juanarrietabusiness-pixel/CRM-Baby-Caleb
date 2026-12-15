@@ -20,6 +20,8 @@ export interface Ctx {
   usuario: Usuario;
   canal: Canal;
   ahora: number;
+  /** El origen público (https://…) por donde entró la petición: para armar enlaces. */
+  origen?: string;
 }
 
 export const SISTEMA: Usuario = { id: "sistema", nombre: "Sistema", correo: "", rol: "administrador" };

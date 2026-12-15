@@ -20,6 +20,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "hono": "^4.10.0",
     "zod": "^4.3.6"
   },

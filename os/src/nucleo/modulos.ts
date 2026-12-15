@@ -79,8 +79,28 @@ export const MODULOS: readonly Modulo[] = [
       { etiqueta: "Por pagar", ruta: "/gastos?estado=por_pagar" },
     ],
   },
-  { id: "crm", nombre: "Conversaciones", icono: "messages-square", descripcion: "Chatbot CRM: WhatsApp, Instagram y Facebook, oportunidades y vendedoras.", fase: 1, disponible: false, porDefecto: true, menu: [] },
-  { id: "conocimiento", nombre: "Conocimiento", icono: "book-open", descripcion: "Lo que el bot sabe, en fichas que usted edita.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  {
+    id: "crm", nombre: "Conversaciones", icono: "messages-square", descripcion: "Chatbot CRM: WhatsApp, Instagram y Facebook, oportunidades y vendedoras.",
+    fase: 1, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Conversaciones", ruta: "/conversaciones" },
+      { etiqueta: "Mías", ruta: "/conversaciones?vista=mias" },
+      { etiqueta: "Sin asignar", ruta: "/conversaciones?vista=sin_asignar" },
+      { etiqueta: "Oportunidades", ruta: "/oportunidades" },
+      { etiqueta: "Probar el bot", ruta: "/conversaciones/probar" },
+    ],
+  },
+  {
+    id: "conocimiento", nombre: "Conocimiento", icono: "book-open", descripcion: "Lo que el bot sabe, en fichas que usted edita, con reglas duras y pruebas.",
+    fase: 1, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Fichas", ruta: "/conocimiento" },
+      { etiqueta: "Sin respuesta", ruta: "/conocimiento/preguntas" },
+      { etiqueta: "Reglas duras", ruta: "/conocimiento/reglas" },
+      { etiqueta: "Banco de pruebas", ruta: "/conocimiento/banco" },
+      { etiqueta: "Revisión diaria", ruta: "/conocimiento/revision" },
+    ],
+  },
   { id: "contabilidad", nombre: "Contabilidad", icono: "landmark", descripcion: "Cierre de mes, estados, ITBMS y renta del año.", fase: 2, disponible: false, porDefecto: true, menu: [] },
   { id: "estadisticas", nombre: "Estadísticas", icono: "chart-column", descripcion: "Ventas por día, lo más vendido, margen y comparaciones.", fase: 2, disponible: false, porDefecto: true, menu: [] },
   { id: "inventario", nombre: "Inventario", icono: "warehouse", descripcion: "Existencias por movimientos, mermas y qué reponer.", fase: 3, disponible: false, requiereProductos: true, porDefecto: true, menu: [] },
@@ -96,6 +116,7 @@ export const MODULOS: readonly Modulo[] = [
     menu: [
       { etiqueta: "General", ruta: "/ajustes" },
       { etiqueta: "Usuarios", ruta: "/ajustes/usuarios" },
+      { etiqueta: "Conexiones", ruta: "/ajustes/conexiones" },
       { etiqueta: "Mi cuenta y llaves", ruta: "/ajustes/cuenta" },
       { etiqueta: "Por confirmar", ruta: "/ajustes/por-confirmar" },
       { etiqueta: "Bitácora", ruta: "/ajustes/bitacora" },

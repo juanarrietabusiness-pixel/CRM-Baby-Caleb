@@ -249,6 +249,33 @@
   .hilo-burbuja .meta { font-size: 12px; color: var(--dim); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 2px; }
   .hilo-burbuja p { white-space: pre-wrap; word-wrap: break-word; }
 
+
+  /* ── Conversaciones (chat) ─────────────────────────────── */
+  .convs { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; }
+  .conv { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-top: 1px solid var(--line); min-height: 64px; color: var(--cream); }
+  .conv:first-child { border-top: 0; }
+  .conv:hover { background: var(--panel2); }
+  .conv .avatar { width: 40px; height: 40px; flex: none; }
+  .conv-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .conv-linea { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-width: 0; }
+  .conv-nombre { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conv-texto { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conv-meta { color: var(--dim); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .burbuja-n { background: var(--accent); color: var(--on-accent); border-radius: 999px; font-size: 12px; font-weight: 700; padding: 0 7px; min-width: 22px; text-align: center; font-family: var(--font-mono); }
+  .chat { display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; max-height: 64dvh; overflow-y: auto; }
+  .msj { max-width: min(78%, 560px); padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel2); align-self: flex-start; }
+  .msj p { white-space: pre-wrap; word-wrap: break-word; overflow-wrap: anywhere; }
+  .msj .meta { font-size: 12px; color: var(--dim); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+  .msj-bot { align-self: flex-end; background: var(--accent-soft); border-color: var(--linelit); border-radius: 14px 14px 4px 14px; }
+  .msj-persona { align-self: flex-end; background: rgba(245, 166, 35, 0.12); border-color: rgba(245, 166, 35, 0.35); border-radius: 14px 14px 4px 14px; }
+  .msj-cliente { border-radius: 14px 14px 14px 4px; }
+  .msj-sistema { align-self: center; background: none; border-style: dashed; color: var(--muted); font-size: 13px; max-width: 92%; text-align: center; }
+  .msj-fallido { border-color: var(--bad); }
+  .redactor { display: flex; gap: 8px; align-items: flex-end; }
+  .redactor textarea { flex: 1; min-height: 48px; resize: vertical; }
+  .rejilla-conv { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .codigo { font-family: var(--font-mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; user-select: all; }
+
   /* ── Ajustes: lista de apps a la izquierda, ajustes a la derecha ── */
   .ajustes { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; align-items: start; }
   .ajustes-apps { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 76px; }
@@ -389,4 +416,7 @@
   .paleta-res { max-height: 70dvh; }
   #toast-root { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .acceso .caja { padding: 22px 18px; }
+  .rejilla-conv { grid-template-columns: minmax(0, 1fr); }
+  .msj { max-width: 88%; }
+  .chat { max-height: none; }
 }
