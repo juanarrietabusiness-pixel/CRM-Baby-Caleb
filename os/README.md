@@ -19,7 +19,7 @@ datos por negocio**.
 | Fase | Qué trae | Estado |
 |---|---|---|
 | 0 | Núcleo: empresa, módulos y modo, usuarios y roles, contactos y listas, productos y servicios, secuencias, bitácora, notas, archivos, MCP por persona, 2FA, bloqueo, accesos, respaldos | ✅ |
-| 1 | Ventas (cotización → pedido → factura), cobros validados por Caja, gastos, igualas mensuales, CRM con WhatsApp/Instagram/Facebook, vendedoras, conocimiento | en construcción |
+| 1 | ✅ Ventas (cotización → factura), igualas mensuales, facturación con las 7 reglas (borrador → publicada, numeración sin huecos, nota de crédito, anular con motivo, cierre de mes, bitácora, cobros validados por Caja), gastos con recibo, avisos y freno de emergencia · en construcción: CRM con WhatsApp/Instagram/Facebook, vendedoras, conocimiento | en construcción |
 | 2 | Contabilidad oculta (partida doble, ITBMS 7 %), renta, factura electrónica (Factura Fácil u otro PAC), estadísticas | pendiente |
 | 3 | Inventario por movimientos, compras, envíos, pedidos de la web y eventos para Meta | pendiente |
 | 4 | Marketing, agente con freno de emergencia, nómina de Panamá, socios y puntos | pendiente |

@@ -291,6 +291,52 @@
   .opcion input { margin-top: 2px; }
   .requisitos li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
   .requisitos li:first-child { border-top: 0; }
+
+  /* ── Documentos: líneas, totales, datos ─────────────────────────────── */
+  .lineas-editor { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .lineas-editor legend { padding: 0; }
+  .linea-editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 10px; align-items: end;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .linea-editor .linea-art, .linea-editor .linea-desc { grid-column: span 2; }
+  .linea-quitar { justify-self: end; }
+  .totales { display: grid; gap: 4px; margin-left: auto; width: min(100%, 22rem); font-size: 14px; }
+  .totales > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  .totales dt { color: var(--muted); }
+  .totales dd { margin: 0; font-family: var(--font-mono); }
+  .totales .total { border-top: 1px solid var(--line); padding-top: 8px; font-weight: 700; font-size: 16px; }
+  .totales .total dt { color: var(--cream); }
+  .datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 12px 18px; margin: 0; }
+  .datos dt { font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
+  .datos dd { margin: 2px 0 0; }
+  .datos .ancho { grid-column: 1 / -1; }
+  .lista-simple { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  details.tarjeta > summary, details > summary.btn { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+  details.tarjeta > summary::-webkit-details-marker, details > summary.btn::-webkit-details-marker { display: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+  /* ── Factura para imprimir ─────────────────────────────────────────── */
+  .doc { background: #fff; color: #111; max-width: 52rem; margin: 0 auto; padding: 32px; border-radius: 12px; display: flex; flex-direction: column; gap: 18px; font-size: 14px; }
+  .doc .tabla { background: #fff; border-color: #ddd; }
+  .doc .tabla th { color: #555; border-color: #ddd; }
+  .doc .tabla td { border-color: #eee; color: #111; }
+  .doc .tabla tbody tr:hover { background: transparent; }
+  .doc .totales dt, .doc .totales .total dt { color: #333; }
+  .doc .totales .total { border-color: #ccc; }
+  .doc-cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px; }
+  .doc-cabeza h1 { font-size: 20px; margin: 6px 0; color: #050d1f; }
+  .doc-cabeza p { margin: 0; color: #444; line-height: 1.5; }
+  .doc-logo { max-height: 64px; max-width: 12rem; object-fit: contain; }
+  .doc-num { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+  .doc-num b { font-size: 16px; letter-spacing: 0.12em; color: #050d1f; }
+  .doc-cliente { border-top: 2px solid #050d1f; padding-top: 12px; line-height: 1.5; }
+  .doc-sello { color: #c0122c; font-weight: 700; border: 2px solid #c0122c; padding: 8px 12px; border-radius: 8px; text-align: center; letter-spacing: 0.1em; }
+  .doc-pago, .doc-nota { background: #f5f7fb; border-radius: 8px; padding: 12px; line-height: 1.5; }
+  .doc-fe, .doc-pie { color: #555; font-size: 12px; }
+  @media print {
+    body { background: #fff !important; }
+    .no-imprimir { display: none !important; }
+    .doc { box-shadow: none; padding: 0; max-width: none; }
+  }
 }
 
 @keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }

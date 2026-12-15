@@ -5,7 +5,9 @@ import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
 import { MODULOS, moduloPorId } from "../nucleo/modulos";
-import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
+import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
+import { hoyPanama } from "../nucleo/db";
+import { ajustesFacturacion, ajustesVentas, frenoPuesto } from "../acciones/sistema";
 import { ErrorUsuario } from "../nucleo/errores";
 import { DESCRIPCION_ROL, NOMBRE_ROL, ROLES, type Rol } from "../nucleo/roles";
 import { empresaPorHost } from "../plataforma/tenencia";
@@ -59,7 +61,8 @@ ajustes.get("/ajustes", async (c) => {
       ${m.requiereProductos && e.modo === "servicios" ? aviso("Solo aplica si la empresa vende productos. Cambie el modo en General.", "warn") : ""}
       ${!esAdmin ? h`<p class="ayuda-texto">Solo un administrador enciende o apaga módulos.</p>` : ""}
       <p class="ayuda-texto">Apagado, desaparece del menú, del Inicio, de MCP y del agente. Sus datos se quedan guardados.</p>
-    </section>`;
+    </section>
+    ${on ? ajustesDeApp(m.id, e) : ""}`;
   } else {
     contenido = h`
     <section class="tarjeta" aria-labelledby="t-datos">
@@ -102,6 +105,21 @@ ajustes.get("/ajustes", async (c) => {
         <li>${ico("check", 16)} Respaldo diario comprobado, y la base guarda 30 días para volver atrás.</li>
       </ul>
     </section>` : ""}
+    <section class="tarjeta" aria-labelledby="t-cierre">
+      <div class="tarjeta-titulo" id="t-cierre">${ico("lock", 18)} Cierre de mes</div>
+      <p class="ayuda-texto">${e.fecha_bloqueo ? h`Cerrado hasta el <b>${e.fecha_bloqueo}</b>: lo de esa fecha o antes ya no se crea, publica, anula ni corrige.` : "Ningún periodo cerrado todavía."} Antes de cerrar, publique o descarte los borradores y valide los cobros de ese mes.</p>
+      <form method="post" action="/ajustes/cierre" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        ${campo({ nombre: "hasta", etiqueta: "Cerrar hasta (último día)", tipo: "date", valor: ultimoDiaMesPasado() })}
+        ${campo({ nombre: "motivo", etiqueta: "Motivo (solo para reabrir)", placeholder: "Opcional" })}
+        <button class="btn btn-primario">${ico("lock", 16)} Cerrar</button>
+      </form>
+    </section>
+    <section class="tarjeta" aria-labelledby="t-freno" style="${frenoPuesto(e) ? "border-color:var(--bad)" : ""}">
+      <div class="tarjeta-titulo" id="t-freno">${ico("octagon-alert", 18)} Freno de emergencia</div>
+      <p class="ayuda-texto">${frenoPuesto(e) ? h`<b style="color:var(--bad)">El freno está puesto.</b> El agente y las llaves de MCP solo pueden leer.` : "Si algo raro pasa con el agente o una llave, póngalo: el agente y MCP quedan solo leyendo hasta que una persona lo quite."}</p>
+      <form method="post" action="/ajustes/freno" class="acciones"><input type="hidden" name="puesto" value="${frenoPuesto(e) ? "0" : "1"}">
+        <button class="btn ${frenoPuesto(e) ? "btn-primario" : "btn-peligro"}">${frenoPuesto(e) ? "Quitar el freno" : "Poner el freno"}</button></form>
+    </section>
     <section class="tarjeta" aria-labelledby="t-mcp">
       <div class="tarjeta-titulo" id="t-mcp">${ico("plug", 18)} Conectar Claude u otra IA (MCP)</div>
       <p class="ayuda-texto">Todo lo que se hace en estas pantallas también se puede hacer por MCP, con los permisos de quien crea la llave.</p>
@@ -111,6 +129,68 @@ ajustes.get("/ajustes", async (c) => {
   }
   const cuerpo = h`<div class="ajustes">${columnas}<div style="display:flex;flex-direction:column;gap:18px;min-width:0">${contenido}</div></div>`;
   return html(c, pagina(marco, { titulo: m ? `Ajustes · ${m.nombre}` : "Ajustes", activo: "ajustes", ruta: "/ajustes", migas: MIGAS(m ? m.nombre : "General"), cuerpo }));
+});
+
+function ultimoDiaMesPasado(): string {
+  const hoy = hoyPanama();
+  const d = new Date(`${hoy.slice(0, 7)}-01T12:00:00Z`);
+  d.setUTCDate(0);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Los ajustes propios de cada app, debajo de su interruptor. */
+function ajustesDeApp(id: string, e: Empresa): Html {
+  if (id === "ventas") {
+    const a = ajustesVentas(e);
+    return h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("handshake", 18)} Ventas</div>
+      <form method="post" action="/ajustes/ventas" class="form">
+        ${campo({ nombre: "descuento_max", etiqueta: "Descuento máximo sin Gerencia (%)", valor: String(a.descuento_max), inputmode: "decimal", ayuda: "Un vendedor o el bot no pueden pasar de aquí. Gerencia sí." })}
+        ${campo({ nombre: "dias_validez", etiqueta: "Días que vale una cotización", valor: String(a.dias_validez), inputmode: "numeric" })}
+        <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+      </form></section>`;
+  }
+  if (id === "facturacion") {
+    const a = ajustesFacturacion(e);
+    return h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("receipt-text", 18)} Facturación</div>
+      <form method="post" action="/ajustes/facturacion" class="form">
+        ${campo({ nombre: "dias_credito", etiqueta: "Días para pagar (por defecto)", valor: String(a.dias_credito), inputmode: "numeric" })}
+        ${campo({ nombre: "datos_pago", etiqueta: "Cómo le pagan (sale en cada factura)", valor: a.datos_pago, tipo: "textarea", ancho: true, placeholder: "Banco, tipo y número de cuenta, a nombre de…, Yappy…" })}
+        ${campo({ nombre: "pie", etiqueta: "Pie de la factura", valor: a.pie, tipo: "textarea", ancho: true })}
+        <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+      </form>
+      <p class="ayuda-texto">Factura electrónica (Factura Fácil): llega en la fase 2. Mientras tanto, cada documento sale como <b>comprobante</b>, con su número sin huecos.</p>
+    </section>`;
+  }
+  return h``;
+}
+
+ajustes.post("/ajustes/ventas", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "ventas.ajustes", { descuento_max: Number(txt(b, "descuento_max")), dias_validez: Number(txt(b, "dias_validez")) });
+  avisar(c, r.ok ? "Ajustes de ventas guardados." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes?app=ventas");
+});
+
+ajustes.post("/ajustes/facturacion", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "facturacion.ajustes", { dias_credito: Number(txt(b, "dias_credito")), datos_pago: txt(b, "datos_pago") ?? "", pie: txt(b, "pie") ?? "" });
+  avisar(c, r.ok ? "Ajustes de facturación guardados." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes?app=facturacion");
+});
+
+ajustes.post("/ajustes/cierre", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "periodo.cerrar", { hasta: txt(b, "hasta") ?? "", ...(txt(b, "motivo") ? { motivo: txt(b, "motivo") } : {}) });
+  avisar(c, r.ok ? `Periodo cerrado hasta el ${String((r as { datos: { fecha_bloqueo: string } }).datos.fecha_bloqueo)}.` : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes");
+});
+
+ajustes.post("/ajustes/freno", async (c) => {
+  const b = await formulario(c);
+  const puesto = txt(b, "puesto") === "1";
+  const r = await correrAccion(c, "sistema.freno", { puesto });
+  avisar(c, r.ok ? (puesto ? "Freno puesto: el agente y MCP solo leen." : "Freno quitado.") : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes");
 });
 
 ajustes.post("/ajustes/modulo/:id", async (c) => {

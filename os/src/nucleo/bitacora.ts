@@ -34,6 +34,31 @@ export function sentenciaBitacora(ctx: Ctx, a: Asiento): D1PreparedStatement {
     );
 }
 
+/**
+ * La misma anotación, pero solo si la sentencia ANTERIOR del batch cambió
+ * alguna fila (changes() > 0). Así, si dos personas publican a la vez, solo
+ * queda anotada la que de verdad publicó.
+ */
+export function sentenciaBitacoraSiCambio(ctx: Ctx, a: Asiento): D1PreparedStatement {
+  return ctx.db
+    .prepare(
+      `INSERT INTO bitacora (en, usuario_id, quien, canal, entidad, entidad_id, accion, antes, despues, motivo)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0`,
+    )
+    .bind(
+      ctx.ahora,
+      ctx.usuario.id,
+      ctx.usuario.nombre || ctx.usuario.correo || "Sistema",
+      ctx.canal,
+      a.entidad,
+      a.entidadId ?? null,
+      a.accion,
+      a.antes === undefined ? null : JSON.stringify(a.antes),
+      a.despues === undefined ? null : JSON.stringify(a.despues),
+      a.motivo ?? null,
+    );
+}
+
 export async function anotar(ctx: Ctx, a: Asiento): Promise<void> {
   await sentenciaBitacora(ctx, a).run();
 }

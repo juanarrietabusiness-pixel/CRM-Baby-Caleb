@@ -108,3 +108,10 @@ export function paginaDe(c: C): number {
   const n = Number(c.req.query("p") ?? "1");
   return Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 1;
 }
+
+/** Todos los valores de un campo repetido (líneas de un documento), con los vacíos, para no desalinear filas. */
+export function valores(b: Cuerpo, k: string): string[] {
+  const v = b[k] ?? b[`${k}[]`];
+  if (v === undefined) return [];
+  return (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x.trim() : ""));
+}
