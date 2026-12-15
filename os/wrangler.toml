@@ -1,0 +1,51 @@
+# GENERADO por scripts/config.mjs desde empresas.json — no lo edites a mano.
+#
+# Juancito Ads OS: un solo Worker, una base D1 y un bucket R2 por negocio.
+# La empresa se elige por el subdominio (agencia.juancitoads.com) o, en la URL
+# de workers.dev, por /e/<slug>.
+
+name = "juancitoads-os"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = false
+
+# Respaldos diarios (03:17 de Panamá) y vigilancia.
+[triggers]
+crons = ["17 8 * * *"]
+
+[vars]
+OS_VERSION = "0.1.0"
+
+[[r2_buckets]]
+binding = "RESPALDOS"
+bucket_name = "juancitoads-os-respaldos"
+
+# ── agencia (general) ──
+[[d1_databases]]
+binding = "DB_AGENCIA"
+database_name = "juancitoads-os-agencia"
+database_id = "52aa95bb-6fc8-4a88-990e-f600280a8c3e"
+migrations_dir = "migrations/empresa"
+
+[[r2_buckets]]
+binding = "ARCHIVOS_AGENCIA"
+bucket_name = "juancitoads-os-agencia-archivos"
+
+# ── prueba (canario) ──
+[[d1_databases]]
+binding = "DB_PRUEBA"
+database_name = "juancitoads-os-prueba"
+database_id = "b853fa65-8a50-42d7-a8d9-49f553887440"
+migrations_dir = "migrations/empresa"
+
+[[r2_buckets]]
+binding = "ARCHIVOS_PRUEBA"
+bucket_name = "juancitoads-os-prueba-archivos"

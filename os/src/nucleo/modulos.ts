@@ -1,0 +1,96 @@
+/**
+ * Los módulos (apps) del sistema. Cada uno tiene un interruptor en la empresa:
+ * apagado, desaparece del menú, del Inicio, de la API y de las herramientas
+ * del agente. Sus datos se quedan donde estaban.
+ *
+ * `disponible` dice si el módulo ya está construido en esta versión. Los que
+ * aún no, salen en Ajustes como "llega en la fase N" y no se pueden encender.
+ */
+export type Modo = "productos" | "servicios" | "ambos";
+
+export interface EntradaMenu {
+  etiqueta: string;
+  ruta: string;
+}
+
+export interface Modulo {
+  id: string;
+  nombre: string;
+  icono: string;
+  descripcion: string;
+  fase: 0 | 1 | 2 | 3 | 4;
+  disponible: boolean;
+  /** No se puede apagar (Inicio, Ajustes). */
+  fijo?: boolean;
+  /** Solo tiene sentido si el negocio vende productos (inventario, envíos). */
+  requiereProductos?: boolean;
+  porDefecto: boolean;
+  menu: EntradaMenu[];
+}
+
+export const MODULOS: readonly Modulo[] = [
+  { id: "inicio", nombre: "Inicio", icono: "house", descripcion: "Lo que hay que hacer hoy.", fase: 0, disponible: true, fijo: true, porDefecto: true, menu: [{ etiqueta: "Inicio", ruta: "/" }] },
+  {
+    id: "contactos", nombre: "Contactos", icono: "users", descripcion: "Clientes, proveedores y socios, con etiquetas y listas que se descargan.",
+    fase: 0, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Todos", ruta: "/contactos" },
+      { etiqueta: "Clientes", ruta: "/contactos?f=clientes" },
+      { etiqueta: "Proveedores", ruta: "/contactos?f=proveedores" },
+      { etiqueta: "Listas guardadas", ruta: "/contactos/listas" },
+    ],
+  },
+  {
+    id: "articulos", nombre: "Productos y servicios", icono: "package", descripcion: "Lo que vende: productos, servicios, kits e igualas mensuales.",
+    fase: 0, disponible: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Todos", ruta: "/articulos" },
+      { etiqueta: "Productos", ruta: "/articulos?tipo=producto" },
+      { etiqueta: "Servicios", ruta: "/articulos?tipo=servicio" },
+      { etiqueta: "Igualas", ruta: "/articulos?tipo=iguala" },
+    ],
+  },
+  { id: "ventas", nombre: "Ventas", icono: "handshake", descripcion: "Cotización, pedido, kits, descuentos con clave e igualas.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  { id: "facturacion", nombre: "Facturación", icono: "receipt-text", descripcion: "Facturas, notas de crédito, cobros y factura electrónica.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  { id: "gastos", nombre: "Gastos", icono: "wallet", descripcion: "Facturas de proveedor, gastos y reembolsos; foto del recibo.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  { id: "crm", nombre: "Conversaciones", icono: "messages-square", descripcion: "Chatbot CRM: WhatsApp, Instagram y Facebook, oportunidades y vendedoras.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  { id: "conocimiento", nombre: "Conocimiento", icono: "book-open", descripcion: "Lo que el bot sabe, en fichas que usted edita.", fase: 1, disponible: false, porDefecto: true, menu: [] },
+  { id: "contabilidad", nombre: "Contabilidad", icono: "landmark", descripcion: "Cierre de mes, estados, ITBMS y renta del año.", fase: 2, disponible: false, porDefecto: true, menu: [] },
+  { id: "estadisticas", nombre: "Estadísticas", icono: "chart-column", descripcion: "Ventas por día, lo más vendido, margen y comparaciones.", fase: 2, disponible: false, porDefecto: true, menu: [] },
+  { id: "inventario", nombre: "Inventario", icono: "warehouse", descripcion: "Existencias por movimientos, mermas y qué reponer.", fase: 3, disponible: false, requiereProductos: true, porDefecto: true, menu: [] },
+  { id: "compras", nombre: "Compras", icono: "shopping-cart", descripcion: "Órdenes de compra a proveedores.", fase: 3, disponible: false, porDefecto: true, menu: [] },
+  { id: "envios", nombre: "Envíos", icono: "truck", descripcion: "Calculadora, zonas, motorizado y ruta del día.", fase: 3, disponible: false, requiereProductos: true, porDefecto: true, menu: [] },
+  { id: "web", nombre: "Web", icono: "globe", descripcion: "Pedidos de la tienda en línea por API y eventos para Meta.", fase: 3, disponible: false, porDefecto: false, menu: [] },
+  { id: "marketing", nombre: "Marketing", icono: "megaphone", descripcion: "Correos y difusiones por WhatsApp a sus listas.", fase: 4, disponible: false, porDefecto: false, menu: [] },
+  { id: "agente", nombre: "Agente", icono: "bot", descripcion: "Un asistente que usa los módulos encendidos, con freno de emergencia.", fase: 4, disponible: false, porDefecto: false, menu: [] },
+  { id: "nomina", nombre: "Nómina", icono: "id-card", descripcion: "Planillas de Panamá: CSS, seguro educativo, ISR, décimo y vacaciones.", fase: 4, disponible: false, porDefecto: false, menu: [] },
+  { id: "socios", nombre: "Socios y puntos", icono: "award", descripcion: "Programa de socios y de vendedores con puntos.", fase: 4, disponible: false, porDefecto: false, menu: [] },
+  {
+    id: "ajustes", nombre: "Ajustes", icono: "settings", descripcion: "Empresa, módulos, usuarios, seguridad y conexiones.", fase: 0, disponible: true, fijo: true, porDefecto: true,
+    menu: [
+      { etiqueta: "General", ruta: "/ajustes" },
+      { etiqueta: "Usuarios", ruta: "/ajustes/usuarios" },
+      { etiqueta: "Mi cuenta y llaves", ruta: "/ajustes/cuenta" },
+      { etiqueta: "Por confirmar", ruta: "/ajustes/por-confirmar" },
+      { etiqueta: "Bitácora", ruta: "/ajustes/bitacora" },
+      { etiqueta: "Respaldos", ruta: "/ajustes/respaldos" },
+    ],
+  },
+];
+
+export function moduloPorId(id: string): Modulo | undefined {
+  return MODULOS.find((m) => m.id === id);
+}
+
+/** ¿Está encendido este módulo en esta empresa? */
+export function estaEncendido(id: string, interruptores: Record<string, boolean>, modo: Modo): boolean {
+  const m = moduloPorId(id);
+  if (!m || !m.disponible) return false;
+  if (m.fijo) return true;
+  if (m.requiereProductos && modo === "servicios") return false;
+  return interruptores[id] ?? m.porDefecto;
+}
+
+export function modulosEncendidos(interruptores: Record<string, boolean>, modo: Modo): Modulo[] {
+  return MODULOS.filter((m) => estaEncendido(m.id, interruptores, modo));
+}

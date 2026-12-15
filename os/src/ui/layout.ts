@@ -1,0 +1,201 @@
+import { h, ico, raw, type Html } from "./html";
+import type { Empresa } from "../nucleo/empresa";
+import { textoSobre } from "../nucleo/empresa";
+import type { Usuario } from "../nucleo/contexto";
+import { NOMBRE_ROL, type Rol } from "../nucleo/roles";
+import type { EntradaMenu, Modulo } from "../nucleo/modulos";
+
+export interface Marco {
+  empresa: Empresa;
+  usuario: Usuario;
+  aviso?: { texto: string; tipo: "ok" | "bad" } | null;
+}
+
+export interface Miga {
+  etiqueta: string;
+  ruta?: string;
+}
+
+export interface Pagina {
+  titulo: string;
+  /** El módulo activo (para la barra lateral). */
+  activo: string;
+  /** Ruta actual con su ?query, para marcar el submenú. */
+  ruta: string;
+  migas?: Miga[];
+  cuerpo: Html;
+}
+
+/** Entradas de Ajustes que cada rol ve. */
+const AJUSTES_POR_ROL: Record<string, Rol[]> = {
+  "/ajustes": ["gerencia", "administrador"],
+  "/ajustes/usuarios": ["gerencia", "administrador"],
+  "/ajustes/cuenta": ["vendedor", "caja", "contador", "gerencia", "administrador"],
+  "/ajustes/por-confirmar": ["gerencia", "administrador"],
+  "/ajustes/bitacora": ["contador", "gerencia", "administrador"],
+  "/ajustes/respaldos": ["administrador"],
+};
+
+export function menuDe(m: Modulo, rol: Rol): EntradaMenu[] {
+  if (m.id !== "ajustes") return m.menu;
+  return m.menu.filter((e) => AJUSTES_POR_ROL[e.ruta]?.includes(rol) ?? true);
+}
+
+function iniciales(nombre: string): string {
+  const p = nombre.trim().split(/\s+/);
+  return ((p[0]?.[0] ?? "") + (p.length > 1 ? (p[p.length - 1]?.[0] ?? "") : "")).toUpperCase() || "?";
+}
+
+function acentoSuave(hex: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m || !m[1]) return "rgba(30,144,255,.12)";
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},.14)`;
+}
+
+function marca(e: Empresa): Html {
+  const nombre = e.nombre || "Mi empresa";
+  return h`<a class="marca" href="/">
+    ${e.logo_archivo ? h`<img src="/archivos/logo" alt="">` : h`<span class="inicial" aria-hidden="true">${iniciales(nombre).slice(0, 1)}</span>`}
+    <span>${nombre}<small>Juancito Ads OS</small></span>
+  </a>`;
+}
+
+function enlaceActual(ruta: string, destino: string): boolean {
+  return ruta === destino || (destino !== "/" && !destino.includes("?") && ruta.split("?")[0] === destino && !ruta.includes("?"));
+}
+
+function navApps(marco: Marco, p: Pagina, movil: boolean): Html {
+  const apps = marco.empresa.encendidos.filter((m) => m.id !== "ajustes" || menuDe(m, marco.usuario.rol).length > 0);
+  return h`${apps.map((m) => {
+    const menu = menuDe(m, marco.usuario.rol);
+    const activa = m.id === p.activo;
+    if (menu.length <= 1) {
+      const destino = menu[0]?.ruta ?? "/";
+      return h`<a class="app-enlace" href="${destino}" ${activa ? raw('aria-current="page"') : ""}>${ico(m.icono, 18)}<span>${m.nombre}</span></a>`;
+    }
+    return h`<details class="app-grupo ${activa ? "activa" : ""}" ${activa || movil ? raw("open") : ""} data-app="${m.id}">
+      <summary>${ico(m.icono, 18)}<span>${m.nombre}</span>${ico("chevron-down", 14, "chev")}</summary>
+      <div class="submenu">${menu.map((e) => h`<a href="${e.ruta}" ${enlaceActual(p.ruta, e.ruta) ? raw('aria-current="page"') : ""}>${e.etiqueta}</a>`)}</div>
+    </details>`;
+  })}`;
+}
+
+export function pagina(marco: Marco, p: Pagina): Html {
+  const e = marco.empresa;
+  const acento = /^#[0-9a-f]{6}$/i.test(e.color_acento) ? e.color_acento : "#1E90FF";
+  const tieneContactos = e.encendidos.some((m) => m.id === "contactos");
+  const migas = p.migas ?? [];
+  return h`<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${p.titulo} · ${e.nombre || "Juancito Ads OS"}</title>
+<meta name="theme-color" content="#050D1F">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/os.css">
+<script src="/htmx.min.js" defer></script>
+<script src="/os.js" defer></script>
+<style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))}}</style>
+</head>
+<body hx-boost="true">
+<a class="saltar" href="#contenido">Saltar al contenido</a>
+<div class="app">
+  <aside class="lateral d-only" aria-label="Aplicaciones">
+    ${marca(e)}
+    <nav class="apps" aria-label="Menú principal">${navApps(marco, p, false)}</nav>
+    <div class="lateral-pie">
+      <a class="app-enlace" href="/guia">${ico("compass", 18)}<span>Guía</span></a>
+      <label><input type="checkbox" id="recoger"> Recoger automáticamente</label>
+      <span>Buscar en todo: <span class="tecla">Ctrl</span> <span class="tecla">K</span></span>
+    </div>
+  </aside>
+  <div class="principal">
+    <header class="barra">
+      <div style="min-width:0">
+        ${migas.length ? h`<nav class="migas" aria-label="Migas de pan">${migas.map((m, i) => h`${i ? h`<span aria-hidden="true">/</span>` : ""}${m.ruta ? h`<a href="${m.ruta}">${m.etiqueta}</a>` : h`<span>${m.etiqueta}</span>`}`)}</nav>` : ""}
+        <h1>${p.titulo}</h1>
+      </div>
+      <div class="barra-der">
+        <button type="button" class="buscador" data-abrir-paleta aria-label="Buscar en todo (Ctrl K)">${ico("search", 16)}<span class="txt">Buscar…</span><span class="tecla">Ctrl K</span></button>
+        <a class="btn btn-icono d-only" href="/guia" aria-label="Guía: ¿dónde se hace?" title="Guía">${ico("circle-help", 18)}</a>
+        <details class="d-only" style="position:relative">
+          <summary class="avatar" style="cursor:pointer;list-style:none" aria-label="Mi cuenta">${iniciales(marco.usuario.nombre)}</summary>
+          <div class="tarjeta" style="position:absolute;right:0;top:46px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:2px">
+            <div style="padding:8px 10px"><b>${marco.usuario.nombre}</b><div class="ayuda-texto">${NOMBRE_ROL[marco.usuario.rol]}</div></div>
+            <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 16)} Mi cuenta y llaves</a>
+            <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 16)} Cerrar sesión</button></form>
+          </div>
+        </details>
+      </div>
+    </header>
+    <main class="contenido" id="contenido" tabindex="-1">
+      ${marco.aviso ? h`<div class="aviso ${marco.aviso.tipo === "ok" ? "aviso-ok" : "aviso-bad"}" role="status">${ico(marco.aviso.tipo === "ok" ? "circle-check" : "triangle-alert", 18)}<span>${marco.aviso.texto}</span></div>` : ""}
+      ${p.cuerpo}
+    </main>
+  </div>
+</div>
+
+<nav class="barra-inferior" aria-label="Navegación rápida">
+  <a href="/" ${p.activo === "inicio" ? raw('aria-current="page"') : ""}>${ico("house", 20)}<span>Inicio</span></a>
+  ${tieneContactos ? h`<a href="/contactos" ${p.activo === "contactos" ? raw('aria-current="page"') : ""}>${ico("users", 20)}<span>Contactos</span></a>` : h`<a href="/guia" ${p.activo === "guia" ? raw('aria-current="page"') : ""}>${ico("compass", 20)}<span>Guía</span></a>`}
+  <button type="button" data-abrir-paleta aria-label="Buscar en todo">${ico("search", 20)}<span>Buscar</span></button>
+  <button type="button" id="abrir-cajon" aria-expanded="false" aria-controls="cajon">${ico("menu", 20)}<span>Menú</span></button>
+</nav>
+
+<div class="cajon" id="cajon" role="dialog" aria-modal="true" aria-label="Menú" hidden>
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    ${marca(e)}
+    <button type="button" class="btn btn-icono" id="cerrar-cajon" aria-label="Cerrar menú">${ico("x", 20)}</button>
+  </div>
+  <h2>Aplicaciones</h2>
+  <nav class="apps" aria-label="Menú completo">${navApps(marco, p, true)}</nav>
+  <h2>Ayuda</h2>
+  <a class="app-enlace" href="/guia">${ico("compass", 18)}<span>Guía: ¿dónde se hace?</span></a>
+  <h2>Cuenta</h2>
+  <div class="ayuda-texto" style="padding:4px 10px">${marco.usuario.nombre} · ${NOMBRE_ROL[marco.usuario.rol]}</div>
+  <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 18)}<span>Mi cuenta y llaves</span></a>
+  <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 18)}<span>Cerrar sesión</span></button></form>
+</div>
+
+<div class="capa" id="paleta" hidden>
+  <div class="paleta" role="dialog" aria-modal="true" aria-label="Buscar en todo">
+    <input type="search" id="paleta-q" name="q" placeholder="Buscar contactos, productos, tareas… o «¿cómo…?»" autocomplete="off" aria-label="Buscar en todo"
+      hx-get="/buscar" hx-trigger="input changed delay:150ms, paleta-abierta" hx-target="#paleta-res" hx-boost="false">
+    <div class="paleta-res" id="paleta-res" role="listbox"></div>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="toast-root" aria-live="polite"></div>
+</body>
+</html>`;
+}
+
+/** Página suelta (ingreso, instalación), sin barra lateral. */
+export function paginaSuelta(titulo: string, cuerpo: Html, acento = "#1E90FF"): Html {
+  return h`<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${titulo} · Juancito Ads OS</title>
+<meta name="theme-color" content="#050D1F">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/os.css">
+<script src="/htmx.min.js" defer></script>
+<script src="/os.js" defer></script>
+<style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))}}</style>
+</head>
+<body>
+<main class="acceso" id="contenido">${cuerpo}</main>
+</body>
+</html>`;
+}

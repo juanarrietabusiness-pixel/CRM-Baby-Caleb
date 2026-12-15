@@ -1,0 +1,80 @@
+import type { Empresa } from "../nucleo/empresa";
+import { moduloEncendido } from "../nucleo/empresa";
+import type { Rol } from "../nucleo/roles";
+
+/**
+ * La Guía: buscar una tarea con sus propias palabras y que le diga dónde se
+ * hace. Cada tarea apunta a una pantalla (ruta) y a la herramienta de MCP que
+ * hace lo mismo.
+ */
+export interface Tarea {
+  titulo: string;
+  como: string;
+  ruta: string;
+  modulo: string;
+  herramienta?: string;
+  palabras: string;
+  /** Roles para los que es de lo más usado ("En su puesto lo que más se usa"). */
+  frecuentePara?: Rol[];
+  roles?: Rol[];
+}
+
+export const TAREAS: readonly Tarea[] = [
+  { titulo: "Crear un cliente", como: "Contactos › Nuevo. Escriba el nombre real y marque «Es cliente».", ruta: "/contactos/nuevo?cliente=1", modulo: "contactos", herramienta: "contactos_crear", palabras: "cliente nuevo agregar registrar persona comprador alta", frecuentePara: ["vendedor", "caja", "gerencia"] },
+  { titulo: "Crear un proveedor", como: "Contactos › Nuevo y marque «Es proveedor».", ruta: "/contactos/nuevo?proveedor=1", modulo: "contactos", herramienta: "contactos_crear", palabras: "proveedor suplidor nuevo compras", frecuentePara: ["contador"] },
+  { titulo: "Buscar un contacto", como: "Ctrl K y escriba el nombre, el celular o el RUC.", ruta: "/contactos", modulo: "contactos", herramienta: "contactos_buscar", palabras: "buscar encontrar cliente celular telefono ruc", frecuentePara: ["vendedor", "caja"] },
+  { titulo: "Etiquetar contactos", como: "Abra el contacto y escriba sus etiquetas (separadas por coma).", ruta: "/contactos", modulo: "contactos", herramienta: "contactos_actualizar", palabras: "etiqueta grupo segmentar clasificar vip" },
+  { titulo: "Guardar una lista de contactos", como: "Filtre en Contactos y toque «Guardar como lista».", ruta: "/contactos/listas", modulo: "contactos", herramienta: "listas_guardar", palabras: "lista guardar segmento filtro audiencia" },
+  { titulo: "Descargar contactos en Excel", como: "En Contactos, toque «Descargar» (CSV que abre en Excel).", ruta: "/contactos", modulo: "contactos", herramienta: "contactos_exportar", palabras: "descargar exportar excel csv bajar lista", frecuentePara: ["gerencia", "contador"] },
+  { titulo: "Crear un producto", como: "Productos y servicios › Nuevo, tipo Producto. El precio va sin ITBMS.", ruta: "/articulos/nuevo?tipo=producto", modulo: "articulos", herramienta: "articulos_crear", palabras: "producto nuevo articulo catalogo precio agregar", frecuentePara: ["gerencia", "administrador"] },
+  { titulo: "Crear un servicio", como: "Productos y servicios › Nuevo, tipo Servicio.", ruta: "/articulos/nuevo?tipo=servicio", modulo: "articulos", herramienta: "articulos_crear", palabras: "servicio nuevo tarifa honorarios", frecuentePara: ["gerencia", "administrador"] },
+  { titulo: "Crear una iguala mensual", como: "Productos y servicios › Nuevo, tipo Iguala mensual.", ruta: "/articulos/nuevo?tipo=iguala", modulo: "articulos", herramienta: "articulos_crear", palabras: "iguala mensual suscripcion fee recurrente retainer" },
+  { titulo: "Cambiar un precio", como: "Abra el producto o servicio y cambie el precio (sin ITBMS).", ruta: "/articulos", modulo: "articulos", herramienta: "articulos_actualizar", palabras: "precio cambiar subir bajar tarifa" },
+  { titulo: "Encender o apagar un módulo", como: "Ajustes › elija el módulo en la columna › interruptor de arriba.", ruta: "/ajustes", modulo: "ajustes", herramienta: "modulos_cambiar", palabras: "modulo apagar encender activar desactivar app ocultar", roles: ["administrador"], frecuentePara: ["administrador"] },
+  { titulo: "Cambiar a productos, servicios o ambos", como: "Ajustes › General › Modo de la empresa.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_cambiar_modo", palabras: "modo productos servicios ambos tipo negocio", roles: ["administrador"] },
+  { titulo: "Cambiar logo y colores", como: "Ajustes › General › Marca.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_actualizar", palabras: "logo color marca colores imagen", roles: ["gerencia", "administrador"] },
+  { titulo: "Datos de la empresa (RUC y DV)", como: "Ajustes › General › Datos de la empresa.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_actualizar", palabras: "ruc dv nombre direccion telefono correo empresa datos fiscales", roles: ["gerencia", "administrador"] },
+  { titulo: "Agregar un usuario", como: "Ajustes › Usuarios › Nuevo, con su rol.", ruta: "/ajustes/usuarios", modulo: "ajustes", herramienta: "usuarios_crear", palabras: "usuario empleado vendedora acceso cuenta rol permiso nuevo", roles: ["administrador"], frecuentePara: ["administrador"] },
+  { titulo: "Activar la verificación en dos pasos", como: "Ajustes › Mi cuenta › Verificación en dos pasos.", ruta: "/ajustes/cuenta", modulo: "ajustes", palabras: "2fa dos pasos seguridad codigo autenticador google", frecuentePara: ["gerencia", "administrador"] },
+  { titulo: "Conectar Claude u otra IA (MCP)", como: "Ajustes › Mi cuenta y llaves › Crear llave. Copie la URL de MCP y la llave.", ruta: "/ajustes/cuenta", modulo: "ajustes", herramienta: "llaves_crear", palabras: "mcp claude ia llave api conectar agente integracion" },
+  { titulo: "Aprobar lo que pidió la IA", como: "Ajustes › Por confirmar.", ruta: "/ajustes/por-confirmar", modulo: "ajustes", herramienta: "por_confirmar_listar", palabras: "aprobar confirmar pendiente ia agente sensible autorizar", roles: ["gerencia", "administrador"], frecuentePara: ["gerencia"] },
+  { titulo: "Ver quién cambió algo", como: "Ajustes › Bitácora (o el botón Bitácora de cada ficha).", ruta: "/ajustes/bitacora", modulo: "ajustes", herramienta: "bitacora_ver", palabras: "bitacora historial quien cambio auditoria registro", roles: ["contador", "gerencia", "administrador"], frecuentePara: ["contador"] },
+  { titulo: "Respaldar la información", como: "Ajustes › Respaldos › Respaldar ahora. Se respalda solo cada día.", ruta: "/ajustes/respaldos", modulo: "ajustes", herramienta: "respaldos_hacer", palabras: "respaldo backup copia seguridad restaurar", roles: ["administrador"] },
+  { titulo: "Anotar una llamada o una tarea", como: "En la ficha, abajo: escriba en el hilo y elija Nota, Llamada o Tarea.", ruta: "/contactos", modulo: "contactos", herramienta: "notas_agregar", palabras: "nota llamada tarea recordatorio actividad seguimiento", frecuentePara: ["vendedor"] },
+];
+
+export function sinTildes(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+export interface ResultadoGuia {
+  titulo: string;
+  como: string;
+  ruta: string;
+  herramienta_mcp?: string;
+}
+
+export function tareasVisibles(rol: Rol, e: Empresa): Tarea[] {
+  return TAREAS.filter((t) => moduloEncendido(e, t.modulo) && (!t.roles || t.roles.includes(rol)));
+}
+
+export function buscarEnGuia(texto: string, o: { rol: Rol; empresa: Empresa }): { frecuentes: ResultadoGuia[]; resultados: ResultadoGuia[] } {
+  const visibles = tareasVisibles(o.rol, o.empresa);
+  const fmt = (t: Tarea): ResultadoGuia => ({ titulo: t.titulo, como: t.como, ruta: t.ruta, ...(t.herramienta ? { herramienta_mcp: t.herramienta } : {}) });
+  const frecuentes = visibles.filter((t) => t.frecuentePara?.includes(o.rol)).slice(0, 4).map(fmt);
+  const q = sinTildes(texto).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["como", "para", "una", "los", "las", "que", "del", "con"].includes(w));
+  if (!q.length) return { frecuentes, resultados: visibles.map(fmt) };
+  const puntuadas = visibles
+    .map((t) => {
+      const heno = sinTildes(`${t.titulo} ${t.palabras} ${t.como}`);
+      let p = 0;
+      for (const w of q) {
+        if (heno.includes(w)) p += 2;
+        else if (w.length > 4 && heno.includes(w.slice(0, -1))) p += 1; // plural/singular
+      }
+      return { t, p };
+    })
+    .filter((x) => x.p > 0)
+    .sort((a, b) => b.p - a.p);
+  return { frecuentes, resultados: puntuadas.slice(0, 8).map((x) => fmt(x.t)) };
+}
