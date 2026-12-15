@@ -107,6 +107,7 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
     usuario: quien.usuario,
     canal: quien.usuario.rol === "agente" ? "agente" : "mcp",
     ahora,
+    origen: new URL(req.url).origin,
   };
 
   switch (m.method) {

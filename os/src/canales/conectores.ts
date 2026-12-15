@@ -1,0 +1,253 @@
+import { descifrar, token } from "../seguridad/cripto";
+
+/**
+ * Los canales por donde escriben los clientes. Cada uno sabe dos cosas:
+ * entender lo que llega por su webhook y mandar un texto.
+ *
+ * Un canal en modo «simulado» no sale a internet: guarda el mensaje como
+ * simulado. Así se prueba el bot completo sin llaves de Meta y sin riesgo de
+ * escribirle a un cliente real.
+ */
+
+export const TIPOS_CANAL = [
+  ["whatsapp_api", "WhatsApp (API oficial de Meta)"],
+  ["whatsapp_qr", "WhatsApp (código QR)"],
+  ["instagram", "Instagram"],
+  ["facebook", "Facebook Messenger"],
+  ["telegram", "Telegram (avisos al equipo)"],
+  ["prueba", "Canal de prueba"],
+] as const;
+export type TipoCanal = (typeof TIPOS_CANAL)[number][0];
+export const NOMBRE_CANAL = Object.fromEntries(TIPOS_CANAL) as Record<TipoCanal, string>;
+
+/** Qué datos pide cada canal en Ajustes › Conexiones (los secretos van cifrados). */
+export const CAMPOS_CANAL: Record<TipoCanal, { id: string; etiqueta: string; secreto?: boolean; ayuda?: string }[]> = {
+  whatsapp_api: [
+    { id: "phone_number_id", etiqueta: "Phone number ID", ayuda: "En Meta for Developers › WhatsApp › Configuración de la API." },
+    { id: "token", etiqueta: "Token de acceso permanente", secreto: true },
+    { id: "app_secret", etiqueta: "App secret (para firmar el webhook)", secreto: true },
+  ],
+  facebook: [
+    { id: "page_id", etiqueta: "ID de la página" },
+    { id: "token", etiqueta: "Token de la página", secreto: true },
+    { id: "app_secret", etiqueta: "App secret", secreto: true },
+  ],
+  instagram: [
+    { id: "ig_id", etiqueta: "ID de la cuenta de Instagram" },
+    { id: "token", etiqueta: "Token de la página vinculada", secreto: true },
+    { id: "app_secret", etiqueta: "App secret", secreto: true },
+  ],
+  whatsapp_qr: [
+    { id: "puente_url", etiqueta: "Dirección del puente QR", ayuda: "El servicio que sostiene la sesión de WhatsApp Web." },
+    { id: "puente_token", etiqueta: "Clave del puente", secreto: true },
+  ],
+  telegram: [{ id: "token", etiqueta: "Token del bot (de @BotFather)", secreto: true }],
+  prueba: [],
+};
+
+export interface Canal {
+  id: string;
+  tipo: TipoCanal;
+  nombre: string;
+  modo: "simulado" | "real";
+  activo: number;
+  bot_activo: number;
+  identificador: string | null;
+  credenciales: string | null;
+  secreto: string;
+  ultimo_evento_en: number | null;
+  ultimo_error: string | null;
+}
+
+export type Credenciales = Record<string, string>;
+
+export async function credencialesDe(c: Pick<Canal, "credenciales">, maestra: string | undefined): Promise<Credenciales> {
+  if (!c.credenciales) return {};
+  try {
+    return JSON.parse(await descifrar(c.credenciales, maestra)) as Credenciales;
+  } catch {
+    return {};
+  }
+}
+
+export interface ResultadoEnvio {
+  envio: "enviado" | "simulado" | "fallido";
+  externo_id?: string;
+  error?: string;
+}
+
+const GRAPH = "https://graph.facebook.com/v21.0";
+
+async function postJson(url: string, cuerpo: unknown, cabeceras: Record<string, string> = {}): Promise<{ ok: boolean; datos: Record<string, unknown>; status: number }> {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...cabeceras }, body: JSON.stringify(cuerpo) });
+  const datos = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  return { ok: r.ok, datos, status: r.status };
+}
+
+function errorDe(d: Record<string, unknown>, status: number): string {
+  const e = d.error as { message?: string } | string | undefined;
+  return (typeof e === "string" ? e : e?.message) ?? (typeof d.description === "string" ? d.description : `HTTP ${status}`);
+}
+
+/** Manda un texto por el canal. Nunca lanza: devuelve el resultado. */
+export async function enviarTexto(canal: Canal, cred: Credenciales, para: string, texto: string): Promise<ResultadoEnvio> {
+  if (canal.modo === "simulado" || canal.tipo === "prueba") return { envio: "simulado" };
+  try {
+    switch (canal.tipo) {
+      case "whatsapp_api": {
+        if (!cred.phone_number_id || !cred.token) return { envio: "fallido", error: "Faltan el phone number ID o el token." };
+        const r = await postJson(`${GRAPH}/${cred.phone_number_id}/messages`, { messaging_product: "whatsapp", to: para, type: "text", text: { body: texto } }, { authorization: `Bearer ${cred.token}` });
+        const id = (r.datos.messages as { id?: string }[] | undefined)?.[0]?.id;
+        return r.ok ? { envio: "enviado", ...(id ? { externo_id: id } : {}) } : { envio: "fallido", error: errorDe(r.datos, r.status) };
+      }
+      case "facebook":
+      case "instagram": {
+        if (!cred.token) return { envio: "fallido", error: "Falta el token de la página." };
+        const r = await postJson(`${GRAPH}/me/messages`, { recipient: { id: para }, message: { text: texto }, messaging_type: "RESPONSE" }, { authorization: `Bearer ${cred.token}` });
+        const id = typeof r.datos.message_id === "string" ? r.datos.message_id : undefined;
+        return r.ok ? { envio: "enviado", ...(id ? { externo_id: id } : {}) } : { envio: "fallido", error: errorDe(r.datos, r.status) };
+      }
+      case "whatsapp_qr": {
+        if (!cred.puente_url || !cred.puente_token) return { envio: "fallido", error: "Faltan la dirección o la clave del puente." };
+        const r = await postJson(`${cred.puente_url.replace(/\/$/, "")}/enviar`, { para, texto }, { authorization: `Bearer ${cred.puente_token}` });
+        const id = typeof r.datos.id === "string" ? r.datos.id : undefined;
+        return r.ok ? { envio: "enviado", ...(id ? { externo_id: id } : {}) } : { envio: "fallido", error: errorDe(r.datos, r.status) };
+      }
+      case "telegram": {
+        if (!cred.token) return { envio: "fallido", error: "Falta el token del bot." };
+        const r = await postJson(`https://api.telegram.org/bot${cred.token}/sendMessage`, { chat_id: para, text: texto, disable_web_page_preview: true });
+        const id = (r.datos.result as { message_id?: number } | undefined)?.message_id;
+        return r.ok ? { envio: "enviado", ...(id ? { externo_id: String(id) } : {}) } : { envio: "fallido", error: errorDe(r.datos, r.status) };
+      }
+    }
+  } catch (err) {
+    return { envio: "fallido", error: err instanceof Error ? err.message.slice(0, 200) : "No se pudo conectar." };
+  }
+  return { envio: "fallido", error: "Canal sin envío." };
+}
+
+/** Prueba la conexión real del canal (sin mandar nada a nadie). */
+export async function probarCanal(canal: Canal, cred: Credenciales): Promise<{ ok: boolean; detalle: string }> {
+  if (canal.modo === "simulado" || canal.tipo === "prueba") return { ok: true, detalle: "Modo simulado: no sale a internet." };
+  try {
+    switch (canal.tipo) {
+      case "whatsapp_api": {
+        const r = await fetch(`${GRAPH}/${cred.phone_number_id ?? "x"}?fields=display_phone_number,verified_name`, { headers: { authorization: `Bearer ${cred.token ?? ""}` } });
+        const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+        return r.ok ? { ok: true, detalle: `Conectado: ${String(d.verified_name ?? "")} ${String(d.display_phone_number ?? "")}`.trim() } : { ok: false, detalle: errorDe(d, r.status) };
+      }
+      case "facebook":
+      case "instagram": {
+        const r = await fetch(`${GRAPH}/me?fields=id,name`, { headers: { authorization: `Bearer ${cred.token ?? ""}` } });
+        const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+        return r.ok ? { ok: true, detalle: `Conectado como ${String(d.name ?? d.id ?? "")}` } : { ok: false, detalle: errorDe(d, r.status) };
+      }
+      case "whatsapp_qr": {
+        const r = await fetch(`${(cred.puente_url ?? "").replace(/\/$/, "")}/estado`, { headers: { authorization: `Bearer ${cred.puente_token ?? ""}` } });
+        const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+        return r.ok ? { ok: d.conectado === true, detalle: d.conectado === true ? "Sesión de WhatsApp activa." : "El puente responde, pero falta escanear el código QR." } : { ok: false, detalle: errorDe(d, r.status) };
+      }
+      case "telegram": {
+        const r = await fetch(`https://api.telegram.org/bot${cred.token ?? ""}/getMe`);
+        const d = (await r.json().catch(() => ({}))) as { result?: { username?: string } } & Record<string, unknown>;
+        return r.ok ? { ok: true, detalle: `Bot @${d.result?.username ?? ""}` } : { ok: false, detalle: errorDe(d, r.status) };
+      }
+    }
+  } catch (err) {
+    return { ok: false, detalle: err instanceof Error ? err.message.slice(0, 200) : "No se pudo conectar." };
+  }
+  return { ok: false, detalle: "Canal sin prueba." };
+}
+
+/** Le dice a Telegram adónde mandar los mensajes del bot del equipo. */
+export async function registrarWebhookTelegram(tokenBot: string, url: string): Promise<{ ok: boolean; detalle: string }> {
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${tokenBot}/setWebhook`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url, allowed_updates: ["message"], drop_pending_updates: true }),
+    });
+    const d = (await r.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+    return d.ok ? { ok: true, detalle: "Telegram ya manda los mensajes aquí." } : { ok: false, detalle: d.description ?? `Telegram respondió ${r.status}` };
+  } catch (err) {
+    return { ok: false, detalle: err instanceof Error ? err.message.slice(0, 200) : "No se pudo hablar con Telegram." };
+  }
+}
+
+/** Firma X-Hub-Signature-256 de Meta: HMAC-SHA256 del cuerpo con el app secret. */
+export async function firmaMetaValida(cuerpo: string, firma: string | null | undefined, secreto: string): Promise<boolean> {
+  if (!firma?.startsWith("sha256=")) return false;
+  const llave = await crypto.subtle.importKey("raw", new TextEncoder().encode(secreto), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", llave, new TextEncoder().encode(cuerpo)));
+  const hex = [...mac].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const esperado = firma.slice(7);
+  if (esperado.length !== hex.length) return false;
+  let d = 0;
+  for (let i = 0; i < hex.length; i++) d |= hex.charCodeAt(i) ^ esperado.charCodeAt(i);
+  return d === 0;
+}
+
+// ── Lo que llega ────────────────────────────────────────────────────────────
+
+export interface Entrante {
+  externo: string;
+  nombre?: string;
+  texto: string;
+  externo_id?: string;
+  adjunto?: string;
+  /** Lo escribió la propia empresa desde el teléfono o la app (eco). */
+  desdeLaEmpresa?: boolean;
+}
+
+/** Entiende el cuerpo de un webhook de Meta (WhatsApp, Messenger o Instagram). */
+export function leerMeta(cuerpo: unknown): Entrante[] {
+  const b = cuerpo as { object?: string; entry?: Record<string, unknown>[] };
+  const res: Entrante[] = [];
+  for (const entry of b.entry ?? []) {
+    // WhatsApp Cloud API
+    for (const ch of (entry.changes as { value?: Record<string, unknown> }[] | undefined) ?? []) {
+      const v = ch.value ?? {};
+      const nombres = new Map(((v.contacts as { wa_id?: string; profile?: { name?: string } }[] | undefined) ?? []).map((c) => [c.wa_id ?? "", c.profile?.name ?? ""]));
+      for (const m of (v.messages as Record<string, unknown>[] | undefined) ?? []) {
+        const de = String(m.from ?? "");
+        const tipo = String(m.type ?? "");
+        const texto = tipo === "text" ? String((m.text as { body?: string } | undefined)?.body ?? "") : tipo === "button" ? String((m.button as { text?: string } | undefined)?.text ?? "") : tipo === "interactive" ? String(((m.interactive as Record<string, { title?: string }> | undefined)?.button_reply ?? (m.interactive as Record<string, { title?: string }> | undefined)?.list_reply)?.title ?? "") : "";
+        if (!de) continue;
+        res.push({ externo: de, nombre: nombres.get(de) || undefined, texto, externo_id: String(m.id ?? ""), ...(tipo !== "text" && !texto ? { adjunto: tipo } : {}) } as Entrante);
+      }
+    }
+    // Messenger / Instagram
+    for (const m of (entry.messaging as Record<string, unknown>[] | undefined) ?? []) {
+      const msg = m.message as { mid?: string; text?: string; is_echo?: boolean; attachments?: { type?: string }[] } | undefined;
+      if (!msg) continue;
+      const sender = (m.sender as { id?: string } | undefined)?.id ?? "";
+      const recipient = (m.recipient as { id?: string } | undefined)?.id ?? "";
+      const eco = msg.is_echo === true;
+      const externo = eco ? recipient : sender;
+      if (!externo) continue;
+      const adjunto = msg.attachments?.[0]?.type;
+      res.push({ externo, texto: msg.text ?? "", ...(msg.mid ? { externo_id: msg.mid } : {}), ...(adjunto ? { adjunto } : {}), ...(eco ? { desdeLaEmpresa: true } : {}) });
+    }
+  }
+  return res.filter((m) => m.texto || m.adjunto);
+}
+
+/** El puente del WhatsApp por QR manda {de, nombre, texto, id, desdeMi}. */
+export function leerPuenteQr(cuerpo: unknown): Entrante[] {
+  const lista = Array.isArray(cuerpo) ? cuerpo : [cuerpo];
+  return lista.flatMap((x) => {
+    const m = x as { de?: string; nombre?: string; texto?: string; id?: string; desdeMi?: boolean; adjunto?: string };
+    if (!m?.de || (!m.texto && !m.adjunto)) return [];
+    return [{ externo: String(m.de).replace(/\D/g, ""), texto: String(m.texto ?? ""), ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.id ? { externo_id: m.id } : {}), ...(m.adjunto ? { adjunto: m.adjunto } : {}), ...(m.desdeMi ? { desdeLaEmpresa: true } : {}) }];
+  });
+}
+
+/** Un mensaje de Telegram (el bot del equipo): {chat_id, texto, nombre}. */
+export function leerTelegram(cuerpo: unknown): { chat: string; texto: string; nombre: string } | null {
+  const u = cuerpo as { message?: { chat?: { id?: number }; text?: string; from?: { first_name?: string } } };
+  const m = u.message;
+  if (!m?.chat?.id || !m.text) return null;
+  return { chat: String(m.chat.id), texto: m.text, nombre: m.from?.first_name ?? "" };
+}
+
+export const nuevoSecretoWebhook = () => token(18);

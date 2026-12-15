@@ -1,0 +1,322 @@
+import { z } from "zod";
+import { accion } from "./registro";
+import type { Ctx } from "../nucleo/contexto";
+import { id, todos, uno } from "../nucleo/db";
+import { ErrorUsuario } from "../nucleo/errores";
+import { sentenciaBitacora } from "../nucleo/bitacora";
+import { cifrar, token } from "../seguridad/cripto";
+import {
+  CAMPOS_CANAL,
+  type Canal,
+  NOMBRE_CANAL,
+  TIPOS_CANAL,
+  type TipoCanal,
+  credencialesDe,
+  enviarTexto,
+  nuevoSecretoWebhook,
+  probarCanal,
+  registrarWebhookTelegram,
+} from "../canales/conectores";
+import { MODELOS, MODELO_POR_DEFECTO } from "../bot/cerebro";
+import { datoVivoEn } from "../bot/conocimiento";
+import { ajustesBot, procesarEntrante } from "../bot/motor";
+import { CRM } from "./conversaciones";
+
+const MANDAN = ["gerencia", "administrador"] as const;
+
+/** La vista de un canal: nunca devuelve credenciales, solo qué campos están puestos. */
+async function vistaCanal(ctx: Ctx, k: Canal) {
+  const cred = await credencialesDe(k, ctx.env.OS_MASTER_KEY);
+  const campos = CAMPOS_CANAL[k.tipo].map((c) => ({ ...c, puesto: !!cred[c.id], valor: c.secreto ? undefined : cred[c.id] ?? "" }));
+  return {
+    id: k.id,
+    tipo: k.tipo,
+    tipo_texto: NOMBRE_CANAL[k.tipo],
+    nombre: k.nombre,
+    modo: k.modo,
+    activo: k.activo,
+    bot_activo: k.bot_activo,
+    ultimo_evento_en: k.ultimo_evento_en,
+    ultimo_error: k.ultimo_error,
+    webhook: ctx.origen ? `${ctx.origen}/w/${ctx.empresa.slug}/${k.secreto}` : `/w/${ctx.empresa.slug}/${k.secreto}`,
+    token_verificacion: k.secreto,
+    campos,
+  };
+}
+
+async function verCanal(ctx: Ctx, cid: string): Promise<Canal> {
+  const k = await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE id = ?", cid);
+  if (!k) throw new ErrorUsuario("No encontré ese canal.", "no_encontrado");
+  return k;
+}
+
+/** Manda por Telegram los avisos pendientes a las personas que vincularon su Telegram. */
+export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
+  const bot = await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE tipo = 'telegram' AND activo = 1 ORDER BY creado_en LIMIT 1");
+  const pendientes = await todos<{ id: string; para_roles: string; texto: string; enlace: string | null }>(ctx.db, "SELECT id, para_roles, texto, enlace FROM avisos WHERE telegram = 'pendiente' ORDER BY creado_en LIMIT 20");
+  if (!pendientes.length) return 0;
+  if (!bot) {
+    await ctx.db.prepare("UPDATE avisos SET telegram = 'sin_configurar' WHERE telegram = 'pendiente'").run();
+    return 0;
+  }
+  const cred = await credencialesDe(bot, ctx.env.OS_MASTER_KEY);
+  const personas = await todos<{ rol: string; telegram_chat_id: string }>(ctx.db, "SELECT rol, telegram_chat_id FROM usuarios WHERE activo = 1 AND telegram_chat_id IS NOT NULL");
+  let enviados = 0;
+  for (const a of pendientes) {
+    const roles = a.para_roles.split(",");
+    const para = personas.filter((p) => roles.includes(p.rol));
+    if (!para.length) {
+      await ctx.db.prepare("UPDATE avisos SET telegram = 'no_aplica' WHERE id = ?").bind(a.id).run();
+      continue;
+    }
+    let ok = false;
+    for (const p of para) {
+      const r = await enviarTexto(bot, cred, p.telegram_chat_id, `${a.texto}${a.enlace && ctx.origen ? `\n${ctx.origen}${a.enlace}` : ""}`);
+      ok ||= r.envio !== "fallido";
+    }
+    await ctx.db.prepare("UPDATE avisos SET telegram = ? WHERE id = ?").bind(ok ? "enviado" : "fallido", a.id).run();
+    if (ok) enviados++;
+  }
+  return enviados;
+}
+
+/** Un mensaje que llega al bot de Telegram del equipo: «/start CÓDIGO» vincula a la persona. */
+export async function telegramDelEquipo(ctx: Ctx, bot: Canal, chat: string, texto: string): Promise<string> {
+  const cred = await credencialesDe(bot, ctx.env.OS_MASTER_KEY);
+  const m = /^\/start\s+([A-Za-z0-9_-]{6,40})/.exec(texto.trim());
+  let respuesta: string;
+  if (m) {
+    const u = await uno<{ id: string; nombre: string }>(ctx.db, "SELECT id, nombre FROM usuarios WHERE telegram_codigo = ? AND telegram_codigo_vence > ? AND activo = 1", m[1], ctx.ahora);
+    if (u) {
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE usuarios SET telegram_chat_id = ?, telegram_codigo = NULL, telegram_codigo_vence = NULL, actualizado_en = ? WHERE id = ?").bind(chat, ctx.ahora, u.id),
+        sentenciaBitacora({ ...ctx, usuario: { id: u.id, nombre: u.nombre, correo: "", rol: "vendedor" } }, { entidad: "usuario", entidadId: u.id, accion: "telegram_vinculado" }),
+      ]);
+      respuesta = `Listo, ${u.nombre}. Desde ahora le llegan aquí los avisos del sistema.`;
+    } else respuesta = "Ese código no sirve o ya venció. Genere uno nuevo en Ajustes › Mi cuenta.";
+  } else {
+    const u = await uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM usuarios WHERE telegram_chat_id = ? AND activo = 1", chat);
+    respuesta = u ? "Por aquí le llegan los avisos. Para atender, abra el enlace de cada aviso." : "Para recibir avisos, vincule su cuenta desde Ajustes › Mi cuenta › Telegram.";
+  }
+  await enviarTexto(bot, cred, chat, respuesta);
+  return respuesta;
+}
+
+export const accionesConexiones = [
+  accion({
+    id: "canales.listar",
+    modulo: "ajustes",
+    titulo: "Ver las conexiones (WhatsApp, Instagram, Facebook, Telegram)",
+    descripcion: "Lista los canales conectados: tipo, modo (simulado o real), si el bot contesta ahí, último evento y último error. Nunca muestra tokens.",
+    roles: MANDAN,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => {
+      const filas = await todos<Canal>(ctx.db, "SELECT * FROM canales ORDER BY creado_en");
+      return { canales: await Promise.all(filas.map((k) => vistaCanal(ctx, k))), tipos: TIPOS_CANAL.map(([id, nombre]) => ({ id, nombre, campos: CAMPOS_CANAL[id] })) };
+    },
+  }),
+  accion({
+    id: "canales.crear",
+    modulo: "ajustes",
+    titulo: "Conectar un canal",
+    descripcion: "Agrega un canal (whatsapp_api, whatsapp_qr, instagram, facebook, telegram o prueba). Empieza en modo simulado: no sale a internet hasta pasarlo a real. Los tokens se escriben solo en el panel.",
+    roles: MANDAN,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ tipo: z.enum(TIPOS_CANAL.map((t) => t[0]) as [TipoCanal, ...TipoCanal[]]), nombre: z.string().trim().min(2).max(80).optional() }),
+    ejecutar: async (ctx, e) => {
+      if (e.tipo === "telegram" && (await uno(ctx.db, "SELECT id FROM canales WHERE tipo = 'telegram'"))) throw new ErrorUsuario("Ya hay un Telegram del equipo conectado.", "conflicto");
+      const cid = id("can");
+      await ctx.db.batch([
+        ctx.db.prepare("INSERT INTO canales (id, tipo, nombre, modo, bot_activo, secreto, creado_en, actualizado_en) VALUES (?, ?, ?, 'simulado', ?, ?, ?, ?)").bind(cid, e.tipo, e.nombre ?? NOMBRE_CANAL[e.tipo], e.tipo === "telegram" ? 0 : 1, nuevoSecretoWebhook(), ctx.ahora, ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "canal", entidadId: cid, accion: "creado", despues: { tipo: e.tipo } }),
+      ]);
+      return { id: cid };
+    },
+  }),
+  accion({
+    id: "canales.configurar",
+    modulo: "ajustes",
+    titulo: "Configurar un canal (datos, tokens y modo)",
+    descripcion: "Guarda los datos del canal (los secretos se cifran; un campo vacío deja el valor anterior), el nombre y el modo: simulado (no sale a internet) o real. Solo en el panel.",
+    roles: MANDAN,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ id: z.string(), nombre: z.string().trim().min(2).max(80).optional(), modo: z.enum(["simulado", "real"]).optional(), campos: z.record(z.string(), z.string().max(2000)).optional() }),
+    ejecutar: async (ctx, e) => {
+      const k = await verCanal(ctx, e.id);
+      const cred = await credencialesDe(k, ctx.env.OS_MASTER_KEY);
+      const permitidos = new Set(CAMPOS_CANAL[k.tipo].map((c) => c.id));
+      const cambiados: string[] = [];
+      for (const [campo, valor] of Object.entries(e.campos ?? {})) {
+        if (!permitidos.has(campo)) continue;
+        const v = valor.trim();
+        if (!v) continue;
+        if (cred[campo] !== v) cambiados.push(campo);
+        cred[campo] = v;
+      }
+      const modo = e.modo ?? k.modo;
+      if (modo === "real") {
+        const faltan = CAMPOS_CANAL[k.tipo].filter((c) => !cred[c.id] && c.id !== "app_secret").map((c) => c.etiqueta);
+        if (faltan.length) throw new ErrorUsuario(`Para pasarlo a real faltan: ${faltan.join(", ")}.`, "invalido");
+      }
+      const ident = cred.phone_number_id ?? cred.page_id ?? cred.ig_id ?? null;
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE canales SET nombre = ?, modo = ?, identificador = ?, credenciales = ?, ultimo_error = NULL, actualizado_en = ? WHERE id = ?").bind(e.nombre ?? k.nombre, modo, ident, Object.keys(cred).length ? await cifrar(JSON.stringify(cred), ctx.env.OS_MASTER_KEY) : null, ctx.ahora, k.id),
+        sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "configurado", antes: { modo: k.modo }, despues: { modo, campos_cambiados: cambiados } }),
+      ]);
+      // El bot de Telegram se engancha solo: no hay que tocar nada en Telegram.
+      if (k.tipo === "telegram" && modo === "real" && cred.token && ctx.origen?.startsWith("https://")) {
+        const w = await registrarWebhookTelegram(cred.token, `${ctx.origen}/w/${ctx.empresa.slug}/${k.secreto}`);
+        if (!w.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(w.detalle.slice(0, 300), k.id).run();
+        return { id: k.id, modo, telegram: w.detalle };
+      }
+      return { id: k.id, modo };
+    },
+  }),
+  accion({
+    id: "canales.probar",
+    modulo: "ajustes",
+    titulo: "Probar la conexión de un canal",
+    descripcion: "Comprueba con Meta, Telegram o el puente QR que los datos del canal sirven. No le manda nada a ningún cliente.",
+    roles: MANDAN,
+    escribe: false,
+    entrada: z.object({ id: z.string() }),
+    ejecutar: async (ctx, e) => {
+      const k = await verCanal(ctx, e.id);
+      const r = await probarCanal(k, await credencialesDe(k, ctx.env.OS_MASTER_KEY));
+      await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.ok ? null : r.detalle.slice(0, 300), k.id).run();
+      return r;
+    },
+  }),
+  accion({
+    id: "canales.bot",
+    modulo: "ajustes",
+    titulo: "Encender o apagar el bot en un canal",
+    descripcion: "Con el bot apagado en un canal, los mensajes llegan a Conversaciones pero el bot no contesta: los atiende una persona.",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ id: z.string(), encendido: z.boolean() }),
+    ejecutar: async (ctx, e) => {
+      const k = await verCanal(ctx, e.id);
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE canales SET bot_activo = ?, actualizado_en = ? WHERE id = ?").bind(e.encendido ? 1 : 0, ctx.ahora, k.id),
+        sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: e.encendido ? "bot_encendido" : "bot_apagado" }),
+      ]);
+      return { id: k.id, bot_activo: e.encendido };
+    },
+  }),
+  accion({
+    id: "canales.desactivar",
+    modulo: "ajustes",
+    titulo: "Desconectar o reconectar un canal",
+    descripcion: "Un canal desconectado ignora lo que llega por su webhook. Sus conversaciones se quedan.",
+    roles: MANDAN,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ id: z.string(), activo: z.boolean() }),
+    ejecutar: async (ctx, e) => {
+      const k = await verCanal(ctx, e.id);
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE canales SET activo = ?, actualizado_en = ? WHERE id = ?").bind(e.activo ? 1 : 0, ctx.ahora, k.id),
+        sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: e.activo ? "reconectado" : "desconectado" }),
+      ]);
+      return { id: k.id, activo: e.activo };
+    },
+  }),
+  accion({
+    id: "canales.simular_mensaje",
+    modulo: "crm",
+    titulo: "Simular que un cliente escribe",
+    descripcion: "Hace llegar un mensaje por un canal de prueba o simulado, como si lo escribiera un cliente (de: un número o nombre). El bot contesta igual que con un cliente real, pero nada sale a internet.",
+    roles: CRM,
+    escribe: true,
+    entrada: z.object({ canal_id: z.string().optional(), de: z.string().trim().min(1).max(40), nombre: z.string().trim().max(80).optional(), texto: z.string().trim().min(1).max(2000) }),
+    ejecutar: async (ctx, e, emp) => {
+      let k = e.canal_id ? await verCanal(ctx, e.canal_id) : await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE tipo = 'prueba' ORDER BY creado_en LIMIT 1");
+      if (!k) {
+        const cid = id("can");
+        await ctx.db.prepare("INSERT INTO canales (id, tipo, nombre, modo, secreto, creado_en, actualizado_en) VALUES (?, 'prueba', 'Canal de prueba', 'simulado', ?, ?, ?)").bind(cid, nuevoSecretoWebhook(), ctx.ahora, ctx.ahora).run();
+        k = (await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE id = ?", cid))!;
+      }
+      if (k.modo !== "simulado" && k.tipo !== "prueba") throw new ErrorUsuario("Solo se simula en un canal de prueba o en modo simulado.", "invalido");
+      const r = await procesarEntrante(ctx, emp, k, { externo: e.de, texto: e.texto, ...(e.nombre ? { nombre: e.nombre } : {}), externo_id: `sim-${token(8)}` });
+      return r;
+    },
+  }),
+  accion({
+    id: "bot.ajustes",
+    modulo: "crm",
+    titulo: "Ajustes del bot (trato, descripción, cerebro)",
+    descripcion: "Trato (usted o tú), descripción del negocio para el bot, horas que el bot calla cuando una persona escribe, y el cerebro: simulado (sin IA ni costo) o anthropic (Claude, con la llave de la empresa). La llave solo se escribe en el panel y se guarda cifrada.",
+    roles: MANDAN,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({
+      trato: z.enum(["usted", "tu"]).optional(),
+      descripcion: z.string().trim().max(600).optional(),
+      horas_callado: z.number().int().min(1).max(168).optional(),
+      proveedor: z.enum(["simulado", "anthropic"]).optional(),
+      modelo: z.enum(MODELOS.map((m) => m[0]) as [string, ...string[]]).optional(),
+      llave: z.string().trim().max(300).optional(),
+      quitar_llave: z.boolean().optional(),
+    }),
+    ejecutar: async (ctx, e, emp) => {
+      if (e.descripcion) {
+        const m = datoVivoEn(e.descripcion);
+        if (m) throw new ErrorUsuario(m, "invalido");
+      }
+      const a = ajustesBot(emp);
+      const nuevo: Record<string, unknown> = {
+        trato: e.trato ?? a.trato,
+        descripcion: e.descripcion ?? a.descripcion,
+        horas_callado: e.horas_callado ?? a.horas_callado,
+        proveedor: e.proveedor ?? a.proveedor,
+        modelo: e.modelo ?? a.modelo ?? MODELO_POR_DEFECTO,
+      };
+      if (e.quitar_llave) delete nuevo.llave;
+      else if (e.llave) nuevo.llave = await cifrar(e.llave, ctx.env.OS_MASTER_KEY);
+      else if (a.llave) nuevo.llave = a.llave;
+      if (nuevo.proveedor === "anthropic" && !nuevo.llave) throw new ErrorUsuario("Para usar Claude hace falta la llave de API de Anthropic.", "invalido");
+      const ajustes = { ...emp.ajustes, bot: nuevo };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify(ajustes), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "ajustes_bot", antes: { ...a, llave: a.llave ? "(puesta)" : null }, despues: { ...nuevo, llave: nuevo.llave ? "(puesta)" : null } }),
+      ]);
+      return { proveedor: nuevo.proveedor, modelo: nuevo.modelo, llave_puesta: !!nuevo.llave };
+    },
+  }),
+  accion({
+    id: "usuarios.recibe_conversaciones",
+    modulo: "crm",
+    titulo: "Decidir qué vendedoras reciben conversaciones",
+    descripcion: "Cuando el bot pasa una conversación a una persona, la reparte entre las vendedoras que reciben (a la que tenga menos abiertas).",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ usuario_id: z.string(), recibe: z.boolean() }),
+    ejecutar: async (ctx, e) => {
+      const r = await ctx.db.prepare("UPDATE usuarios SET recibe_conversaciones = ?, actualizado_en = ? WHERE id = ? AND rol = 'vendedor'").bind(e.recibe ? 1 : 0, ctx.ahora, e.usuario_id).run();
+      if (!r.meta.changes) throw new ErrorUsuario("Esa persona no es vendedora.", "no_encontrado");
+      return { usuario_id: e.usuario_id, recibe: e.recibe };
+    },
+  }),
+  accion({
+    id: "telegram.codigo",
+    modulo: "ajustes",
+    titulo: "Vincular mi Telegram para recibir avisos",
+    descripcion: "Genera un código de un solo uso (vale 30 minutos) para escribirle al bot de Telegram del equipo: /start CÓDIGO.",
+    roles: ["vendedor", "caja", "contador", "gerencia", "administrador"],
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => {
+      const bot = await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE tipo = 'telegram' AND activo = 1 LIMIT 1");
+      if (!bot) throw new ErrorUsuario("La empresa aún no conectó su bot de Telegram (Ajustes › Conexiones).", "invalido");
+      const codigo = token(9);
+      await ctx.db.prepare("UPDATE usuarios SET telegram_codigo = ?, telegram_codigo_vence = ? WHERE id = ?").bind(codigo, ctx.ahora + 30 * 60_000, ctx.usuario.id).run();
+      return { codigo, instrucciones: `Abra el bot de Telegram de la empresa y escríbale: /start ${codigo}` };
+    },
+  }),
+];
+

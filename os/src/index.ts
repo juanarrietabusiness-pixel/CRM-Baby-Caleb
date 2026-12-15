@@ -10,9 +10,14 @@ import { ajustes } from "./rutas/ajustes";
 import { ventas } from "./rutas/ventas";
 import { facturas } from "./rutas/facturas";
 import { gastos } from "./rutas/gastos";
+import { publico } from "./rutas/publico";
+import { conversaciones } from "./rutas/conversaciones";
+import { conocimiento } from "./rutas/conocimiento";
+import { conexiones } from "./rutas/conexiones";
 import { COOKIE_EMPRESA, buscarEmpresa, empresaDePeticion, empresaPorHost, leerCookie, recursosDe } from "./plataforma/tenencia";
 import { EMPRESAS } from "./plataforma/empresas.gen";
 import { hacerRespaldo } from "./plataforma/respaldos";
+import { tareasDelBot } from "./bot/cron";
 import { servidorMcp } from "./mcp/servidor";
 import { leerEmpresa } from "./nucleo/empresa";
 import { ErrorUsuario } from "./nucleo/errores";
@@ -42,6 +47,9 @@ app.all("/e/:slug/mcp", (c) => {
   if (!e) return c.json({ error: "no existe esa empresa" }, 404);
   return servidorMcp(c.req.raw, c.env, e);
 });
+
+// ── Webhooks de los canales y documentos firmados: sin sesión, la URL dice la empresa ──
+app.route("/", publico);
 
 // ── En la URL compartida (workers.dev) se elige la empresa con /e/<slug> ──
 app.get("/e/:slug", (c) => {
@@ -104,7 +112,7 @@ app.use("*", async (c, next) => {
   const aviso = leerAviso(leerCookie(c.req.header("cookie") ?? null, COOKIE_AVISO));
   if (aviso) c.header("Set-Cookie", `${COOKIE_AVISO}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSegura(c) ? "; Secure" : ""}`, { append: true });
   c.set("sesionId", s.id);
-  c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora });
+  c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora, origen: new URL(c.req.url).origin });
   c.set("marco", { empresa, usuario: s.usuario, aviso });
   c.header("Cache-Control", "no-store");
   await next();
@@ -116,6 +124,9 @@ app.route("/", articulos);
 app.route("/", ventas);
 app.route("/", facturas);
 app.route("/", gastos);
+app.route("/", conversaciones);
+app.route("/", conocimiento);
+app.route("/", conexiones);
 app.route("/", ajustes);
 
 app.notFound((c) => {
@@ -150,6 +161,11 @@ export default {
             console.log(`respaldo ${e.slug}: ${r.filas} filas, verificado=${r.verificado}`);
           } catch (err) {
             console.error(`respaldo ${e.slug} falló`, err);
+          }
+          try {
+            await tareasDelBot(env, e, Date.now());
+          } catch (err) {
+            console.error(`tareas del bot ${e.slug} fallaron`, err);
           }
         }
       })(),

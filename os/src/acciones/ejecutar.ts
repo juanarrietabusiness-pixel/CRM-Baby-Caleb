@@ -7,6 +7,7 @@ import { anotar } from "../nucleo/bitacora";
 import type { Accion } from "./registro";
 import { CATALOGO } from "./catalogo";
 import { frenoPuesto } from "./sistema";
+import { despacharAvisosTelegram } from "./conexiones";
 
 export type Resultado<S = unknown> =
   | { ok: true; datos: S }
@@ -111,6 +112,8 @@ export async function ejecutarAccion(
 
   try {
     const datos = await a.ejecutar(ctx, p.data, empresa);
+    // Los avisos que dejó la acción salen también por Telegram (si la empresa lo conectó).
+    if (a.escribe) await despacharAvisosTelegram(ctx).catch(() => 0);
     return { ok: true, datos };
   } catch (e) {
     if (e instanceof ErrorUsuario) return { ok: false, codigo: e.codigo, mensaje: e.message };

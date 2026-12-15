@@ -10,7 +10,7 @@ import { hoyPanama, todos } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
 import { METODOS, NOMBRE_METODO, VALIDAN, type Cobro, type EstadoPago, type FacturaCompleta } from "../acciones/facturacion";
 import { ajustesFacturacion } from "../acciones/sistema";
-import { esc } from "../ui/html";
+import { docFactura } from "../ui/impreso";
 
 export const facturas = new Hono<App>();
 
@@ -333,26 +333,7 @@ facturas.get("/facturas/:id/imprimir", async (c) => {
   const f = await verFicha(c, c.req.param("id"));
   if (!f || f.estado === "borrador") return c.notFound();
   const e = c.get("marco").empresa;
-  const aj = ajustesFacturacion(e);
-  const r = f.receptor ? (JSON.parse(f.receptor) as { nombre: string; ruc: string | null; dv: string | null; direccion: string | null; correo: string | null; celular: string | null }) : null;
-  const esNC = f.tipo === "nota_credito";
-  const cuerpo = h`<article class="doc">
-    <header class="doc-cabeza">
-      <div>${e.logo_archivo ? h`<img src="/archivos/logo" alt="" class="doc-logo">` : ""}<h1>${e.nombre || "Su empresa"}</h1>
-        <p>${e.ruc ? `RUC ${e.ruc}${e.dv ? ` DV ${e.dv}` : ""}` : ""}${e.direccion ? h`<br>${e.direccion}` : ""}${e.telefono ? h`<br>${e.telefono}` : ""}${e.correo ? h`<br>${e.correo}` : ""}</p></div>
-      <div class="doc-num"><b>${esNC ? "NOTA DE CRÉDITO" : f.cufe ? "FACTURA" : "COMPROBANTE"}</b><span class="mono">${f.numero}</span><span>Fecha: ${f.fecha}</span>${!esNC ? h`<span>Vence: ${f.vence}</span>` : ""}</div>
-    </header>
-    ${f.estado === "anulada" ? h`<p class="doc-sello">ANULADA — ${f.motivo ?? ""}</p>` : ""}
-    <section class="doc-cliente"><b>${r?.nombre ?? f.contacto?.nombre ?? ""}</b>${r?.ruc ? h`<br>RUC ${r.ruc}${r.dv ? ` DV ${r.dv}` : ""}` : ""}${r?.direccion ? h`<br>${r.direccion}` : ""}${r?.correo ? h`<br>${r.correo}` : ""}</section>
-    ${tablaLineas(f.lineas)}
-    ${totales(f, !esNC && f.pagado ? [["Cobrado", f.pagado], ["Saldo", f.saldo, true]] : [])}
-    ${f.nota ? h`<p class="doc-nota">${f.nota}</p>` : ""}
-    ${aj.datos_pago && !esNC ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
-    ${f.cufe ? h`<p class="doc-fe">CUFE: <span class="mono">${f.cufe}</span></p>` : h`<p class="doc-fe">Comprobante interno. No es factura electrónica: aún no tiene CUFE de la DGI.</p>`}
-    ${aj.pie ? h`<footer class="doc-pie">${aj.pie}</footer>` : ""}
-    <p class="no-imprimir acciones"><button class="btn btn-primario" onclick="window.print()">${ico("printer", 16)} Imprimir o guardar PDF</button><a class="btn" href="/facturas/${f.id}">Volver</a></p>
-  </article>`;
-  return html(c, paginaSuelta(`${esNC ? "Nota de crédito" : "Factura"} ${f.numero}`, cuerpo, e.color_acento));
+  return html(c, paginaSuelta(`${f.tipo === "nota_credito" ? "Nota de crédito" : "Factura"} ${f.numero}`, docFactura(e, f, { conLogo: true, volver: `/facturas/${f.id}` }), e.color_acento));
 });
 
 // ── Cobros ─────────────────────────────────────────────────────────────────

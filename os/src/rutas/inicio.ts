@@ -57,6 +57,18 @@ inicio.get("/", async (c) => {
     tarjetas.push(h`<a class="contador" href="/facturas/por-cobrar"><span class="num" style="font-size:22px">${formatoDinero(f.por_cobrar.s)}</span><span class="que">${ico("receipt-text", 14)} Por cobrar (${f.por_cobrar.n})</span></a>`);
     if (f.borradores.n) tarjetas.push(h`<a class="contador" href="/facturas?vista=borradores"><span class="num">${f.borradores.n}</span><span class="que">${ico("file-text", 14)} Facturas en borrador</span></a>`);
   }
+  if (enc("crm") && ["vendedor", "gerencia", "administrador"].includes(rol)) {
+    const veTodo = rol !== "vendedor";
+    const cv = await c.get("db")
+      .prepare(
+        `SELECT COUNT(*) FILTER (WHERE no_leidos > 0) AS sin_leer, COUNT(*) FILTER (WHERE atiende = 'persona' AND asignada_a IS NULL) AS esperan
+           FROM conversaciones WHERE estado = 'abierta' ${veTodo ? "" : "AND (asignada_a IS NULL OR asignada_a = ?)"}`,
+      )
+      .bind(...(veTodo ? [] : [marco.usuario.id]))
+      .first<{ sin_leer: number; esperan: number }>();
+    tarjetas.push(h`<a class="contador" href="/conversaciones"><span class="num">${cv?.sin_leer ?? 0}</span><span class="que">${ico("messages-square", 14)} Conversaciones sin leer</span></a>`);
+    if (cv?.esperan) tarjetas.push(h`<a class="contador" href="/conversaciones?vista=sin_asignar" style="border-color:var(--warn)"><span class="num">${cv.esperan}</span><span class="que">${ico("users", 14)} Esperan a una persona</span></a>`);
+  }
   if (manda) tarjetas.push(h`<a class="contador" href="/ajustes/por-confirmar" style="${(n.por_confirmar ?? 0) > 0 ? "border-color:var(--warn)" : ""}"><span class="num">${n.por_confirmar ?? 0}</span><span class="que">${ico("shield-check", 14)} Por confirmar</span></a>`);
 
   const proximos = MODULOS.filter((m) => !m.disponible).slice(0, 4);
