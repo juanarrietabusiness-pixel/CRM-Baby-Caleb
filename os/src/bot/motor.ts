@@ -71,12 +71,19 @@ export interface Conversacion {
   ultimo_en: number | null;
 }
 
-/** Datos vivos del catálogo: los artículos que la pregunta nombra (y los que apuntan las fichas). */
-export async function datosVivos(db: D1Database, pregunta: string, extraIds: string[] = []): Promise<DatoVivo[]> {
+/**
+ * Datos vivos del catálogo: los artículos que la pregunta nombra (y los que
+ * apuntan las fichas). Con Inventario encendido, «disponible» dice si hay en
+ * la bodega principal — solo sí o no: al bot nunca le llega cuántos quedan.
+ */
+export async function datosVivos(db: D1Database, pregunta: string, extraIds: string[] = [], conInventario = false): Promise<DatoVivo[]> {
   const q = palabrasDe(pregunta);
-  const filas = await todos<{ id: string; nombre: string; tipo: string; precio: number; impuesto: string; activo: number; categoria: string }>(
+  const existencia = conInventario
+    ? `CASE WHEN tipo = 'producto' AND lleva_inventario = 1 THEN (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m JOIN bodegas b ON b.id = m.bodega_id WHERE m.articulo_id = articulos.id AND b.principal = 1) > 0 ELSE 1 END`
+    : "1";
+  const filas = await todos<{ id: string; nombre: string; tipo: string; precio: number; impuesto: string; activo: number; categoria: string; hay: number }>(
     db,
-    "SELECT id, nombre, tipo, precio, impuesto, activo, categoria FROM articulos WHERE activo = 1",
+    `SELECT id, nombre, tipo, precio, impuesto, activo, categoria, ${existencia} AS hay FROM articulos WHERE activo = 1`,
   );
   const puntuadas = filas
     .map((a) => {
@@ -88,7 +95,7 @@ export async function datosVivos(db: D1Database, pregunta: string, extraIds: str
     .filter((x) => x.p > 0)
     .sort((x, y) => y.p - x.p)
     .slice(0, 4);
-  return puntuadas.map(({ a }) => ({ articulo_id: a.id, nombre: a.nombre, tipo: a.tipo, precio: a.precio, con_impuesto: a.precio + impuestoDe(a.precio, a.impuesto), disponible: a.activo === 1 }));
+  return puntuadas.map(({ a }) => ({ articulo_id: a.id, nombre: a.nombre, tipo: a.tipo, precio: a.precio, con_impuesto: a.precio + impuestoDe(a.precio, a.impuesto), disponible: a.activo === 1 && a.hay === 1 }));
 }
 
 /** Reglas duras activas, por tipo. */
@@ -113,7 +120,7 @@ export interface Respuesta extends SalidaCerebro {
 export async function pensarRespuesta(ctx: Pick<Ctx, "env" | "db">, e: Empresa, pregunta: string, historial: { autor: string; texto: string }[] = []): Promise<Respuesta> {
   const a = ajustesBot(e);
   const [fichas, r] = await Promise.all([buscarFichas(ctx.db, pregunta), reglas(ctx.db)]);
-  const datos = await datosVivos(ctx.db, pregunta, fichas.flatMap((f) => (f.articulo_id ? [f.articulo_id] : [])));
+  const datos = await datosVivos(ctx.db, pregunta, fichas.flatMap((f) => (f.articulo_id ? [f.articulo_id] : [])), moduloEncendido(e, "inventario"));
   const entrada: EntradaCerebro = { empresa: e.nombre, descripcion: a.descripcion, trato: a.trato, historial, pregunta, fichas, datos, siempre: r.siempre, pasarSi: r.pasar };
   const salida = await pensar(entrada, await configCerebro(ctx, e));
   const permitidos = new Set(datos.flatMap((d) => [d.precio, d.con_impuesto]));

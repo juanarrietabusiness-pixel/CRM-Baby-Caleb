@@ -30,10 +30,16 @@ const IMPUESTOS: [string, string][] = [
   ["exento", "Exento"],
 ];
 
-function filaLinea(arts: ArticuloOpcion[], l: LineaForm, n: number): Html {
+export interface TextosEditor {
+  articulo?: string;
+  precio?: string;
+  ayuda?: Html | string;
+}
+
+function filaLinea(arts: ArticuloOpcion[], l: LineaForm, n: number, t: TextosEditor = {}): Html {
   return h`<div class="linea-editor" data-linea>
     <div class="campo linea-art">
-      <label for="l-art-${n}">Producto o servicio</label>
+      <label for="l-art-${n}">${t.articulo ?? "Producto o servicio"}</label>
       <select id="l-art-${n}" name="l_articulo" data-art>
         <option value="">— Escribir a mano —</option>
         ${arts.map((a) => h`<option value="${a.id}" data-precio="${(a.precio / 100).toFixed(2)}" data-desc="${a.nombre}" ${a.id === l.articulo_id ? raw("selected") : ""}>${a.codigo ? `${a.codigo} · ` : ""}${a.nombre} — ${formatoDinero(a.precio)}</option>`)}
@@ -44,7 +50,7 @@ function filaLinea(arts: ArticuloOpcion[], l: LineaForm, n: number): Html {
       <input id="l-desc-${n}" name="l_descripcion" value="${l.descripcion ?? ""}" placeholder="Sale así en el documento" data-desc>
     </div>
     <div class="campo"><label for="l-cant-${n}">Cantidad</label><input id="l-cant-${n}" name="l_cantidad" value="${l.cantidad ?? ""}" inputmode="decimal" placeholder="1"></div>
-    <div class="campo"><label for="l-pre-${n}">Precio sin ITBMS</label><input id="l-pre-${n}" name="l_precio" value="${l.precio ?? ""}" inputmode="decimal" placeholder="El del artículo" data-precio></div>
+    <div class="campo"><label for="l-pre-${n}">${t.precio ?? "Precio sin ITBMS"}</label><input id="l-pre-${n}" name="l_precio" value="${l.precio ?? ""}" inputmode="decimal" placeholder="El del artículo" data-precio></div>
     <div class="campo"><label for="l-dto-${n}">Descuento %</label><input id="l-dto-${n}" name="l_descuento" value="${l.descuento ?? ""}" inputmode="decimal" placeholder="0"></div>
     <div class="campo"><label for="l-imp-${n}">ITBMS</label>
       <select id="l-imp-${n}" name="l_impuesto">${IMPUESTOS.map(([v, t]) => h`<option value="${v}" ${v === (l.impuesto ?? "") ? raw("selected") : ""}>${t}</option>`)}</select>
@@ -58,13 +64,13 @@ function filaLinea(arts: ArticuloOpcion[], l: LineaForm, n: number): Html {
  * más y las vacías se ignoran. Con JavaScript, «Agregar línea» clona una fila
  * y escoger un artículo llena la descripción.
  */
-export function editorLineas(arts: ArticuloOpcion[], lineas: LineaForm[], error?: string): Html {
+export function editorLineas(arts: ArticuloOpcion[], lineas: LineaForm[], error?: string, t: TextosEditor = {}): Html {
   const filas = [...lineas, ...Array.from({ length: Math.max(1, 3 - lineas.length) }, () => ({}))];
   return h`<fieldset class="ancho lineas-editor" data-lineas>
     <legend class="tarjeta-titulo">${ico("list", 18)} Líneas</legend>
-    <p class="ayuda-texto">Escoja un producto o servicio y deje el precio vacío para usar el suyo, o escriba la línea a mano. Las filas vacías no se guardan. Los precios van <b>sin ITBMS</b>.</p>
-    <div data-filas>${filas.map((l, i) => filaLinea(arts, l, i))}</div>
-    <template data-plantilla>${filaLinea(arts, {}, 999)}</template>
+    <p class="ayuda-texto">${t.ayuda ?? h`Escoja un producto o servicio y deje el precio vacío para usar el suyo, o escriba la línea a mano. Las filas vacías no se guardan. Los precios van <b>sin ITBMS</b>.`}</p>
+    <div data-filas>${filas.map((l, i) => filaLinea(arts, l, i, t))}</div>
+    <template data-plantilla>${filaLinea(arts, {}, 999, t)}</template>
     ${error ? h`<span class="err">${error}</span>` : ""}
     <div class="acciones"><button type="button" class="btn" data-agregar>${ico("plus", 16)} Agregar línea</button></div>
   </fieldset>`;

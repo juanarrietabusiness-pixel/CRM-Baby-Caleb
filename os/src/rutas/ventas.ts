@@ -6,10 +6,11 @@ import { pagina } from "../ui/layout";
 import { aviso, campo, insignia, paginador, selector, vacio } from "../ui/componentes";
 import { dolares, editorLineas, lineasAForm, lineasDelForm, selectorContacto, tablaLineas, totales, type LineaForm } from "../ui/documentos";
 import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
-import { hoyPanama, todos } from "../nucleo/db";
+import { hoyPanama, todos, uno } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
 import { NOMBRE_ESTADO_VENTA, nombrePeriodo, type EstadoVenta, type Iguala, type VentaCompleta } from "../acciones/ventas";
 import { articulosParaSelector, clientesParaSelector } from "./facturas";
+import { NOMBRE_ESTADO_ENTREGA, type EstadoEntrega } from "../acciones/envios";
 
 export const ventas = new Hono<App>();
 
@@ -112,6 +113,24 @@ async function fichaVenta(c: C, v: VentaCompleta, error?: string): Promise<Html>
     <div><dt>Fecha</dt><dd>${v.fecha}</dd></div>
     ${v.motivo_cancelacion ? h`<div class="ancho"><dt>Motivo de cancelación</dt><dd>${v.motivo_cancelacion}</dd></div>` : ""}
   </dl></section>`;
+  const envios = moduloEncendido(c.get("marco").empresa, "envios");
+  let entrega: Html | "" = "";
+  if (envios && v.estado !== "cancelada") {
+    const db = c.get("db");
+    const ya = await uno<{ id: string; numero: string; estado: string; fecha: string }>(db, "SELECT id, numero, estado, fecha FROM entregas WHERE venta_id = ? AND estado <> 'cancelada'", v.id);
+    const zs = editable ? await todos<{ id: string; nombre: string; tarifa: number }>(db, "SELECT id, nombre, tarifa FROM zonas_envio WHERE activa = 1 ORDER BY orden, nombre COLLATE NOCASE") : [];
+    entrega = h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("truck", 18)} Envío</div>
+      ${ya
+        ? h`<p>Entrega <a class="mono" href="/envios/${ya.id}">${ya.numero}</a> · ${NOMBRE_ESTADO_ENTREGA[ya.estado as EstadoEntrega] ?? ya.estado} · ${ya.fecha}</p>`
+        : vende(c) ? h`<div class="acciones"><a class="btn" href="/envios/nueva?venta=${v.id}">${ico("plus", 16)} Crear entrega</a></div>` : h`<p class="ayuda-texto">Sin entrega.</p>`}
+      ${zs.length
+        ? h`<form method="post" action="/ventas/${v.id}/envio" class="form">
+            ${selector({ nombre: "zona_id", etiqueta: "Cobrar el envío a", opciones: zs.map((z): [string, string] => [z.id, `${z.nombre} · ${formatoDinero(z.tarifa)} + ITBMS`]), valor: zs[0]!.id })}
+            <div class="campo" style="align-self:end"><button class="btn">${ico("plus", 16)} Poner el envío</button></div>
+          </form><p class="ayuda-texto">Agrega la línea «Envío · zona» con la tarifa de la zona. Si ya había un envío, lo cambia.</p>`
+        : ""}
+    </section>`;
+  }
   const cuerpoDoc = editable
     ? h`${totales(v)}${await formVenta(c, { url: `/ventas/${v.id}`, v: { contacto_id: v.contacto_id, nota: v.nota, lineas: lineasAForm(v.lineas) }, ...(error ? { error } : {}), nuevo: false })}`
     : h`${tablaLineas(v.lineas)}${totales(v)}${v.nota ? h`<section class="tarjeta"><p>${v.nota}</p></section>` : ""}${error ? aviso(error, "bad") : ""}`;
@@ -121,7 +140,7 @@ async function fichaVenta(c: C, v: VentaCompleta, error?: string): Promise<Html>
           ${campo({ nombre: "motivo", etiqueta: "¿Por qué se cancela?", requerido: true, ancho: true })}
           <div class="ancho acciones"><button class="btn btn-peligro">Cancelar la venta</button></div></form></details>`
     : "";
-  return pagina(c.get("marco"), { titulo: `${v.estado === "cotizacion" || v.estado === "enviada" ? "Cotización" : "Venta"} ${v.numero}`, activo: "ventas", ruta: `/ventas/${v.id}`, migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: v.numero }], cuerpo: h`${cabeza}${datos}${cuerpoDoc}${cancelar}` });
+  return pagina(c.get("marco"), { titulo: `${v.estado === "cotizacion" || v.estado === "enviada" ? "Cotización" : "Venta"} ${v.numero}`, activo: "ventas", ruta: `/ventas/${v.id}`, migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: v.numero }], cuerpo: h`${cabeza}${datos}${cuerpoDoc}${entrega}${cancelar}` });
 }
 
 const verVenta = async (c: C, vid: string) => datosDe<VentaCompleta>(await correrAccion(c, "ventas.ver", { id: vid }));
@@ -150,6 +169,14 @@ ventas.post("/ventas/:id/estado", async (c) => {
   const b = await formulario(c);
   const r = await correrAccion(c, "ventas.cambiar_estado", { id: vid, estado: txt(b, "estado"), ...(txt(b, "motivo") ? { motivo: txt(b, "motivo") } : {}) });
   avisar(c, r.ok ? "Listo." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, `/ventas/${vid}`);
+});
+
+ventas.post("/ventas/:id/envio", async (c) => {
+  const vid = c.req.param("id");
+  const b = await formulario(c);
+  const r = await correrAccion(c, "envios.cargar_en_venta", { venta_id: vid, zona_id: txt(b, "zona_id") ?? "" });
+  avisar(c, r.ok ? "Envío puesto en la cotización." : r.mensaje, r.ok ? "ok" : "bad");
   return ir(c, `/ventas/${vid}`);
 });
 

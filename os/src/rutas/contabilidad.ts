@@ -441,7 +441,7 @@ contabilidad.post("/contabilidad/ajustes", async (c) => {
 
 // ── Libro diario ───────────────────────────────────────────────────────────
 type FilaLibro = FilaAsiento & { origen_texto: string; total_texto: string };
-const ORIGENES: [string, string][] = [["", "Todos"], ["factura", "Facturas"], ["cobro", "Cobros"], ["gasto", "Gastos"], ["banco", "Banco"], ["itbms", "ITBMS"], ["manual", "Manuales"]];
+const ORIGENES: [string, string][] = [["", "Todos"], ["factura", "Facturas"], ["cobro", "Cobros"], ["gasto", "Gastos"], ["banco", "Banco"], ["itbms", "ITBMS"], ["inventario", "Inventario"], ["manual", "Manuales"]];
 
 contabilidad.get("/contabilidad/asientos", async (c) => {
   exigirRol(c, LIBROS);

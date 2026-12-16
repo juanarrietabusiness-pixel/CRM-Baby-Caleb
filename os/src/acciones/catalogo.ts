@@ -13,6 +13,10 @@ import { accionesConexiones } from "./conexiones";
 import { accionesContabilidad } from "./contabilidad";
 import { accionesFe } from "./fe";
 import { accionesEstadisticas } from "./estadisticas";
+import { accionesInventario } from "./inventario";
+import { accionesCompras } from "./compras";
+import { accionesEnvios } from "./envios";
+import { accionesWeb } from "./web";
 import { accionesBitacora, accionesConfirmar, accionesCuenta, accionesGuia, accionesLlaves, accionesNotas, accionesUsuarios } from "./administracion";
 
 /**
@@ -38,6 +42,10 @@ export const CATALOGO: readonly Accion[] = [
   ...accionesContabilidad,
   ...accionesFe,
   ...accionesEstadisticas,
+  ...accionesInventario,
+  ...accionesCompras,
+  ...accionesEnvios,
+  ...accionesWeb,
   ...accionesNotas,
   ...accionesBitacora,
   ...accionesUsuarios,

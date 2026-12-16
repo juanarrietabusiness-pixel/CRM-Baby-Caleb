@@ -21,6 +21,7 @@ import {
   type Linea,
 } from "../nucleo/lineas";
 import { verContacto, type Contacto } from "./contactos";
+import { batchConInventario, sentenciasDevolucion, sentenciasSalida } from "../inventario/existencias";
 
 // ── Tipos ──────────────────────────────────────────────────────────────────
 export type EstadoFactura = "borrador" | "publicada" | "anulada" | "descartada";
@@ -270,12 +271,15 @@ async function publicarFactura(ctx: Ctx, emp: Empresa, fid: string) {
   if (f.total <= 0) throw new ErrorUsuario("Una factura en cero no se publica. Revise las líneas.");
   exigirPeriodoAbierto(emp, f.fecha);
   const c = await exigirCliente(ctx, f.contacto_id);
-  const r = await ctx.db.batch([
+  // Una factura directa (sin venta detrás) saca la mercancía al publicarse; la de una venta ya salió al confirmar.
+  const salida = !f.origen_tipo ? await sentenciasSalida(ctx, emp, await leerLineas(ctx.db, f.id), { tipo: "factura", id: f.id, numero: null }, f.fecha) : [];
+  const r = await batchConInventario(ctx.db, [
     ...sentenciasPublicar(ctx, fid, "factura", receptorDe(c)),
     sentenciaBitacoraSiCambio(ctx, { entidad: "factura", entidadId: fid, accion: "publicada", despues: { total: f.total, contacto: c.nombre } }),
     ...(f.origen_tipo === "venta" && f.origen_id
       ? [ctx.db.prepare("UPDATE ventas SET estado = 'facturada', factura_id = ?, actualizada_en = ? WHERE id = ? AND EXISTS (SELECT 1 FROM facturas WHERE id = ? AND estado = 'publicada')").bind(fid, ctx.ahora, f.origen_id, fid)]
       : []),
+    ...salida,
   ]);
   // Si la factura ya no era borrador (otra persona la publicó primero), no se tocó nada.
   if (!r[1]?.meta.changes) throw new ErrorUsuario("Otra persona publicó o cambió esa factura al mismo tiempo. Ábrala de nuevo.", "conflicto");
@@ -452,7 +456,9 @@ export const accionesFacturacion = [
       if (f.cufe && f.fe_estado === "autorizada") throw new ErrorUsuario("Esa factura ya está autorizada por la DGI (tiene CUFE): se corrige con nota de crédito.", "bloqueado");
       exigirPeriodoAbierto(emp, f.fecha);
       const pendientes = await todos<{ id: string }>(ctx.db, "SELECT id FROM cobros WHERE factura_id = ? AND estado = 'propuesto'", f.id);
+      const devolucion = !f.origen_tipo ? await sentenciasDevolucion(ctx, { tipo: "factura", id: f.id, numero: f.numero }, hoyPanama(ctx.ahora), `anulada: ${e.motivo}`) : [];
       await ctx.db.batch([
+        ...devolucion,
         ctx.db
           .prepare("UPDATE facturas SET estado = 'anulada', motivo = ?, anulada_por = ?, anulada_en = ?, actualizada_en = ? WHERE id = ? AND estado = 'publicada' AND pagado = 0 AND acreditado = 0")
           .bind(e.motivo, ctx.usuario.id, ctx.ahora, ctx.ahora, f.id),

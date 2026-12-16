@@ -6,6 +6,7 @@ import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { ejecutarAccion } from "../acciones/ejecutar";
 import { despacharAvisosTelegram } from "../acciones/conexiones";
 import { asentarPendientes } from "../contabilidad/motor";
+import { enviarEventosMeta } from "../web/meta";
 
 /**
  * Lo que el sistema hace solo cada madrugada: poner la contabilidad al día, la revisión del día anterior (qué
@@ -24,6 +25,11 @@ export async function tareasDelBot(env: Env, reg: EmpresaRegistrada, ahora: numb
   if (moduloEncendido(e, "conocimiento")) {
     const r = await ejecutarAccion(ctx, "revision.hacer", {});
     if (!r.ok) console.warn(`revisión del bot ${reg.slug}: ${r.mensaje}`);
+  }
+  // Los eventos de compra que no salieron a Meta (sin red, token vencido) se reintentan cada noche.
+  if (moduloEncendido(e, "web")) {
+    const m = await enviarEventosMeta(ctx, e, 100).catch((err) => ({ enviados: 0, simulados: 0, errores: 1, error: String(err) }));
+    if (m.errores) console.warn(`meta ${reg.slug}: ${m.errores} evento(s) no salieron`);
   }
   await despacharAvisosTelegram(ctx);
 }
