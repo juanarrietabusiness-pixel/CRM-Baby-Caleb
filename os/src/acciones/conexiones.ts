@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { accion } from "./registro";
-import type { Ctx } from "../nucleo/contexto";
+import type { Ctx, Usuario } from "../nucleo/contexto";
+import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
+import { esRol } from "../nucleo/roles";
+import { ejecutarAccion } from "./ejecutar";
+import { conversar } from "../agente/motor";
 import { id, todos, uno } from "../nucleo/db";
 import { ErrorUsuario } from "../nucleo/errores";
 import { sentenciaBitacora } from "../nucleo/bitacora";
@@ -12,8 +16,10 @@ import {
   TIPOS_CANAL,
   type TipoCanal,
   credencialesDe,
+  enviarConBotones,
   enviarTexto,
   nuevoSecretoWebhook,
+  responderBoton,
   probarCanal,
   registrarWebhookTelegram,
 } from "../canales/conectores";
@@ -53,7 +59,7 @@ async function verCanal(ctx: Ctx, cid: string): Promise<Canal> {
 /** Manda por Telegram los avisos pendientes a las personas que vincularon su Telegram. */
 export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
   const bot = await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE tipo = 'telegram' AND activo = 1 ORDER BY creado_en LIMIT 1");
-  const pendientes = await todos<{ id: string; para_roles: string; texto: string; enlace: string | null }>(ctx.db, "SELECT id, para_roles, texto, enlace FROM avisos WHERE telegram = 'pendiente' ORDER BY creado_en LIMIT 20");
+  const pendientes = await todos<{ id: string; para_roles: string; texto: string; enlace: string | null; tipo: string; entidad_id: string | null }>(ctx.db, "SELECT id, para_roles, texto, enlace, tipo, entidad_id FROM avisos WHERE telegram = 'pendiente' ORDER BY creado_en LIMIT 20");
   if (!pendientes.length) return 0;
   if (!bot) {
     await ctx.db.prepare("UPDATE avisos SET telegram = 'sin_configurar' WHERE telegram = 'pendiente'").run();
@@ -71,7 +77,15 @@ export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
     }
     let ok = false;
     for (const p of para) {
-      const r = await enviarTexto(bot, cred, p.telegram_chat_id, `${a.texto}${a.enlace && ctx.origen ? `\n${ctx.origen}${a.enlace}` : ""}`);
+      const texto = `${a.texto}${a.enlace && ctx.origen ? `\n${ctx.origen}${a.enlace}` : ""}`;
+      // Lo que espera aprobación llega con sus botones: se decide desde Telegram con un toque.
+      const r =
+        a.tipo === "por_confirmar" && a.entidad_id
+          ? await enviarConBotones(bot, cred, p.telegram_chat_id, texto, [
+              { texto: "✅ Aprobar", datos: `cnf:${a.entidad_id}:si` },
+              { texto: "❌ Rechazar", datos: `cnf:${a.entidad_id}:no` },
+            ])
+          : await enviarTexto(bot, cred, p.telegram_chat_id, texto);
       ok ||= r.envio !== "fallido";
     }
     await ctx.db.prepare("UPDATE avisos SET telegram = ? WHERE id = ?").bind(ok ? "enviado" : "fallido", a.id).run();
@@ -80,9 +94,20 @@ export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
   return enviados;
 }
 
-/** Un mensaje que llega al bot de Telegram del equipo: «/start CÓDIGO» vincula a la persona. */
-export async function telegramDelEquipo(ctx: Ctx, bot: Canal, chat: string, texto: string): Promise<string> {
+/**
+ * Lo que llega al bot de Telegram del equipo:
+ *  · «/start CÓDIGO» vincula a la persona;
+ *  · el toque de Aprobar / Rechazar decide lo que esperaba confirmación;
+ *  · cualquier otro texto de una persona vinculada se lo pasa al agente (si está encendido).
+ */
+export async function telegramDelEquipo(ctx: Ctx, bot: Canal, chat: string, texto: string, boton?: { id: string; datos: string }): Promise<string> {
   const cred = await credencialesDe(bot, ctx.env.OS_MASTER_KEY);
+  if (boton) {
+    const respuesta = await decidirDesdeTelegram(ctx, chat, boton.datos);
+    await responderBoton(bot, cred, boton.id, respuesta);
+    await enviarTexto(bot, cred, chat, respuesta);
+    return respuesta;
+  }
   const m = /^\/start\s+([A-Za-z0-9_-]{6,40})/.exec(texto.trim());
   let respuesta: string;
   if (m) {
@@ -95,11 +120,37 @@ export async function telegramDelEquipo(ctx: Ctx, bot: Canal, chat: string, text
       respuesta = `Listo, ${u.nombre}. Desde ahora le llegan aquí los avisos del sistema.`;
     } else respuesta = "Ese código no sirve o ya venció. Genere uno nuevo en Ajustes › Mi cuenta.";
   } else {
-    const u = await uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM usuarios WHERE telegram_chat_id = ? AND activo = 1", chat);
-    respuesta = u ? "Por aquí le llegan los avisos. Para atender, abra el enlace de cada aviso." : "Para recibir avisos, vincule su cuenta desde Ajustes › Mi cuenta › Telegram.";
+    const u = await personaDeTelegram(ctx.db, chat);
+    const emp = await leerEmpresa(ctx.db);
+    if (u && moduloEncendido(emp, "agente") && !texto.trim().startsWith("/")) {
+      // El hilo de Telegram de la persona sigue mientras no pasen 12 horas.
+      const hilo = await uno<{ id: string }>(ctx.db, "SELECT id FROM agente_hilos WHERE usuario_id = ? AND canal = 'telegram' AND actualizado_en > ? ORDER BY actualizado_en DESC LIMIT 1", u.id, ctx.ahora - 12 * 3600_000);
+      const r = await conversar({ ...ctx, usuario: u, canal: "telegram" }, emp, { texto: texto.slice(0, 4000), canal: "telegram", ...(hilo ? { hilo_id: hilo.id } : {}) });
+      respuesta = r.texto;
+    } else {
+      respuesta = u ? "Por aquí le llegan los avisos y lo que espera su aprobación." : "Para recibir avisos, vincule su cuenta desde Ajustes › Mi cuenta › Telegram.";
+    }
   }
   await enviarTexto(bot, cred, chat, respuesta);
   return respuesta;
+}
+
+async function personaDeTelegram(db: D1Database, chat: string): Promise<Usuario | null> {
+  const u = await uno<Usuario & { activo: number }>(db, "SELECT id, nombre, correo, rol, activo FROM usuarios WHERE telegram_chat_id = ? AND activo = 1", chat);
+  if (!u || !esRol(u.rol) || u.rol === "agente") return null;
+  return { id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol };
+}
+
+/** El toque de un botón «cnf:<id>:si|no»: lo decide la persona vinculada, con su rol (solo Gerencia y Administración). */
+export async function decidirDesdeTelegram(ctx: Ctx, chat: string, datos: string): Promise<string> {
+  const m = /^cnf:([a-z0-9_]+):(si|no)$/.exec(datos);
+  if (!m) return "No entendí ese botón.";
+  const u = await personaDeTelegram(ctx.db, chat);
+  if (!u) return "Este Telegram no está vinculado a ninguna persona activa.";
+  const r = await ejecutarAccion({ ...ctx, usuario: u, canal: "telegram" }, "por_confirmar.decidir", { id: m[1], aprobar: m[2] === "si" });
+  if (!r.ok) return `No se pudo: ${r.mensaje}`;
+  const d = (r as { datos?: { estado?: string } }).datos;
+  return d?.estado === "aprobada" ? "✅ Aprobado y hecho." : "❌ Rechazado. No se hizo nada.";
 }
 
 export const accionesConexiones = [

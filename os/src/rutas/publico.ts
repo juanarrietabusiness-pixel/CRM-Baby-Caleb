@@ -82,7 +82,7 @@ publico.post("/w/:slug/:secreto", async (c) => {
     case "telegram": {
       const t = leerTelegram(datos);
       await db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ahora, canal.id).run();
-      if (t) await telegramDelEquipo(ctx, canal, t.chat, t.texto);
+      if (t) await telegramDelEquipo(ctx, canal, t.chat, t.texto, t.boton);
       return c.text("ok");
     }
     default:

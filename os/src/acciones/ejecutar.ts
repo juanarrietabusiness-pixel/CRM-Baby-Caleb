@@ -8,6 +8,7 @@ import type { Accion } from "./registro";
 import { CATALOGO } from "./catalogo";
 import { frenoPuesto } from "./sistema";
 import { despacharAvisosTelegram } from "./conexiones";
+import { sentenciaAviso } from "../nucleo/avisos";
 import { asentarPendientes } from "../contabilidad/motor";
 
 export type Resultado<S = unknown> =
@@ -27,7 +28,7 @@ export function accionPermitida(a: Accion, ctx: Pick<Ctx, "usuario" | "canal">, 
   if (!a.roles.includes(ctx.usuario.rol)) return false;
   if (!moduloEncendido(e, a.modulo)) return false;
   if (a.disponibleSi && !a.disponibleSi(e)) return false;
-  if (a.soloPanel && ctx.canal !== "panel") return false;
+  if (a.soloPanel && ctx.canal !== "panel" && !(a.tambienTelegram && ctx.canal === "telegram")) return false;
   return true;
 }
 
@@ -77,12 +78,14 @@ export async function ejecutarAccion(
   if (a.disponibleSi && !a.disponibleSi(empresa)) {
     return { ok: false, codigo: "apagado", mensaje: "Esto no aplica con el modo actual de la empresa." };
   }
-  if (a.soloPanel && ctx.canal !== "panel" && !opciones.confirmada) {
+  if (a.soloPanel && ctx.canal !== "panel" && !(a.tambienTelegram && ctx.canal === "telegram") && !opciones.confirmada) {
     return { ok: false, codigo: "prohibido", mensaje: "Esto solo se puede hacer desde el panel, por una persona." };
   }
 
   // Freno de emergencia: con el freno puesto, el agente y MCP solo leen.
-  const pideMaquinaAntes = ctx.canal !== "panel" || ctx.usuario.rol === "agente";
+  // (Una persona en su Telegram vinculado no es una máquina: puede aprobar.)
+  const esPersona = ctx.canal === "panel" || (ctx.canal === "telegram" && !!a.tambienTelegram);
+  const pideMaquinaAntes = !esPersona || ctx.usuario.rol === "agente";
   if (a.escribe && pideMaquinaAntes && !opciones.confirmada && frenoPuesto(empresa)) {
     return { ok: false, codigo: "bloqueado", mensaje: "El freno de emergencia está puesto: por ahora nada se cambia desde aquí. Una persona lo quita en Ajustes." };
   }
@@ -94,7 +97,7 @@ export async function ejecutarAccion(
     return { ok: false, codigo: "invalido", mensaje: primero ? `${primero[0]}: ${primero[1]}` : "Datos inválidos.", campos };
   }
 
-  const pideMaquina = ctx.canal !== "panel" || ctx.usuario.rol === "agente";
+  const pideMaquina = pideMaquinaAntes;
   if (a.sensible && pideMaquina && !opciones.confirmada) {
     const id = nuevoId("cnf");
     // Se guarda lo que se PIDIÓ, no lo ya transformado: al aprobarse vuelve a
@@ -108,6 +111,10 @@ export async function ejecutarAccion(
       .bind(id, a.id, JSON.stringify(argumentos ?? {}), resumen, ctx.usuario.id, ctx.usuario.nombre, ctx.canal, ctx.ahora, ctx.ahora + VIGENCIA_CONFIRMACION_MS)
       .run();
     await anotar(ctx, { entidad: "por_confirmar", entidadId: id, accion: "pedida", despues: { accion: a.id, resumen } });
+    // Le avisa a Gerencia; por Telegram le llega con los botones Aprobar / Rechazar.
+    const por = ctx.canal === "agente" ? `el agente, para ${ctx.usuario.nombre}` : `${ctx.usuario.nombre} por ${ctx.canal.toUpperCase()}`;
+    await sentenciaAviso(ctx, { para: ["gerencia", "administrador"], tipo: "por_confirmar", texto: `Por confirmar: ${resumen}. Lo pidió ${por}.`, enlace: "/ajustes/por-confirmar", entidad: "por_confirmar", entidadId: id }).run();
+    await despacharAvisosTelegram(ctx).catch(() => 0);
     return { ok: true, porConfirmar: { id, resumen } };
   }
 

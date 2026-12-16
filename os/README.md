@@ -22,7 +22,7 @@ datos por negocio**.
 | 1 | ✅ Ventas (cotización → factura), igualas mensuales, facturación con las 7 reglas (borrador → publicada, numeración sin huecos, nota de crédito, anular con motivo, cierre de mes, bitácora, cobros validados por Caja), gastos con recibo, avisos y freno de emergencia · ✅ Chatbot CRM: conversaciones de WhatsApp (QR y API), Instagram y Facebook por webhook, bot con guardia (no confirma pagos, no inventa montos, no promete fechas), traspaso a la vendedora con menos carga, oportunidades, cotizaciones y facturas por chat con enlace firmado, conocimiento en fichas con versiones, reglas duras, preguntas sin respuesta, banco de pruebas y revisión diaria, avisos por Telegram | listo |
 | 2 | ✅ Contabilidad oculta: partida doble con el catálogo fijo de Panamá, asientos solos con cada factura, cobro y gasto (inmutables: se corrigen con su reverso), estado de resultados y balance, extracto del banco en CSV con conciliación automática y el cuadre utilidad ↔ banco, ITBMS mes a mes y su pago, estimado de renta (CF arts. 699 y 700) · ✅ Factura electrónica por conector de PAC intercambiable (simulado hoy; Factura Fácil y The Factory HKA listos para sus credenciales) · ✅ Estadísticas del año | listo |
 | 3 | ✅ Inventario por movimientos (kardex inmutable, bodegas, conteos, mermas, mínimos y «qué reponer», costo promedio, cuadre con la cuenta 1130; no se vende lo que no hay) · ✅ Compras a proveedores (el flete se reparte en el costo; al recibir entra al inventario y nace el gasto, en una sola transacción) · ✅ Envíos (zonas con tarifa, envío en la cotización, entregas, repartidores y la ruta del día por WhatsApp) · ✅ Tienda web por API con llave (precios de la base, idempotente, baja el inventario y crea la entrega) · ✅ Eventos de compra a Meta por la API de Conversiones (simulado hoy; real con el píxel y el token) | listo |
-| 4 | Marketing, agente con freno de emergencia, nómina de Panamá, socios y puntos | pendiente |
+| 4 | ✅ Nómina de Panamá (planilla quincenal con CSS, seguro educativo e ISR por tramos; décimo en sus tres partidas; vacaciones; liquidaciones; adelantos que se descuentan solos; bono por meta con motivo; aprobar en un paso con su asiento; comprobante por correo; las tasas citadas y confirmadas por una persona, el riesgo profesional lo escribe la empresa) · ✅ Agente: un solo asistente que usa los módulos encendidos con el rol de quien le habla, lo sensible queda por confirmar y Gerencia lo aprueba con un botón en Telegram; freno de emergencia, registro y consumo de IA · ✅ Marketing: tablero (lo que se mueve, fotos que faltan, permisos, Meta), campañas por WhatsApp o correo a una lista con permiso, de a poco cada hora, con enlace corto que cuenta clics · ✅ Socios con puntos y programa de vendedores que refieren (los números los decide la dueña) · ✅ Soporte y Guía | listo |
 
 ## Cómo está hecho
 
@@ -42,6 +42,11 @@ datos por negocio**.
 | Compras y envíos | `src/acciones/compras.ts` y `src/acciones/envios.ts` |
 | Tienda web | `src/rutas/api-web.ts` (`/api/web/catalogo`, `/zonas`, `/pedidos` con llave `Bearer jweb_…`) y `src/acciones/web.ts` |
 | Meta | `src/web/meta.ts`: el evento Purchase con los datos de la persona cifrados (SHA-256) y el envío a la API de Conversiones; lo que falla se reintenta cada noche |
+| Nómina | `src/nomina/calculo.ts` (el cálculo, puro y con sus fuentes) y `src/acciones/nomina.ts` (planillas, empleados, adelantos y el cuadre). Una planilla aprobada no se cambia: se anula con motivo |
+| Agente | `src/agente/motor.ts`: dos herramientas (buscar y usar) sobre las mismas acciones del panel; cerebro simulado o Claude con la llave de la empresa; cada mensaje queda en `agente_mensajes` y cada llamada en `ia_consumo` |
+| Telegram del equipo | `src/acciones/conexiones.ts`: avisos con botones Aprobar / Rechazar y el agente por chat para las personas vinculadas |
+| Marketing y correo | `src/acciones/marketing.ts` (campañas y la tanda de cada hora, cron `41 13-23 * * *`) y `src/canales/correo.ts` (Resend o simulado). Los enlaces cortos viven en `/l/<código>` |
+| Socios y soporte | `src/acciones/socios.ts`: puntos (no se editan ni se borran; una vez por factura cobrada) y los pedidos de ayuda |
 
 Reglas que no se rompen:
 
@@ -53,6 +58,8 @@ Reglas que no se rompen:
 6. **Los secretos nunca van en archivos ni en el chat**: `wrangler secret put`, o cifrados en la base con la clave maestra.
 7. **El inventario es la suma de sus movimientos**: no hay un número de existencia que se edite. Se corrige con un conteo, que deja su movimiento y su asiento.
 8. **La tienda y el bot ven precio y «hay / no hay»**, nunca el costo ni cuántas unidades quedan. El precio de un pedido web sale de la base, no del navegador.
+9. **Ninguna tasa a ojo**: las de la nómina llevan su fuente y una persona las confirma antes de la primera planilla; lo que la ley deja a cada empresa (riesgos profesionales) y lo que decide la dueña (el valor de un punto) queda PENDIENTE hasta que lo escriban.
+10. **Las difusiones solo van a quien dio permiso** y salen de a poco (unas 40 al día por WhatsApp), para no arriesgar el número.
 
 ## Desarrollo
 
@@ -112,6 +119,10 @@ Con terminal: `node scripts/nueva-empresa.mjs <slug>` (y `codigo <slug>` para un
 | 16 | Zonas de envío con su tarifa y los repartidores con su celular (fase 3) | El dueño | — |
 | 17 | Tienda web que pueda llamar a una API (la llave se crea en el panel y va en el servidor de la tienda) (fase 3) | Quien programa la tienda | — |
 | 18 | Meta: ID del píxel (conjunto de datos) y token de la API de Conversiones, escritos en el panel (Tienda web › Llave y ajustes) (fase 3) | El dueño, desde su Administrador de eventos | gratis |
+| 19 | Nómina: la tasa de riesgos profesionales de su planilla de la CSS y que el contador confirme las demás tasas; cédula, seguro social, ingreso y salario de cada empleado (fase 4) | El dueño y su contador | — |
+| 20 | Correo que sale: cuenta de Resend con el dominio verificado, su llave y el remitente, escritos en el panel (Marketing › Correo) (fase 4) | El dueño | gratis hasta 3 000 correos al mes |
+| 21 | Programa de puntos: cuántos puntos da cada dólar, cuánto vale un punto y cuántos gana quien refiere (fase 4) | El dueño | — |
+| 22 | Que Gerencia vincule su Telegram (Ajustes › Mi cuenta) para aprobar con un botón lo que pide el agente (fase 4) | Gerencia | gratis |
 
 **Antes de venderlo a otra empresa** faltan el cobro de la suscripción y el
 procedimiento de borrado al terminar el contrato. Están en el plan, no en este código todavía.

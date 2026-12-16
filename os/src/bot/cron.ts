@@ -7,6 +7,11 @@ import { ejecutarAccion } from "../acciones/ejecutar";
 import { despacharAvisosTelegram } from "../acciones/conexiones";
 import { asentarPendientes } from "../contabilidad/motor";
 import { enviarEventosMeta } from "../web/meta";
+import { enviarTandasCampanas } from "../acciones/marketing";
+import { acreditarPuntos } from "../acciones/socios";
+
+/** El cron de cada hora (UTC): de 8 a. m. a 6 p. m. en Panamá (13–23 UTC). Debe coincidir con wrangler.toml. */
+export const CRON_HORA = "41 13-23 * * *";
 
 /**
  * Lo que el sistema hace solo cada madrugada: poner la contabilidad al día, la revisión del día anterior (qué
@@ -31,5 +36,25 @@ export async function tareasDelBot(env: Env, reg: EmpresaRegistrada, ahora: numb
     const m = await enviarEventosMeta(ctx, e, 100).catch((err) => ({ enviados: 0, simulados: 0, errores: 1, error: String(err) }));
     if (m.errores) console.warn(`meta ${reg.slug}: ${m.errores} evento(s) no salieron`);
   }
+  // Los puntos de lo que se cobró en el día.
+  if (moduloEncendido(e, "socios")) {
+    const n = await acreditarPuntos(ctx, e).catch((err) => (console.warn(`puntos ${reg.slug}: ${String(err)}`), 0));
+    if (n) console.log(`puntos ${reg.slug}: ${n} movimiento(s)`);
+  }
   await despacharAvisosTelegram(ctx);
+}
+
+/**
+ * Lo que corre cada hora del día: la tanda que toca de cada campaña (de a
+ * poco, para que no bloqueen el número) y los avisos de Telegram pendientes.
+ */
+export async function tareasDeCadaHora(env: Env, reg: EmpresaRegistrada, ahora: number): Promise<{ enviados: number; fallidos: number }> {
+  const { db, r2 } = recursosDe(env, reg);
+  const e = await leerEmpresa(db);
+  if (!e.instalada) return { enviados: 0, fallidos: 0 };
+  const host = reg.hosts[0];
+  const ctx: Ctx = { env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora, ...(host ? { origen: `https://${host}` } : {}) };
+  const r = await enviarTandasCampanas(ctx, e);
+  await despacharAvisosTelegram(ctx);
+  return r;
 }

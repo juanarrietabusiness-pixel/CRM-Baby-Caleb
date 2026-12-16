@@ -156,10 +156,43 @@ export const MODULOS: readonly Modulo[] = [
       { etiqueta: "Llave y ajustes", ruta: "/web/ajustes" },
     ],
   },
-  { id: "marketing", nombre: "Marketing", icono: "megaphone", descripcion: "Correos y difusiones por WhatsApp a sus listas.", fase: 4, disponible: false, porDefecto: false, menu: [] },
-  { id: "agente", nombre: "Agente", icono: "bot", descripcion: "Un asistente que usa los módulos encendidos, con freno de emergencia.", fase: 4, disponible: false, porDefecto: false, menu: [] },
-  { id: "nomina", nombre: "Nómina", icono: "id-card", descripcion: "Planillas de Panamá: CSS, seguro educativo, ISR, décimo y vacaciones.", fase: 4, disponible: false, porDefecto: false, menu: [] },
-  { id: "socios", nombre: "Socios y puntos", icono: "award", descripcion: "Programa de socios y de vendedores con puntos.", fase: 4, disponible: false, porDefecto: false, menu: [] },
+  {
+    id: "marketing", nombre: "Marketing", icono: "megaphone", descripcion: "Lo que se mueve, fotos que faltan, correos y difusiones por WhatsApp a sus listas, de a poco.",
+    fase: 4, disponible: true, porDefecto: false,
+    menu: [
+      { etiqueta: "Tablero", ruta: "/marketing" },
+      { etiqueta: "Campañas", ruta: "/marketing/campanas" },
+      { etiqueta: "Nueva campaña", ruta: "/marketing/campanas/nueva" },
+      { etiqueta: "Correo", ruta: "/marketing/correo" },
+    ],
+  },
+  {
+    id: "agente", nombre: "Agente", icono: "bot", descripcion: "Un asistente que usa los módulos encendidos con los permisos de quien le habla; lo sensible se aprueba por Telegram.",
+    fase: 4, disponible: true, porDefecto: false,
+    menu: [
+      { etiqueta: "Hablar con el agente", ruta: "/agente" },
+      { etiqueta: "Registro", ruta: "/agente/registro" },
+      { etiqueta: "Consumo de IA", ruta: "/agente/consumo" },
+    ],
+  },
+  {
+    id: "nomina", nombre: "Nómina", icono: "id-card", descripcion: "Planillas quincenales de Panamá: CSS, seguro educativo, ISR, décimo, vacaciones, liquidaciones y adelantos.",
+    fase: 4, disponible: true, porDefecto: false,
+    menu: [
+      { etiqueta: "Planillas", ruta: "/nomina" },
+      { etiqueta: "Empleados", ruta: "/nomina/empleados" },
+      { etiqueta: "Adelantos", ruta: "/nomina/adelantos" },
+      { etiqueta: "Tasas", ruta: "/nomina/ajustes" },
+    ],
+  },
+  {
+    id: "socios", nombre: "Socios y puntos", icono: "award", descripcion: "Puntos por lo cobrado, canjes y el programa de vendedores que refieren ventas.",
+    fase: 4, disponible: true, porDefecto: false,
+    menu: [
+      { etiqueta: "Socios", ruta: "/socios" },
+      { etiqueta: "Programa", ruta: "/socios/ajustes" },
+    ],
+  },
   {
     id: "ajustes", nombre: "Ajustes", icono: "settings", descripcion: "Empresa, módulos, usuarios, seguridad y conexiones.", fase: 0, disponible: true, fijo: true, porDefecto: true,
     menu: [
@@ -171,6 +204,7 @@ export const MODULOS: readonly Modulo[] = [
       { etiqueta: "Por confirmar", ruta: "/ajustes/por-confirmar" },
       { etiqueta: "Bitácora", ruta: "/ajustes/bitacora" },
       { etiqueta: "Respaldos", ruta: "/ajustes/respaldos" },
+      { etiqueta: "Soporte", ruta: "/soporte" },
     ],
   },
 ];

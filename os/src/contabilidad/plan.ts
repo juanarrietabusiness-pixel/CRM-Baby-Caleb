@@ -22,6 +22,16 @@ export const CUENTA = {
   COSTO_MERCANCIA: "5101",
   MERMAS: "5102",
   OTROS_GASTOS: "6199",
+  ADELANTOS: "1140",
+  CUOTAS_POR_PAGAR: "2130",
+  ISR_RETENIDO: "2135",
+  SUELDOS_POR_PAGAR: "2140",
+  DECIMO_POR_PAGAR: "2150",
+  OTROS_PASIVOS: "2190",
+  SUELDOS: "6201",
+  CUOTAS_PATRONALES: "6202",
+  DECIMO_GASTO: "6203",
+  PRESTACIONES: "6204",
 } as const;
 
 export type TipoCuenta = "activo" | "pasivo" | "patrimonio" | "ingreso" | "costo" | "gasto";

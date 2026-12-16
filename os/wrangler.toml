@@ -17,9 +17,9 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = false
 
-# Respaldos diarios (03:17 de Panamá) y vigilancia.
+# Respaldos diarios (03:17 de Panamá) y, cada hora de 8 a. m. a 6 p. m., las tandas de las campañas.
 [triggers]
-crons = ["17 8 * * *"]
+crons = ["17 8 * * *", "41 13-23 * * *"]
 
 [vars]
 OS_VERSION = "0.1.0"

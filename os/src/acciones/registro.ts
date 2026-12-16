@@ -33,6 +33,8 @@ export interface Accion<E extends z.ZodType = z.ZodType, S = unknown> {
   sensible?: boolean;
   /** Solo desde el panel (crear llaves, aprobar lo sensible). Nunca por MCP. */
   soloPanel?: boolean;
+  /** Con `soloPanel`: también lo puede hacer una persona desde su Telegram vinculado (los botones de aprobar). */
+  tambienTelegram?: boolean;
   /** Modo de la empresa en el que tiene sentido. */
   disponibleSi?: (e: Empresa) => boolean;
   entrada: E;
