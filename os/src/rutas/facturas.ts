@@ -11,6 +11,8 @@ import { formatoDinero } from "../nucleo/dinero";
 import { METODOS, NOMBRE_METODO, VALIDAN, type Cobro, type EstadoPago, type FacturaCompleta } from "../acciones/facturacion";
 import { ajustesFacturacion } from "../acciones/sistema";
 import { docFactura } from "../ui/impreso";
+import { ajustesFe } from "../fe/pac";
+import { jsonSeguro } from "../nucleo/db";
 
 export const facturas = new Hono<App>();
 
@@ -161,8 +163,9 @@ async function fichaFactura(c: C, f: FacturaCompleta, errores?: Record<string, s
   const esNC = f.tipo === "nota_credito";
   const titulo = f.numero ? `${esNC ? "Nota de crédito" : "Factura"} ${f.numero}` : "Factura (borrador)";
   const cabeza = h`<div class="ficha-cabeza">
-    <div class="acciones">${insigniaFactura(f)} ${f.es_comprobante && f.estado === "publicada" ? insignia("Comprobante · sin CUFE", "dim") : ""} ${f.cufe ? insignia(`CUFE ${f.cufe.slice(0, 12)}…`, "ok") : ""}</div>
+    <div class="acciones">${insigniaFactura(f)} ${f.es_comprobante && f.estado === "publicada" ? insignia("Comprobante · sin CUFE", "dim") : ""} ${f.cufe ? (f.fe_estado === "simulada" ? insignia("CUFE simulado · sin validez fiscal", "warn") : insignia(`CUFE ${f.cufe.slice(0, 12)}…`, "ok")) : ""}</div>
     <div class="acciones">
+      ${f.estado === "publicada" && !f.cufe && ajustesFe(marco.empresa.ajustes.fe).proveedor !== "ninguno" && ["caja", "gerencia", "administrador"].includes(rol(c)) ? h`<form method="post" action="/facturas/${f.id}/fe"><button class="btn">${ico("send", 16)} Enviar a la DGI</button></form>` : ""}
       ${f.estado !== "borrador" ? h`<a class="btn" href="/facturas/${f.id}/imprimir" target="_blank" rel="noopener" data-hx-boost="false">${ico("printer", 16)} Imprimir / PDF</a>` : ""}
       ${f.estado === "borrador" && publica(c) ? h`<form method="post" action="/facturas/${f.id}/publicar"><button class="btn btn-primario">${ico("send", 16)} Publicar</button></form>` : ""}
     </div>
@@ -173,6 +176,8 @@ async function fichaFactura(c: C, f: FacturaCompleta, errores?: Record<string, s
     ${!esNC ? h`<div><dt>Vence</dt><dd>${f.vence}</dd></div>` : ""}
     ${f.periodo ? h`<div><dt>Iguala</dt><dd>${f.periodo}</dd></div>` : ""}
     ${f.factura_origen_id ? h`<div><dt>Corrige</dt><dd><a href="/facturas/${f.factura_origen_id}">la factura original</a></dd></div>` : ""}
+    ${f.cufe ? h`<div class="ancho"><dt>CUFE</dt><dd class="mono" style="overflow-wrap:anywhere">${f.cufe}</dd></div>` : ""}
+    ${!f.cufe && f.fe_detalle && f.estado === "publicada" ? h`<div class="ancho"><dt>Factura electrónica</dt><dd>${jsonSeguro<{ mensaje?: string }>(f.fe_detalle, {}).mensaje ?? "No salió todavía."}</dd></div>` : ""}
     ${f.motivo ? h`<div class="ancho"><dt>Motivo</dt><dd>${f.motivo}</dd></div>` : ""}
     ${f.nota ? h`<div class="ancho"><dt>Nota</dt><dd>${f.nota}</dd></div>` : ""}
   </dl></section>`;
@@ -293,6 +298,15 @@ async function accionFicha(c: C, fid: string, accion: string, args: Record<strin
   if (!f) return c.notFound();
   return html(c, await fichaFactura(c, f, { [campoError]: r.mensaje }), r.codigo === "prohibido" ? 403 : 422);
 }
+
+facturas.post("/facturas/:id/fe", async (c) => {
+  const fid = c.req.param("id");
+  const r = await correrAccion(c, "facturas.emitir_fe", { id: fid });
+  const d = datosDe<{ ok: boolean; mensaje: string }>(r);
+  if (d) avisar(c, d.ok ? `Enviada: ${d.mensaje}` : `No salió: ${d.mensaje} Sigue siendo comprobante.`, d.ok ? "ok" : "bad");
+  else avisar(c, r.ok ? "Quedó por confirmar." : r.mensaje, "bad");
+  return ir(c, `/facturas/${fid}`);
+});
 
 facturas.post("/facturas/:id/publicar", async (c) => {
   const fid = c.req.param("id");

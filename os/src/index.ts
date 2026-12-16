@@ -14,6 +14,8 @@ import { publico } from "./rutas/publico";
 import { conversaciones } from "./rutas/conversaciones";
 import { conocimiento } from "./rutas/conocimiento";
 import { conexiones } from "./rutas/conexiones";
+import { contabilidad } from "./rutas/contabilidad";
+import { estadisticas } from "./rutas/estadisticas";
 import { COOKIE_EMPRESA, buscarEmpresa, empresaDePeticion, empresaPorHost, leerCookie, recursosDe } from "./plataforma/tenencia";
 import { EMPRESAS } from "./plataforma/empresas.gen";
 import { hacerRespaldo } from "./plataforma/respaldos";
@@ -127,6 +129,8 @@ app.route("/", gastos);
 app.route("/", conversaciones);
 app.route("/", conocimiento);
 app.route("/", conexiones);
+app.route("/", contabilidad);
+app.route("/", estadisticas);
 app.route("/", ajustes);
 
 app.notFound((c) => {

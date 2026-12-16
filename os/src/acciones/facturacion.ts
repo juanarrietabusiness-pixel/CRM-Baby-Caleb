@@ -402,7 +402,11 @@ export const accionesFacturacion = [
     sensible: true,
     entrada: z.object({ id: z.string().min(3) }),
     resumen: resumenFactura,
-    ejecutar: (ctx, e, emp) => publicarFactura(ctx, emp, e.id),
+    ejecutar: async (ctx, e, emp) => {
+      const f = await publicarFactura(ctx, emp, e.id);
+      await (await import("./fe")).emitirSiAutomatico(ctx, emp, f.id);
+      return facturaCompleta(ctx.db, (await verFactura(ctx.db, f.id))!);
+    },
   }),
   accion({
     id: "facturas.publicar_lote",
@@ -420,6 +424,7 @@ export const accionesFacturacion = [
       for (const fid of e.ids) {
         try {
           const f = await publicarFactura({ ...ctx, ahora: Date.now() }, emp, fid);
+          await (await import("./fe")).emitirSiAutomatico({ ...ctx, ahora: Date.now() }, emp, f.id);
           hechas.push({ id: f.id, numero: f.numero, total: f.total });
         } catch (err) {
           fallidas.push({ id: fid, motivo: err instanceof Error ? err.message : String(err) });
@@ -460,7 +465,8 @@ export const accionesFacturacion = [
       ]);
       const hecha = await exigirFactura(ctx, f.id);
       if (hecha.estado !== "anulada") throw new ErrorUsuario("No se pudo anular: la factura cambió al mismo tiempo. Ábrala de nuevo.", "conflicto");
-      return facturaCompleta(ctx.db, hecha);
+      if (hecha.cufe) await (await import("./fe")).anularFe(ctx, emp, f.id, e.motivo);
+      return facturaCompleta(ctx.db, (await verFactura(ctx.db, f.id))!);
     },
   }),
   accion({
@@ -506,6 +512,7 @@ export const accionesFacturacion = [
         sentenciaBitacora(ctx, { entidad: "factura", entidadId: nid, accion: "nota_credito", despues: { corrige: f.numero, total: t.total }, motivo: e.motivo }),
         sentenciaBitacora(ctx, { entidad: "factura", entidadId: f.id, accion: "acreditada", antes: { acreditado: f.acreditado }, despues: { acreditado: f.acreditado + t.total }, motivo: e.motivo }),
       ]);
+      await (await import("./fe")).emitirSiAutomatico(ctx, emp, nid);
       return facturaCompleta(ctx.db, (await verFactura(ctx.db, nid))!);
     },
   }),
