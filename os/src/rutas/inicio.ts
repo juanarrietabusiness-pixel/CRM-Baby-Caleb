@@ -15,6 +15,9 @@ import { sentenciaBitacora } from "../nucleo/bitacora";
 import { avisosPara } from "../nucleo/avisos";
 import { contarPendientesFinanzas } from "../acciones/sistema";
 import { verArchivo } from "../acciones/archivos";
+import { paletaGuardada, sentenciaPaleta } from "../acciones/marca";
+import { paletaDeArchivo, paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
+import { apoyoLogo, coloresDelLogo } from "../ui/marca";
 
 export const inicio = new Hono<App>();
 
@@ -235,9 +238,11 @@ inicio.get("/asistente", async (c) => {
       <div class="ancho acciones"><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
   } else if (paso === 2) {
     contenido = h`<form method="post" action="/asistente/2" class="form" enctype="multipart/form-data" hx-boost="false">
-      <div class="campo"><label for="f-logo">Logo (PNG, JPG o SVG, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></div>
-      ${campo({ nombre: "color_acento", etiqueta: "Color principal", valor: e.color_acento, tipo: "color", ayuda: "Se usa en botones y resaltados. El texto encima se ajusta solo para que se lea." })}
-      <div class="ancho acciones"><a class="btn" href="/asistente?paso=1">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
+      <div class="campo"><label for="f-logo">Logo (PNG, JPG o SVG, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-colores-logo></div>
+      ${campo({ nombre: "color_acento", etiqueta: "Color principal", valor: e.color_acento, tipo: "color", ayuda: "Se usa en botones y resaltados. El texto encima se ajusta solo para que se lea. Al escoger el logo, le proponemos el color sacado de él." })}
+      ${apoyoLogo()}
+      <div class="ancho acciones"><a class="btn" href="/asistente?paso=1">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>
+      ${coloresDelLogo(paletaGuardada(e), e.color_acento, "/asistente?paso=2")}`;
   } else if (paso === 3) {
     const op = (v: string, t: string, d: string) =>
       h`<label class="opcion"><input type="radio" name="modo" value="${v}" ${e.modo === v ? raw("checked") : ""}><span><b>${t}</b><br><span class="ayuda-texto">${d}</span></span></label>`;
@@ -283,7 +288,7 @@ inicio.post("/asistente/:paso", async (c) => {
     if (!r.ok) return falla(r.mensaje);
     const logo = b.logo;
     if (logo instanceof File && logo.size > 0) {
-      const m = await guardarLogo(c, logo);
+      const m = await guardarLogo(c, logo, txt(b, "pixeles_logo"));
       if (m) return falla(m);
     }
   } else if (paso === 3) {
@@ -313,15 +318,26 @@ inicio.post("/asistente/:paso", async (c) => {
   return ir(c, `/asistente?paso=${paso + 1}`);
 });
 
-export async function guardarLogo(c: C, logo: File): Promise<string | null> {
+/**
+ * Guarda el logo y, junto con él, sus colores (la propuesta para el panel).
+ * Los colores salen de los píxeles que redujo el navegador; sin ellos, el
+ * servidor lee el PNG o el SVG. No cambia el color del panel: eso lo decide
+ * la persona.
+ */
+export async function guardarLogo(c: C, logo: File, pixeles?: string | null): Promise<string | null> {
   const permitidos = ["image/png", "image/jpeg", "image/svg+xml", "image/webp"];
   if (!permitidos.includes(logo.type)) return "El logo debe ser PNG, JPG, SVG o WEBP.";
   if (logo.size > 1_000_000) return "El logo pesa más de 1 MB.";
   const ctx = c.get("ctx");
   const aid = `arc_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const clave = `marca/${aid}`;
-  await ctx.r2.put(clave, await logo.arrayBuffer(), { httpMetadata: { contentType: logo.type } });
+  const bytes = new Uint8Array(await logo.arrayBuffer());
+  await ctx.r2.put(clave, bytes, { httpMetadata: { contentType: logo.type } });
+  const px = pixelesDeBase64(pixeles);
+  const paleta = px ? paletaDePixeles(px) : await paletaDeArchivo(bytes, logo.type).catch(() => null);
+  const emp = await leerEmpresa(ctx.db);
   await ctx.db.batch([
+    ...(paleta ? [sentenciaPaleta(ctx, emp, aid, paleta)] : []),
     ctx.db.prepare("INSERT INTO archivos (id, entidad, entidad_id, nombre, tipo_mime, tamano, clave_r2, subido_por, creado_en) VALUES (?, 'empresa', '1', ?, ?, ?, ?, ?, ?)").bind(aid, logo.name.slice(0, 120), logo.type, logo.size, clave, ctx.usuario.id, ctx.ahora),
     ctx.db.prepare("UPDATE empresa SET logo_archivo = ?, actualizada_en = ? WHERE id = 1").bind(aid, ctx.ahora),
     sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "logo", despues: { archivo: aid } }),

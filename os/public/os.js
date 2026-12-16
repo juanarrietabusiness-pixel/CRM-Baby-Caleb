@@ -169,4 +169,69 @@
       e.detail.shouldSwap = true; e.detail.isError = false;
     }
   });
+
+  // ── Colores del logo: el navegador solo lo achica; el servidor decide ──
+  // Al escoger el archivo, se reduce a 64 × 64, se mandan los píxeles y vuelven
+  // los colores. El propuesto queda puesto en «Color principal»; la persona lo
+  // guarda o toca otro.
+  function coloresDelLogo(input) {
+    var form = input.form; if (!form || !input.files || !input.files[0]) return;
+    var oculto = form.querySelector("[data-pixeles-logo]");
+    var destino = form.querySelector("[data-colores-destino]");
+    var color = form.querySelector('input[type="color"][name="color_acento"]');
+    if (!oculto || !destino) return;
+    oculto.value = ""; destino.textContent = "";
+    var url = URL.createObjectURL(input.files[0]);
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var lado = 64, cv = document.createElement("canvas");
+        cv.width = lado; cv.height = lado;
+        var cx = cv.getContext("2d");
+        var k = Math.min(lado / (img.naturalWidth || lado), lado / (img.naturalHeight || lado));
+        var w = Math.max(1, Math.round((img.naturalWidth || lado) * k)), h = Math.max(1, Math.round((img.naturalHeight || lado) * k));
+        cx.drawImage(img, (lado - w) / 2, (lado - h) / 2, w, h);
+        var px = cx.getImageData(0, 0, lado, lado).data, bin = "";
+        for (var i = 0; i < px.length; i++) bin += String.fromCharCode(px[i]);
+        oculto.value = btoa(bin);
+      } catch (err) { URL.revokeObjectURL(url); return; }
+      URL.revokeObjectURL(url);
+      var cuerpo = new URLSearchParams(); cuerpo.set("pixeles", oculto.value);
+      fetch("/ajustes/marca/colores", { method: "POST", body: cuerpo, credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (p) { if (p) pintarColores(destino, color, p); })
+        .catch(function () {});
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); };
+    img.src = url;
+  }
+  function pintarColores(destino, color, p) {
+    destino.textContent = "";
+    if (!p.colores || !p.colores.length) return;
+    var nota = document.createElement("span"); nota.className = "ayuda-texto";
+    if (p.propuesto && color) {
+      color.value = p.propuesto;
+      nota.textContent = "Colores de su logo. Le pusimos " + p.propuesto + " como color principal: guarde para usarlo, o toque otro.";
+    } else {
+      nota.textContent = "Colores de su logo. No tiene un color que sirva de principal (es blanco, negro o gris): deje el actual o toque uno.";
+    }
+    var fila = document.createElement("div"); fila.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px";
+    p.colores.forEach(function (c) {
+      var b = document.createElement("button"); b.type = "button";
+      b.style.cssText = "background:" + c + ";min-width:44px;min-height:44px;border-radius:10px;border:2px solid var(--line, #ccd);box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)";
+      b.title = c; b.setAttribute("aria-label", "Usar " + c + (c === p.propuesto ? " (propuesto)" : ""));
+      b.setAttribute("aria-pressed", String(!!color && color.value.toUpperCase() === c.toUpperCase()));
+      b.addEventListener("click", function () {
+        if (!color) return;
+        color.value = c;
+        fila.querySelectorAll("button").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      });
+      fila.appendChild(b);
+    });
+    destino.appendChild(nota); destino.appendChild(fila);
+  }
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t && t.matches && t.matches("input[type=file][data-colores-logo]")) coloresDelLogo(t);
+  });
 })();
