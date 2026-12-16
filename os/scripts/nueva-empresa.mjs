@@ -19,14 +19,14 @@ const opcion = (n) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const SLUG = /^[a-z][a-z0-9-]{1,30}$/;
-const RESERVADOS = new Set(["www", "api", "mcp", "admin", "app", "mail", "e"]);
+const RESERVADOS = new Set(["www", "api", "mcp", "admin", "app", "mail", "e", "calendario"]);
 
 function codigoInstalacion(nombreD1, slug) {
   const codigo = randomBytes(18).toString("base64url");
   const hash = createHash("sha256").update(codigo).digest("hex");
   const vence = Date.now() + 72 * 3600_000;
   sql(nombreD1, `UPDATE empresa SET codigo_instalacion_hash = '${hash}', codigo_instalacion_vence = ${vence} WHERE id = 1 AND instalada = 0`);
-  const enlace = `https://${slug}.juancitoads.com/instalar?codigo=${codigo}`;
+  const enlace = `https://${slug}crm.juancitoads.com/instalar?codigo=${codigo}`;
   const compartido = `/e/${slug}?a=${encodeURIComponent(`/instalar?codigo=${codigo}`)}`;
   const texto = [
     `Código de instalación de «${slug}» (sirve UNA vez, vence en 72 horas):`,
@@ -73,7 +73,7 @@ const salidaR2 = wrangler(["r2", "bucket", "create", r2], { silencioso: true, pe
 if (/error/i.test(salidaR2) && !/already exists|ya existe|10004/i.test(salidaR2)) throw new Error(`no se pudo crear el bucket: ${salidaR2}`);
 
 console.log("3/5 · empresas.json y configuración");
-registro.empresas.push({ slug, d1: { nombre: nombreD1, id }, r2, hosts: [opcion("host") ?? `${slug}.juancitoads.com`], etapa: "general" });
+registro.empresas.push({ slug, d1: { nombre: nombreD1, id }, r2, hosts: [opcion("host") ?? `${slug}crm.juancitoads.com`], etapa: "general" });
 escribirEmpresas(registro);
 execFileSync("node", ["scripts/config.mjs"], { cwd: raiz, stdio: "inherit" });
 

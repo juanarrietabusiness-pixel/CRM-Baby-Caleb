@@ -9,7 +9,7 @@
       },
       "r2": "juancitoads-os-agencia-archivos",
       "hosts": [
-        "agencia.juancitoads.com"
+        "agenciacrm.juancitoads.com"
       ],
       "etapa": "general"
     },
@@ -21,7 +21,7 @@
       },
       "r2": "juancitoads-os-prueba-archivos",
       "hosts": [
-        "prueba.juancitoads.com"
+        "pruebacrm.juancitoads.com"
       ],
       "etapa": "canario"
     },
@@ -33,7 +33,7 @@
       },
       "r2": "juancitoads-os-demo-archivos",
       "hosts": [
-        "demo.juancitoads.com"
+        "democrm.juancitoads.com"
       ],
       "etapa": "general"
     }

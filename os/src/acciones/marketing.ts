@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { empresaPorHost } from "../plataforma/tenencia";
 import { accion } from "./registro";
 import type { Ctx } from "../nucleo/contexto";
 import { moduloEncendido, type Empresa } from "../nucleo/empresa";
@@ -331,7 +332,9 @@ export const accionesMarketing = [
       if (c.enlace_destino) {
         if (!ctx.origen) throw new ErrorUsuario("No sé la dirección pública del sistema para armar el enlace corto.", "invalido");
         codigo = token(6).replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || nuevoId("l").slice(2, 10);
-        corto = `${ctx.origen}${ctx.empresa.hosts.some((h) => ctx.origen?.includes(h)) ? "" : `/e/${ctx.empresa.slug}`}/l/${codigo}`;
+        // Si el dominio ya elige la empresa (<empresa>crm.juancitoads.com), el enlace va directo; en workers.dev, con /e/<slug>.
+        const directo = empresaPorHost(new URL(ctx.origen).host)?.slug === ctx.empresa.slug;
+        corto = `${ctx.origen}${directo ? "" : `/e/${ctx.empresa.slug}`}/l/${codigo}`;
       }
       const st: D1PreparedStatement[] = [];
       if (codigo) st.push(ctx.db.prepare("INSERT INTO enlaces (codigo, destino, campana_id, creado_en) VALUES (?, ?, ?, ?)").bind(codigo, c.enlace_destino, c.id, ctx.ahora));

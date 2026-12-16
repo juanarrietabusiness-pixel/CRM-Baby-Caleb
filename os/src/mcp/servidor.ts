@@ -15,7 +15,7 @@ import { CATALOGO } from "../acciones/catalogo";
 /**
  * El servidor MCP de cada empresa.
  *
- *   https://<empresa>.juancitoads.com/mcp        (por subdominio)
+ *   https://<empresa>crm.juancitoads.com/mcp     (por su dominio)
  *   https://juancitoads-os…workers.dev/mcp       (la llave dice de qué empresa es)
  *
  * JSON-RPC 2.0 por POST (transporte "Streamable HTTP" contestando con JSON

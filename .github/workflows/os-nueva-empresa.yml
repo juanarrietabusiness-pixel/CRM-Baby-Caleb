@@ -78,6 +78,6 @@ jobs:
           git add empresas.json wrangler.toml src/plataforma/empresas.gen.ts
           git commit -m "OS: nueva empresa «$SLUG» (vacía)"
           git push origin HEAD:main
-      - name: Desplegar para que el Worker vea la base nueva
+      - name: Desplegar para que el Worker vea la base nueva (y su dominio <slug>crm.juancitoads.com)
         if: inputs.que == 'crear'
-        run: npx wrangler deploy
+        run: bash scripts/desplegar.sh

@@ -80,7 +80,7 @@ app.use("*", async (c, next) => {
   const e = empresaDePeticion(c.req.raw);
   if (!e) {
     return c.html(
-      paginaSuelta("Juancito Ads OS", h`<div class="caja">${ico("building-2", 24)}<h1 style="font-size:20px;font-weight:700">Juancito Ads OS</h1><p class="ayuda-texto">Entre por el enlace de su empresa (por ejemplo, <span class="mono">suempresa.juancitoads.com</span>).</p></div>`).s,
+      paginaSuelta("Juancito Ads OS", h`<div class="caja">${ico("building-2", 24)}<h1 style="font-size:20px;font-weight:700">Juancito Ads OS</h1><p class="ayuda-texto">Entre por el enlace de su empresa (por ejemplo, <span class="mono">suempresacrm.juancitoads.com</span>).</p></div>`).s,
       404,
     );
   }
