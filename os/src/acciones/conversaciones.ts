@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exencionDelBot } from "../bot/exentos";
 import { accion } from "./registro";
 import type { Ctx } from "../nucleo/contexto";
 import { id, todos, uno } from "../nucleo/db";
@@ -123,7 +124,7 @@ export const accionesConversaciones = [
     id: "conversaciones.ver",
     modulo: "crm",
     titulo: "Ver una conversación",
-    descripcion: "Trae la conversación con sus últimos mensajes (cliente, bot, persona y notas del sistema), el contacto y sus oportunidades abiertas. Al verla en el panel se marca como leída.",
+    descripcion: "Trae la conversación con sus últimos mensajes (cliente, bot, persona y notas del sistema), el contacto, sus oportunidades abiertas y si el contacto está exento del bot (exencion: por su interruptor o por una etiqueta «sin bot»). Al verla en el panel se marca como leída.",
     roles: CRM,
     escribe: false,
     entrada: z.object({ id: z.string(), mensajes: z.number().int().min(1).max(200).optional() }),
@@ -142,7 +143,8 @@ export const accionesConversaciones = [
         c.asignada_a ? uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM usuarios WHERE id = ?", c.asignada_a) : null,
       ]);
       if (ctx.canal === "panel" && c.no_leidos) await ctx.db.prepare("UPDATE conversaciones SET no_leidos = 0 WHERE id = ?").bind(c.id).run();
-      return { ...c, canal_texto: NOMBRE_CANAL[c.canal_tipo], asignada: asignada?.nombre ?? null, contacto, oportunidades, mensajes, bot_callado: !!(c.bot_callado_hasta && c.bot_callado_hasta > ctx.ahora) };
+      const exencion = await exencionDelBot(ctx.db, c.contacto_id);
+      return { ...c, canal_texto: NOMBRE_CANAL[c.canal_tipo], asignada: asignada?.nombre ?? null, contacto, oportunidades, mensajes, bot_callado: !!(c.bot_callado_hasta && c.bot_callado_hasta > ctx.ahora), exencion };
     },
   }),
   accion({

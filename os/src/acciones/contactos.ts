@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { accion } from "./registro";
-import { OPERAN, PERSONAS, TODOS } from "../nucleo/roles";
+import { MANDAN_Y_AGENTE, OPERAN, PERSONAS, TODOS } from "../nucleo/roles";
+import { exencionDelBot } from "../bot/exentos";
 import { correr, id, jsonSeguro, todos, uno } from "../nucleo/db";
 import { anotar, diferencias, sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
@@ -21,11 +22,15 @@ export interface Contacto {
   es_cliente: number;
   es_proveedor: number;
   permiso_contacto: "si" | "no" | "desconocido";
+  /** 1 = el bot nunca le contesta (interruptor del contacto). */
+  sin_bot: number;
   origen: string;
   archivado: number;
   creado_en: number;
   actualizado_en: number;
   etiquetas?: string[];
+  /** Sus etiquetas marcadas «sin bot»: con una basta para que el bot no le conteste. */
+  etiquetas_sin_bot?: string[];
 }
 
 const textoOpc = (max: number) => z.string().trim().max(max).optional().nullable();
@@ -48,7 +53,7 @@ const camposContacto = {
 
 export const FILTRO_CONTACTOS = z.object({
   texto: z.string().trim().max(100).optional(),
-  filtro: z.enum(["todos", "clientes", "proveedores", "sin_permiso", "archivados"]).optional(),
+  filtro: z.enum(["todos", "clientes", "proveedores", "sin_permiso", "sin_bot", "archivados"]).optional(),
   etiqueta: z.string().trim().max(40).optional(),
   pagina: z.number().int().min(1).max(10_000).optional(),
   por_pagina: z.number().int().min(1).max(200).optional(),
@@ -104,6 +109,7 @@ export async function verContacto(db: D1Database, cid: string): Promise<Contacto
   const c = await uno<Contacto>(db, "SELECT * FROM contactos WHERE id = ?", cid);
   if (!c) return null;
   c.etiquetas = await etiquetasDe(db, cid);
+  c.etiquetas_sin_bot = (await exencionDelBot(db, cid)).etiquetas;
   return c;
 }
 
@@ -123,6 +129,9 @@ export function condicionesContactos(f: FiltroContactos): { where: string; param
   if (f.filtro === "clientes") cond.push("c.es_cliente = 1");
   if (f.filtro === "proveedores") cond.push("c.es_proveedor = 1");
   if (f.filtro === "sin_permiso") cond.push("c.permiso_contacto != 'si'");
+  if (f.filtro === "sin_bot") {
+    cond.push("(c.sin_bot = 1 OR EXISTS (SELECT 1 FROM contacto_etiquetas ce JOIN etiquetas e ON e.id = ce.etiqueta_id WHERE ce.contacto_id = c.id AND e.sin_bot = 1))");
+  }
   if (f.texto) {
     const t = `%${f.texto.replace(/[%_]/g, "")}%`;
     const digitos = f.texto.replace(/\D/g, "");
@@ -342,17 +351,66 @@ export const accionesContactos = [
     },
   }),
   accion({
+    id: "contactos.sin_bot",
+    modulo: "contactos",
+    titulo: "Que el bot nunca le conteste a un contacto",
+    descripcion:
+      "Enciende (sin_bot: true) o apaga (sin_bot: false) el interruptor «El bot nunca le contesta» de un contacto: para clientes que ya se atienden a mano. Sus mensajes siguen entrando a Conversaciones y avisan a quien atiende. Si además tiene una etiqueta «sin bot», sigue exento mientras la tenga (ver etiquetas.sin_bot).",
+    roles: OPERAN,
+    escribe: true,
+    entrada: z.object({ id: z.string().min(3), sin_bot: z.boolean() }),
+    resumen: (e) => (e.sin_bot ? "Que el bot nunca le conteste a este contacto" : "Que el bot vuelva a contestarle a este contacto"),
+    ejecutar: async (ctx, e) => {
+      const antes = await exigirContacto(ctx, e.id);
+      if ((antes.sin_bot === 1) === e.sin_bot) return antes;
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE contactos SET sin_bot = ?, actualizado_en = ? WHERE id = ?").bind(e.sin_bot ? 1 : 0, ctx.ahora, e.id),
+        sentenciaBitacora(ctx, { entidad: "contacto", entidadId: e.id, accion: e.sin_bot ? "sin_bot" : "con_bot", antes: { sin_bot: antes.sin_bot }, despues: { sin_bot: e.sin_bot ? 1 : 0 } }),
+      ]);
+      return exigirContacto(ctx, e.id);
+    },
+  }),
+  accion({
+    id: "etiquetas.sin_bot",
+    modulo: "contactos",
+    titulo: "Que el bot no les conteste a los de una etiqueta",
+    descripcion:
+      "Marca (sin_bot: true) o desmarca (sin_bot: false) una etiqueta como «sin bot»: el bot no les contesta a los contactos que la lleven, incluidos los que se etiqueten después. Si la etiqueta no existe, se crea (p. ej. «Cliente fijo»). Los mensajes siguen entrando a Conversaciones y avisan a quien atiende.",
+    roles: MANDAN_Y_AGENTE,
+    escribe: true,
+    entrada: z.object({ etiqueta: z.string().trim().min(1, "Escriba la etiqueta.").max(40), sin_bot: z.boolean() }),
+    resumen: (e) => (e.sin_bot ? `Que el bot no les conteste a los de «${e.etiqueta}»` : `Que el bot vuelva a contestarles a los de «${e.etiqueta}»`),
+    ejecutar: async (ctx, e) => {
+      const antes = await uno<{ sin_bot: number }>(ctx.db, "SELECT sin_bot FROM etiquetas WHERE nombre = ?", e.etiqueta);
+      if (!antes && !e.sin_bot) throw new ErrorUsuario(`No hay ninguna etiqueta «${e.etiqueta}».`, "no_encontrado");
+      if ((antes?.sin_bot === 1) !== e.sin_bot || !antes) {
+        await ctx.db.batch([
+          ctx.db.prepare("INSERT OR IGNORE INTO etiquetas (id, nombre) VALUES (?, ?)").bind(id("etq"), e.etiqueta),
+          ctx.db.prepare("UPDATE etiquetas SET sin_bot = ? WHERE nombre = ?").bind(e.sin_bot ? 1 : 0, e.etiqueta),
+          sentenciaBitacora(ctx, { entidad: "etiqueta", entidadId: e.etiqueta, accion: e.sin_bot ? "sin_bot" : "con_bot", antes: { sin_bot: antes?.sin_bot ?? null }, despues: { sin_bot: e.sin_bot ? 1 : 0 } }),
+        ]);
+      }
+      const n =
+        (await uno<{ n: number }>(
+          ctx.db,
+          "SELECT COUNT(c.id) AS n FROM etiquetas e JOIN contacto_etiquetas ce ON ce.etiqueta_id = e.id JOIN contactos c ON c.id = ce.contacto_id AND c.archivado = 0 WHERE e.nombre = ?",
+          e.etiqueta,
+        ))?.n ?? 0;
+      return { etiqueta: e.etiqueta, sin_bot: e.sin_bot, contactos: n };
+    },
+  }),
+  accion({
     id: "etiquetas.listar",
     modulo: "contactos",
     titulo: "Ver etiquetas",
-    descripcion: "Todas las etiquetas de contactos, con cuántos contactos activos lleva cada una.",
+    descripcion: "Todas las etiquetas de contactos, con cuántos contactos activos lleva cada una y si es «sin bot» (sin_bot: 1, el bot no les contesta).",
     roles: TODOS,
     escribe: false,
     entrada: z.object({}),
     ejecutar: (ctx) =>
-      todos<{ nombre: string; n: number }>(
+      todos<{ nombre: string; n: number; sin_bot: number }>(
         ctx.db,
-        `SELECT e.nombre, COUNT(c.id) AS n FROM etiquetas e
+        `SELECT e.nombre, e.sin_bot, COUNT(c.id) AS n FROM etiquetas e
            LEFT JOIN contacto_etiquetas ce ON ce.etiqueta_id = e.id
            LEFT JOIN contactos c ON c.id = ce.contacto_id AND c.archivado = 0
           GROUP BY e.id ORDER BY e.nombre COLLATE NOCASE`,

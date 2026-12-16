@@ -8,6 +8,7 @@ import type { Contacto, FiltroContactos } from "../acciones/contactos";
 import { celularBonito } from "../nucleo/formatos";
 import { todos, uno } from "../nucleo/db";
 import { exigirModulo } from "../nucleo/empresa";
+import { interruptorSinBot } from "../ui/sinbot";
 
 export const contactos = new Hono<App>();
 
@@ -25,6 +26,7 @@ const FILTROS: [NonNullable<FiltroContactos["filtro"]>, string][] = [
   ["clientes", "Clientes"],
   ["proveedores", "Proveedores"],
   ["sin_permiso", "Sin permiso de mensajes"],
+  ["sin_bot", "Sin bot"],
   ["archivados", "Archivados"],
 ];
 
@@ -313,7 +315,11 @@ async function ficha(c: C, x: Contacto, errores?: Record<string, string>, valore
     { icono: "sticky-note", etiqueta: "Notas", n: notas.length, ruta: "#hilo-t" },
     ...(puedeBitacora ? [{ icono: "history", etiqueta: "Cambios", n: nCambios, ruta: `/ajustes/bitacora?entidad=contacto&entidad_id=${x.id}` }] : []),
   ]);
+  const sinBot = h`<section class="tarjeta" aria-labelledby="t-sin-bot"><div class="tarjeta-titulo" id="t-sin-bot">${ico("bot-off", 18)} Bot</div>
+    ${interruptorSinBot(`/contactos/${x.id}/sin-bot`, { sin_bot: x.sin_bot === 1, etiquetas: x.etiquetas_sin_bot ?? [] })}
+  </section>`;
   const cuerpo = h`${cabeza}${botones}
+    ${sinBot}
     ${formContacto({ accionUrl: `/contactos/${x.id}`, v: { ...x, ...(valores ?? {}) }, ...(errores ? { errores } : {}), nuevo: false })}
     ${hilo("contacto", x.id, notas, `/contactos/${x.id}`)}`;
   return pagina(marco, { titulo: x.nombre, activo: "contactos", ruta: `/contactos/${x.id}`, migas: [{ etiqueta: "Contactos", ruta: "/contactos" }, { etiqueta: x.nombre }], cuerpo });
@@ -337,6 +343,15 @@ contactos.post("/contactos/:id", async (c) => {
   if (!x) return c.notFound();
   const errores = { ...(r.campos ?? {}), ...(r.campos ? {} : { _: r.mensaje }) };
   return html(c, await ficha(c, x, errores, comoContacto(e, cid)), 422);
+});
+
+contactos.post("/contactos/:id/sin-bot", async (c) => {
+  const cid = c.req.param("id");
+  const b = await formulario(c);
+  const sinBot = marcado(b, "sin_bot");
+  const r = await correrAccion(c, "contactos.sin_bot", { id: cid, sin_bot: sinBot });
+  avisar(c, r.ok ? (sinBot ? "Listo: el bot ya no le contesta a este contacto." : "Listo: el bot vuelve a contestarle.") : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, `/contactos/${cid}`);
 });
 
 contactos.post("/contactos/:id/archivar", async (c) => {

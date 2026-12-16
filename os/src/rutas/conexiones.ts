@@ -107,6 +107,7 @@ async function pantalla(c: C, extra?: Html): Promise<Response> {
   const d = datosDe<{ canales: VistaCanal[] }>(await correrAccion(c, "canales.listar", {})) ?? { canales: [] };
   const a = ajustesBot(e);
   const vendedoras = await todos<{ id: string; nombre: string; recibe_conversaciones: number; telegram_chat_id: string | null }>(c.get("db"), "SELECT id, nombre, recibe_conversaciones, telegram_chat_id FROM usuarios WHERE rol = 'vendedor' AND activo = 1 ORDER BY nombre COLLATE NOCASE");
+  const etiquetas = datosDe<{ nombre: string; n: number; sin_bot: number }[]>(await correrAccion(c, "etiquetas.listar", {})) ?? [];
   const crm = moduloEncendido(e, "crm");
   const yaHay = new Set(d.canales.map((k) => k.tipo));
   const cuerpo = h`${extra ?? ""}
@@ -129,6 +130,21 @@ async function pantalla(c: C, extra?: Html): Promise<Response> {
         ${campo({ nombre: "llave", etiqueta: "Llave de API de Anthropic", tipo: "password", placeholder: a.llave ? "•••••• (puesta; vacío la deja igual)" : "sk-ant-…", ancho: true, autocomplete: "off", ayuda: "Se crea en console.anthropic.com › API keys. Se guarda cifrada y nunca se vuelve a mostrar." })}
         ${a.llave ? h`<div class="campo ancho"><label class="check"><input type="checkbox" name="quitar_llave" value="1"> <span>Quitar la llave guardada</span></label></div>` : ""}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+      </form>
+    </section>
+    <section class="tarjeta" aria-labelledby="t-sinbot"><div class="tarjeta-titulo" id="t-sinbot">${ico("bot-off", 18)} Contactos sin bot</div>
+      <p class="ayuda-texto">El bot no les contesta a los contactos que lleven una de estas etiquetas, tampoco a los que la reciban después. Sus mensajes siguen entrando a Conversaciones y avisan a quien atiende. Para uno solo, use el interruptor «El bot nunca le contesta» en su ficha o en la conversación. <a href="/contactos?filtro=sin_bot">Ver quiénes están sin bot</a>.</p>
+      ${
+        etiquetas.length
+          ? h`<ul class="lista-simple" style="list-style:none;padding:0">${etiquetas.map(
+              (t) => h`<li><form method="post" action="/ajustes/conexiones/etiqueta-sin-bot" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input type="hidden" name="etiqueta" value="${t.nombre}">${interruptor({ nombre: "sin_bot", marcado: t.sin_bot === 1, etiqueta: t.nombre, extra: 'onchange="this.form.requestSubmit()"' })}<span class="ayuda-texto">${t.n === 1 ? "1 contacto" : `${t.n} contactos`}</span><noscript><button class="btn">Guardar</button></noscript></form></li>`,
+            )}</ul>`
+          : ""
+      }
+      <form method="post" action="/ajustes/conexiones/etiqueta-sin-bot" class="form" style="margin-top:8px">
+        <input type="hidden" name="sin_bot" value="1">
+        ${campo({ nombre: "etiqueta", etiqueta: "Nueva etiqueta sin bot", placeholder: "p. ej. Cliente fijo", requerido: true })}
+        <div class="ancho"><button class="btn">${ico("plus", 16)} Agregar</button></div>
       </form>
     </section>
     <section class="tarjeta" aria-labelledby="t-vend"><div class="tarjeta-titulo" id="t-vend">${ico("users", 18)} Quién recibe conversaciones</div>
@@ -170,6 +186,15 @@ conexiones.post("/ajustes/conexiones/bot", async (c) => {
   const g = datosDe<{ proveedor: string }>(r);
   avisar(c, g?.proveedor === "anthropic" ? "Guardado. El bot contesta con Claude." : "Guardado. El bot está en modo simulado (sin IA).");
   return ir(c, "/ajustes/conexiones");
+});
+
+conexiones.post("/ajustes/conexiones/etiqueta-sin-bot", async (c) => {
+  const b = await formulario(c);
+  const sinBot = marcado(b, "sin_bot");
+  const etiqueta = txt(b, "etiqueta") ?? "";
+  const r = await correrAccion(c, "etiquetas.sin_bot", { etiqueta, sin_bot: sinBot });
+  avisar(c, r.ok ? (sinBot ? `Listo: el bot no les contesta a los de «${etiqueta}».` : `Listo: el bot vuelve a contestarles a los de «${etiqueta}».`) : textoError(r), r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes/conexiones#t-sinbot");
 });
 
 conexiones.post("/ajustes/conexiones/recibe/:id", async (c) => {
