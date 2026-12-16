@@ -135,9 +135,36 @@
   document.addEventListener("DOMContentLoaded", alCargar);
   document.addEventListener("htmx:load", function () { aplicarRecoger(); pintarQr(); });
 
+  // ── En vivo (bandeja y chat abierto): se refrescan solos sin perder el lugar ──
+  var chatAbajo = true, chatPos = 0, chatNuevo = false;
+  function chatEnCaja(t) { return t.scrollHeight > t.clientHeight + 2; }
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var t = e.detail.target;
+    if (!t || t.id !== "chat" || !e.detail.shouldSwap) return;
+    var doc = document.documentElement;
+    chatAbajo = chatEnCaja(t)
+      ? t.scrollHeight - t.scrollTop - t.clientHeight < 80
+      : window.innerHeight + window.scrollY >= doc.scrollHeight - 160;
+    chatPos = t.scrollTop; chatNuevo = true;
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!chatNuevo) return; chatNuevo = false;
+    var t = $("#chat"); if (!t) return;
+    if (chatEnCaja(t)) t.scrollTop = chatAbajo ? t.scrollHeight : chatPos;
+    else if (chatAbajo) window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  // Al volver a la pestaña no espera al próximo turno.
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden || !window.htmx) return;
+    document.querySelectorAll("[data-vivo]").forEach(function (el) { htmx.trigger(el, "vivo"); });
+  });
+
   // htmx: los 422 (formulario con errores) y 4xx/5xx también se muestran.
   document.addEventListener("htmx:beforeSwap", function (e) {
     var s = e.detail.xhr && e.detail.xhr.status;
+    // Lo que se refresca solo nunca pinta un error encima de lo que ya se ve.
+    var elt = e.detail.elt || (e.detail.requestConfig && e.detail.requestConfig.elt);
+    if (elt && elt.hasAttribute && elt.hasAttribute("data-vivo")) { if (s !== 200) e.detail.shouldSwap = false; return; }
     if (s === 422 || s === 400 || s === 401 || s === 403 || s === 404 || s === 409 || s === 423 || s >= 500) {
       e.detail.shouldSwap = true; e.detail.isError = false;
     }

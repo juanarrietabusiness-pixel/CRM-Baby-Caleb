@@ -43,6 +43,20 @@ const iniciales = (n: string) =>
     .map((p) => p[0]!.toUpperCase())
     .join("") || "?";
 
+/**
+ * En vivo: la bandeja y la conversación abierta se preguntan solas cada pocos
+ * segundos (htmx). Cada pedazo lleva la «firma» de lo que ya muestra; si nada
+ * cambió, el servidor contesta 204 y htmx no toca la pantalla (ni el borrador
+ * ni el lugar donde iba leyendo). La cabecera X-Vivo hace que esas preguntas no
+ * cuenten como actividad: una pestaña olvidada sigue cerrando sesión sola.
+ */
+function firma(s: string): string {
+  let x = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 0x01000193);
+  return (x >>> 0).toString(36);
+}
+const VIVO = raw(`hx-trigger="every 4s [!document.hidden], vivo" hx-swap="outerHTML" hx-headers='{"X-Vivo":"1"}' data-vivo`);
+
 // ── Bandeja ────────────────────────────────────────────────────────────────
 conversaciones.get("/conversaciones", async (c) => {
   const q = c.req.query("vista") ?? "abiertas";
@@ -51,6 +65,9 @@ conversaciones.get("/conversaciones", async (c) => {
   const pag = paginaDe(c);
   const d = datosDe<{ filas: FilaConversacion[]; hay_mas: boolean }>(await correrAccion(c, "conversaciones.buscar", { vista, ...(texto ? { texto } : {}), pagina: pag })) ?? { filas: [], hay_mas: false };
   const base = `/conversaciones?vista=${vista}${texto ? `&q=${encodeURIComponent(texto)}` : ""}`;
+  const f = firma(JSON.stringify([d.hay_mas, d.filas.map((v) => [v.id, v.ultimo_en, v.ultimo_texto, v.no_leidos, v.estado, v.atiende, v.asignada_a])]));
+  if (c.req.query("parte") === "lista") return c.req.query("f") === f ? c.body(null, 204) : html(c, bandejaVivo(d, vista, base, pag, f));
+  const bandeja = bandejaVivo(d, vista, base, pag, f);
   const cuerpo = h`<div class="barra-lista">
       <a class="btn" href="/conversaciones/probar">${ico("sparkles", 16)} Probar el bot</a>
       <form class="buscar" method="get" action="/conversaciones" role="search">
@@ -62,7 +79,12 @@ conversaciones.get("/conversaciones", async (c) => {
     <div class="chips" role="group" aria-label="Vista">
       ${(["abiertas", "mias", "sin_asignar", "bot", "cerradas"] as const).map((v) => h`<a class="chip" href="/conversaciones?vista=${v}" aria-current="${vista === v}">${NOMBRE_VISTA[v]}</a>`)}
     </div>
-    ${
+    ${bandeja}`;
+  return html(c, pagina(c.get("marco"), { titulo: "Conversaciones", activo: "crm", ruta: vista === "abiertas" ? "/conversaciones" : `/conversaciones?vista=${vista}`, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: NOMBRE_VISTA[vista] }], cuerpo }));
+});
+
+function bandejaVivo(d: { filas: FilaConversacion[]; hay_mas: boolean }, vista: (typeof VISTAS_CONVERSACION)[number], base: string, pag: number, f: string): Html {
+  return h`<div id="bandeja" hx-get="${base}&p=${pag}&parte=lista&f=${f}" ${VIVO}>${
       d.filas.length
         ? h`<div class="convs">${d.filas.map((v) => {
             const nombre = v.contacto ?? v.nombre ?? "Sin nombre";
@@ -83,9 +105,8 @@ conversaciones.get("/conversaciones", async (c) => {
             "Cuando un cliente escriba por WhatsApp, Instagram o Facebook, aparece aquí. Conecte sus canales en Ajustes › Conexiones, o pruebe el bot con un mensaje simulado.",
             h`<a class="btn btn-primario" href="/conversaciones/probar">${ico("sparkles", 16)} Probar el bot</a>`,
           )
-    }`;
-  return html(c, pagina(c.get("marco"), { titulo: "Conversaciones", activo: "crm", ruta: vista === "abiertas" ? "/conversaciones" : `/conversaciones?vista=${vista}`, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: NOMBRE_VISTA[vista] }], cuerpo }));
-});
+    }</div>`;
+}
 
 // ── Probar el bot (sin mandar nada a nadie) ───────────────────────────────
 interface Prueba { respuesta: string; pasaria_a_persona: boolean; motivo: string | null; sabia: boolean; guardia: string[]; fichas: { id: string; titulo: string }[] }
@@ -167,10 +188,34 @@ function burbuja(m: Mensaje): Html {
   </div>`;
 }
 
-async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string; borrador?: string } = {}): Promise<Html> {
-  const db = c.get("db");
+/** Cabecera (quién la atiende y los botones) y el porqué de pasar a una persona. */
+function cabezaConv(c: C, v: VistaConversacion, oob = false): Html {
   const yo = c.get("marco").usuario;
   const nombre = v.contacto?.nombre ?? v.nombre ?? v.externo;
+  const atiendeYo = v.asignada_a === yo.id;
+  const estado =
+    v.estado === "cerrada" ? insignia("Cerrada", "dim") : v.atiende === "bot" ? insignia(v.bot_callado ? "Bot callado por un rato" : "La atiende el bot", "info") : insignia(v.asignada ? `La atiende ${v.asignada}` : "Esperando a una persona", v.asignada ? "naranja" : "warn");
+  const cabeza = h`<div class="ficha-cabeza" id="conv-cabeza"${oob ? raw(' hx-swap-oob="true"') : ""}>
+    <div class="acciones"><span class="avatar" aria-hidden="true">${iniciales(nombre)}</span><div><b>${nombre}</b><div class="conv-meta">${ico(ICONO_CANAL[v.canal_tipo], 14)} ${v.canal_texto}${v.canal_nombre !== v.canal_texto ? ` · ${v.canal_nombre}` : ""}</div></div> ${estado}</div>
+    <div class="acciones">
+      ${v.atiende === "bot" || !atiendeYo ? h`<form method="post" action="/conversaciones/${v.id}/tomar"><button class="btn">${ico("user", 16)} Tomarla yo</button></form>` : ""}
+      ${v.atiende === "persona" ? h`<form method="post" action="/conversaciones/${v.id}/devolver"><button class="btn">${ico("bot", 16)} Devolver al bot</button></form>` : ""}
+      ${v.estado === "abierta" ? h`<form method="post" action="/conversaciones/${v.id}/cerrar"><button class="btn">${ico("check", 16)} Cerrar</button></form>` : ""}
+    </div>
+  </div>`;
+  const motivo = h`<div id="conv-motivo" style="display:contents"${oob ? raw(' hx-swap-oob="true"') : ""}>${v.atiende === "persona" && v.motivo_persona ? aviso(h`<b>Por qué pasó a una persona:</b> ${v.motivo_persona}`, "warn") : ""}</div>`;
+  return h`${cabeza}${motivo}`;
+}
+
+const firmaChat = (v: VistaConversacion) =>
+  firma(JSON.stringify([v.estado, v.atiende, v.asignada_a, v.bot_callado, v.motivo_persona, v.mensajes.map((m) => [m.id, m.envio, m.error])]));
+
+function chatVivo(v: VistaConversacion): Html {
+  return h`<section aria-label="Mensajes" class="chat" id="chat" hx-get="/conversaciones/${v.id}/vivo?f=${firmaChat(v)}" ${VIVO}>${v.mensajes.length ? v.mensajes.map(burbuja) : h`<p class="ayuda-texto">Aún no hay mensajes.</p>`}</section>`;
+}
+
+async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string; borrador?: string } = {}): Promise<Html> {
+  const db = c.get("db");
   const [personas, docs] = await Promise.all([
     manda(c) ? todos<{ id: string; nombre: string }>(db, "SELECT id, nombre FROM usuarios WHERE activo = 1 AND rol IN ('vendedor', 'gerencia', 'administrador') ORDER BY nombre COLLATE NOCASE") : Promise.resolve([]),
     v.contacto_id
@@ -184,19 +229,7 @@ async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string
         )
       : Promise.resolve([]),
   ]);
-  const atiendeYo = v.asignada_a === yo.id;
-  const estado =
-    v.estado === "cerrada" ? insignia("Cerrada", "dim") : v.atiende === "bot" ? insignia(v.bot_callado ? "Bot callado por un rato" : "La atiende el bot", "info") : insignia(v.asignada ? `La atiende ${v.asignada}` : "Esperando a una persona", v.asignada ? "naranja" : "warn");
-  const cabeza = h`<div class="ficha-cabeza">
-    <div class="acciones"><span class="avatar" aria-hidden="true">${iniciales(nombre)}</span><div><b>${nombre}</b><div class="conv-meta">${ico(ICONO_CANAL[v.canal_tipo], 14)} ${v.canal_texto}${v.canal_nombre !== v.canal_texto ? ` · ${v.canal_nombre}` : ""}</div></div> ${estado}</div>
-    <div class="acciones">
-      ${v.atiende === "bot" || !atiendeYo ? h`<form method="post" action="/conversaciones/${v.id}/tomar"><button class="btn">${ico("user", 16)} Tomarla yo</button></form>` : ""}
-      ${v.atiende === "persona" ? h`<form method="post" action="/conversaciones/${v.id}/devolver"><button class="btn">${ico("bot", 16)} Devolver al bot</button></form>` : ""}
-      ${v.estado === "abierta" ? h`<form method="post" action="/conversaciones/${v.id}/cerrar"><button class="btn">${ico("check", 16)} Cerrar</button></form>` : ""}
-    </div>
-  </div>`;
-  const motivo = v.atiende === "persona" && v.motivo_persona ? aviso(h`<b>Por qué pasó a una persona:</b> ${v.motivo_persona}`, "warn") : "";
-  const chat = h`<section aria-label="Mensajes" class="chat" id="chat">${v.mensajes.length ? v.mensajes.map(burbuja) : h`<p class="ayuda-texto">Aún no hay mensajes.</p>`}</section>
+  const chat = h`${chatVivo(v)}
     <form method="post" action="/conversaciones/${v.id}/responder" class="tarjeta" style="display:flex;flex-direction:column;gap:8px">
       <label for="f-texto" class="sr-only">Respuesta</label>
       <div class="redactor"><textarea id="f-texto" name="texto" required maxlength="4000" placeholder="Escriba su respuesta…">${o.borrador ?? ""}</textarea>
@@ -236,7 +269,7 @@ async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string
         <div class="ancho"><button class="btn">${ico("plus", 16)} Abrir oportunidad</button></div></form>` : ""}
     </section>
   </div>`;
-  return h`${cabeza}${motivo}<div class="rejilla-conv"><div style="display:flex;flex-direction:column;gap:12px;min-width:0">${chat}</div>${lado}</div>`;
+  return h`${cabezaConv(c, v)}<div class="rejilla-conv"><div style="display:flex;flex-direction:column;gap:12px;min-width:0">${chat}</div>${lado}</div>`;
 }
 
 async function verConv(c: C, cid: string): Promise<VistaConversacion | null> {
@@ -247,6 +280,14 @@ function paginaConv(c: C, v: VistaConversacion, cuerpo: Html, status = 200): Res
   const nombre = v.contacto?.nombre ?? v.nombre ?? v.externo;
   return html(c, pagina(c.get("marco"), { titulo: nombre, activo: "crm", ruta: "/conversaciones", migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: nombre }], cuerpo }), status);
 }
+
+// En vivo: solo el chat (y la cabecera, fuera de banda) cuando algo cambió.
+conversaciones.get("/conversaciones/:id/vivo", async (c) => {
+  const v = await verConv(c, c.req.param("id"));
+  if (!v) return c.notFound();
+  if (c.req.query("f") === firmaChat(v)) return c.body(null, 204);
+  return html(c, h`${chatVivo(v)}${cabezaConv(c, v, true)}`);
+});
 
 conversaciones.get("/conversaciones/:id", async (c) => {
   const v = await verConv(c, c.req.param("id"));
