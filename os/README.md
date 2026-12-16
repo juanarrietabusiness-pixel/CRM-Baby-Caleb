@@ -21,7 +21,7 @@ datos por negocio**.
 | 0 | Núcleo: empresa, módulos y modo, usuarios y roles, contactos y listas, productos y servicios, secuencias, bitácora, notas, archivos, MCP por persona, 2FA, bloqueo, accesos, respaldos | ✅ |
 | 1 | ✅ Ventas (cotización → factura), igualas mensuales, facturación con las 7 reglas (borrador → publicada, numeración sin huecos, nota de crédito, anular con motivo, cierre de mes, bitácora, cobros validados por Caja), gastos con recibo, avisos y freno de emergencia · ✅ Chatbot CRM: conversaciones de WhatsApp (QR y API), Instagram y Facebook por webhook, bot con guardia (no confirma pagos, no inventa montos, no promete fechas), traspaso a la vendedora con menos carga, oportunidades, cotizaciones y facturas por chat con enlace firmado, conocimiento en fichas con versiones, reglas duras, preguntas sin respuesta, banco de pruebas y revisión diaria, avisos por Telegram | listo |
 | 2 | ✅ Contabilidad oculta: partida doble con el catálogo fijo de Panamá, asientos solos con cada factura, cobro y gasto (inmutables: se corrigen con su reverso), estado de resultados y balance, extracto del banco en CSV con conciliación automática y el cuadre utilidad ↔ banco, ITBMS mes a mes y su pago, estimado de renta (CF arts. 699 y 700) · ✅ Factura electrónica por conector de PAC intercambiable (simulado hoy; Factura Fácil y The Factory HKA listos para sus credenciales) · ✅ Estadísticas del año | listo |
-| 3 | Inventario por movimientos, compras, envíos, pedidos de la web y eventos para Meta | pendiente |
+| 3 | ✅ Inventario por movimientos (kardex inmutable, bodegas, conteos, mermas, mínimos y «qué reponer», costo promedio, cuadre con la cuenta 1130; no se vende lo que no hay) · ✅ Compras a proveedores (el flete se reparte en el costo; al recibir entra al inventario y nace el gasto, en una sola transacción) · ✅ Envíos (zonas con tarifa, envío en la cotización, entregas, repartidores y la ruta del día por WhatsApp) · ✅ Tienda web por API con llave (precios de la base, idempotente, baja el inventario y crea la entrega) · ✅ Eventos de compra a Meta por la API de Conversiones (simulado hoy; real con el píxel y el token) | listo |
 | 4 | Marketing, agente con freno de emergencia, nómina de Panamá, socios y puntos | pendiente |
 
 ## Cómo está hecho
@@ -38,6 +38,10 @@ datos por negocio**.
 | Seguridad | `src/seguridad/`: PBKDF2, AES-GCM, TOTP, sesiones y bloqueo |
 | Contabilidad | `src/contabilidad/`: catálogo fijo (`plan.ts`), motor de asientos (`motor.ts`), reportes, cuadre e impuestos (`reportes.ts`), lector del extracto (`extracto.ts`) |
 | Factura electrónica | `src/fe/pac.ts`: el conector del PAC (simulado, Factura Fácil, The Factory HKA) |
+| Inventario | `src/inventario/existencias.ts`: salidas y devoluciones de venta, costo promedio y reparto del flete. El kardex (`inventario_operaciones` + `inventario_movimientos`) no se edita ni se borra: un trigger impide quedar en negativo |
+| Compras y envíos | `src/acciones/compras.ts` y `src/acciones/envios.ts` |
+| Tienda web | `src/rutas/api-web.ts` (`/api/web/catalogo`, `/zonas`, `/pedidos` con llave `Bearer jweb_…`) y `src/acciones/web.ts` |
+| Meta | `src/web/meta.ts`: el evento Purchase con los datos de la persona cifrados (SHA-256) y el envío a la API de Conversiones; lo que falla se reintenta cada noche |
 
 Reglas que no se rompen:
 
@@ -47,6 +51,8 @@ Reglas que no se rompen:
 4. **Lo sensible pedido por MCP o por el agente queda «por confirmar»** hasta que una persona lo apruebe en el panel.
 5. **Los asientos no se editan ni se borran**: la base exige que cuadren, bloquea los meses cerrados y una corrección es su reverso.
 6. **Los secretos nunca van en archivos ni en el chat**: `wrangler secret put`, o cifrados en la base con la clave maestra.
+7. **El inventario es la suma de sus movimientos**: no hay un número de existencia que se edite. Se corrige con un conteo, que deja su movimiento y su asiento.
+8. **La tienda y el bot ven precio y «hay / no hay»**, nunca el costo ni cuántas unidades quedan. El precio de un pedido web sale de la base, no del navegador.
 
 ## Desarrollo
 
@@ -102,6 +108,10 @@ Con terminal: `node scripts/nueva-empresa.mjs <slug>` (y `codigo <slug>` para un
 | 12 | Telegram para los avisos de cobros y aprobaciones | Gerencia | gratis |
 | 13 | Extracto del banco en CSV (se descarga de la banca en línea) cada mes | Caja o el contador | — |
 | 14 | Tipo de contribuyente (sociedad o persona natural) para el estimado de renta | El contador | — |
+| 15 | Inventario inicial: cuántos hay de cada producto y lo que costó cada uno sin ITBMS (fase 3) | El dueño | — |
+| 16 | Zonas de envío con su tarifa y los repartidores con su celular (fase 3) | El dueño | — |
+| 17 | Tienda web que pueda llamar a una API (la llave se crea en el panel y va en el servidor de la tienda) (fase 3) | Quien programa la tienda | — |
+| 18 | Meta: ID del píxel (conjunto de datos) y token de la API de Conversiones, escritos en el panel (Tienda web › Llave y ajustes) (fase 3) | El dueño, desde su Administrador de eventos | gratis |
 
 **Antes de venderlo a otra empresa** faltan el cobro de la suscripción y el
 procedimiento de borrado al terminar el contrato. Están en el plan, no en este código todavía.
