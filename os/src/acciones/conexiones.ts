@@ -398,7 +398,7 @@ export const accionesConexiones = [
     id: "bot.ajustes",
     modulo: "crm",
     titulo: "Ajustes del bot (trato, descripción, cerebro)",
-    descripcion: "Trato (usted o tú), descripción del negocio para el bot, horas que el bot calla cuando una persona escribe, y el cerebro: simulado (sin IA ni costo) o anthropic (Claude, con la llave de la empresa). La llave solo se escribe en el panel y se guarda cifrada.",
+    descripcion: "Trato (usted o tú), descripción del negocio para el bot, horas que el bot calla cuando una persona escribe, y el cerebro: simulado (sin IA ni costo) o anthropic (Claude, con la llave de la empresa). La llave solo se escribe en el panel y se guarda cifrada; al ponerla, el cerebro pasa a Claude, y al quitarla vuelve a simulado.",
     roles: MANDAN,
     escribe: true,
     soloPanel: true,
@@ -421,9 +421,12 @@ export const accionesConexiones = [
         trato: e.trato ?? a.trato,
         descripcion: e.descripcion ?? a.descripcion,
         horas_callado: e.horas_callado ?? a.horas_callado,
-        proveedor: e.proveedor ?? a.proveedor,
+        // Pegar una llave nueva es pedir Claude: sin esto la llave quedaba
+        // guardada con el cerebro en «simulado» y el bot no usaba la IA.
+        proveedor: e.llave && !e.quitar_llave ? "anthropic" : (e.proveedor ?? a.proveedor),
         modelo: e.modelo ?? a.modelo ?? MODELO_POR_DEFECTO,
       };
+      if (e.quitar_llave && nuevo.proveedor === "anthropic") nuevo.proveedor = "simulado";
       if (e.quitar_llave) delete nuevo.llave;
       else if (e.llave) nuevo.llave = await cifrar(e.llave, ctx.env.OS_MASTER_KEY);
       else if (a.llave) nuevo.llave = a.llave;

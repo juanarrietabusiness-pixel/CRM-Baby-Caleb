@@ -97,6 +97,12 @@ interface Diario {
   imagen: string | null;
   /** Cuántas veces se reinició para tomar una imagen nueva. */
   cambiosDeImagen: number;
+  /** Mensajes que el puente le pasó al OS y el OS aceptó, y los que no. */
+  entregasOk: number;
+  entregasFallidas: number;
+  ultimaEntregaEn: string | null;
+  /** El código HTTP con que contestó el OS la última vez (200 = recibido). */
+  ultimoEstadoDelOs: number | null;
 }
 
 export class PuenteWa extends Container<Env> {
@@ -355,6 +361,16 @@ export class PuenteWa extends Container<Env> {
     return (await r.json().catch(() => ({ ok: r.ok }))) as Record<string, unknown>;
   }
 
+  /** Anota cómo le fue a un mensaje al pasar al OS: se ve en «Diagnóstico». */
+  async anotarEntrega(estadoDelOs: number): Promise<void> {
+    const diario = await this.#diario();
+    if (estadoDelOs >= 200 && estadoDelOs < 300) diario.entregasOk += 1;
+    else diario.entregasFallidas += 1;
+    diario.ultimaEntregaEn = new Date().toISOString();
+    diario.ultimoEstadoDelOs = estadoDelOs;
+    await this.ctx.storage.put("diario", diario);
+  }
+
   async diario(): Promise<Diario & { encendida: boolean }> {
     return { ...(await this.#diario()), encendida: (await this.ctx.storage.get<boolean>("encendida")) === true };
   }
@@ -396,6 +412,10 @@ export class PuenteWa extends Container<Env> {
       ultimaSalida: null,
       imagen: null,
       cambiosDeImagen: 0,
+      entregasOk: 0,
+      entregasFallidas: 0,
+      ultimaEntregaEn: null,
+      ultimoEstadoDelOs: null,
     };
     if (!guardado) return base;
     // Sin estos respaldos, el primer `+= 1` sobre un campo nuevo daría NaN.
@@ -405,6 +425,8 @@ export class PuenteWa extends Container<Env> {
       latidos: guardado.latidos ?? 0,
       arranquesContenedor: guardado.arranquesContenedor ?? 0,
       fallosSeguidos: guardado.fallosSeguidos ?? 0,
+      entregasOk: guardado.entregasOk ?? 0,
+      entregasFallidas: guardado.entregasFallidas ?? 0,
       desconectadoSeguidos: guardado.desconectadoSeguidos ?? 0,
       reiniciosForzados: guardado.reiniciosForzados ?? 0,
       cambiosDeImagen: guardado.cambiosDeImagen ?? 0,
@@ -440,8 +462,19 @@ async function alOs(env: Env, linea: string, mensaje: Record<string, unknown>): 
     headers: { "content-type": "application/json", authorization: `Bearer ${env.PUENTE_WA_CLAVE}` },
     body: JSON.stringify({ linea, mensajes: [mensaje] }),
   });
-  const r = env.OS ? await env.OS.fetch(peticion) : await fetch(peticion);
-  return json(r.ok ? 200 : 502, { ok: r.ok, estadoDelOs: r.status });
+  let estado = 0;
+  try {
+    const r = env.OS ? await env.OS.fetch(peticion) : await fetch(peticion);
+    estado = r.status;
+  } catch (e) {
+    console.error(`al OS (${linea}): no se pudo entregar:`, e instanceof Error ? e.message : String(e));
+  }
+  if (estado < 200 || estado >= 300) console.error(`al OS (${linea}): el OS contestó ${estado || "nada"}`);
+  await instancia(env, linea)
+    .anotarEntrega(estado)
+    .catch(() => undefined);
+  const ok = estado >= 200 && estado < 300;
+  return json(ok ? 200 : 502, { ok, estadoDelOs: estado });
 }
 
 /** El mensaje del contenedor, en el formato del OS. `null` si no se puede saber de quién es. */
@@ -589,6 +622,9 @@ async function estadoDeLinea(env: Env, linea: string) {
       ultimaSalida: diario.ultimaSalida,
       imagen: diario.imagen,
     },
+    // Lo que pasó al OS: si llegan mensajes por WhatsApp pero aquí no sube,
+    // el problema está entre el puente y el OS; si no llegan, en WhatsApp.
+    entregas: { ok: diario.entregasOk, fallidas: diario.entregasFallidas, ultimaEn: diario.ultimaEntregaEn, ultimoEstadoDelOs: diario.ultimoEstadoDelOs },
     clave: { largo: env.PUENTE_WA_CLAVE.length, huella: huella(env.PUENTE_WA_CLAVE), apta: tokenEsApto(env.PUENTE_WA_CLAVE) },
   };
 }

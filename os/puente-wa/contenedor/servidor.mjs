@@ -76,6 +76,9 @@ const estado = {
   // Mensajes que salieron del número del negocio SIN que los mandara el bot:
   // la dueña contestando desde el teléfono. Cada uno pausa esa conversación.
   respuestasDelTelefono: 0,
+  // Mensajes propios que NO son una respuesta a una clienta (por ejemplo, uno
+  // que se escribe a sí mismo para probar): no entran al CRM.
+  propiosIgnorados: 0,
   // Notas de voz e imágenes descargadas y reenviadas al CRM.
   archivosRecibidos: 0,
   ultimoError: null,
@@ -422,7 +425,10 @@ async function conectar() {
       // contestando encima de la dueña: los dos le escribían a la misma
       // clienta a la vez. Ver `esRespuestaDelTelefono`.
       if (msg.key?.fromMe) {
-        if (!esRespuestaDelTelefono(msg)) continue;
+        if (!esRespuestaDelTelefono(msg)) {
+          estado.propiosIgnorados += 1;
+          continue;
+        }
         estado.respuestasDelTelefono += 1;
         avisarRespuestaPropia(s, msg).catch((e) => {
           estado.ultimoError = `propio: ${e.message}`;
