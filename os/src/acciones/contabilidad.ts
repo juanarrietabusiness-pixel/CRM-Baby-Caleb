@@ -517,6 +517,8 @@ export const accionesContabilidad = [
     descripcion: "Una salida del banco que no estaba en los libros (comisión, cargo, pago con tarjeta): registra el gasto pagado por transferencia con esa fecha y monto, y lo deja conciliado.",
     roles: ["caja", "contador", "gerencia", "administrador", "agente"],
     escribe: true,
+    aprobacion: "gastos",
+    resumen: (e) => `Registrar como gasto el movimiento del banco ${e.id}${e.descripcion ? ` («${e.descripcion}»)` : ""}`,
     entrada: z.object({
       id: z.string().min(3),
       categoria: z.enum(CATEGORIAS_GASTO.map(([k]) => k) as [string, ...string[]]),
@@ -540,7 +542,8 @@ export const accionesContabilidad = [
         subtotal: (subtotal / 100).toFixed(2),
         itbms: ((total - subtotal) / 100).toFixed(2),
         metodo: "transferencia",
-      });
+        // Ya pasó la misma puerta (grupo «gastos»): aprobada o sin aprobación en esta empresa.
+      }, { confirmada: true });
       await asentarPendientes(ctx);
       const linea = await uno<{ id: string }>(
         ctx.db,

@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { Ctx } from "../nucleo/contexto";
 import type { Empresa } from "../nucleo/empresa";
 import type { Rol } from "../nucleo/roles";
+import { exigeAprobacion, type GrupoAprobacion } from "../nucleo/aprobaciones";
 
 /**
  * Una ACCIÓN es lo único que cambia o consulta datos del negocio.
@@ -31,6 +32,11 @@ export interface Accion<E extends z.ZodType = z.ZodType, S = unknown> {
    * por Telegram. Hecho por una persona en el panel, se hace.
    */
   sensible?: boolean;
+  /**
+   * Como `sensible`, pero lo decide cada empresa en Ajustes › Seguridad
+   * (por defecto pide aprobación). Ver nucleo/aprobaciones.ts.
+   */
+  aprobacion?: GrupoAprobacion;
   /** Solo desde el panel (crear llaves, aprobar lo sensible). Nunca por MCP. */
   soloPanel?: boolean;
   /** Con `soloPanel`: también lo puede hacer una persona desde su Telegram vinculado (los botones de aprobar). */
@@ -48,3 +54,8 @@ export function accion<E extends z.ZodType, S>(a: Accion<E, S>): Accion<E, S> {
 }
 
 export const nombreMcp = (id: string) => id.replace(/\./g, "_");
+
+/** ¿Esta acción, pedida por una máquina, queda por confirmar en esta empresa? */
+export function esSensible(a: Pick<Accion, "sensible" | "aprobacion">, e: Pick<Empresa, "ajustes">): boolean {
+  return !!a.sensible || (!!a.aprobacion && exigeAprobacion(e, a.aprobacion));
+}

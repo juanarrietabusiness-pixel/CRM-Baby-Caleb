@@ -422,6 +422,8 @@ export const accionesNomina = [
     descripcion: "Cambia las tasas en porcentaje (9.75 = 9.75 %): css_empleado, css_patrono, se_empleado, se_patrono, css_decimo_empleado, css_decimo_patrono y riesgo (riesgos profesionales, según su planilla de la CSS). Al cambiar una tasa hay que volver a confirmarlas.",
     roles: PERSONAS_NOMINA,
     escribe: true,
+    aprobacion: "nomina",
+    resumen: () => "Cambiar las tasas y ajustes de la planilla",
     entrada: z.object({
       css_empleado: tasaBp.optional(),
       css_patrono: tasaBp.optional(),
@@ -518,6 +520,8 @@ export const accionesNomina = [
     descripcion: "Da de alta un empleado con su fecha de ingreso y salario mensual (en dólares). El código EMP- lo pone el sistema.",
     roles: HACEN,
     escribe: true,
+    aprobacion: "nomina",
+    resumen: (e) => `Dar de alta a ${e.nombre} con salario de ${formatoDinero(e.salario_mensual)} al mes`,
     entrada: EMPLEADO_ENTRADA,
     ejecutar: async (ctx, e) => {
       const { correo, celular } = limpiarEmpleado(e);
@@ -542,6 +546,8 @@ export const accionesNomina = [
     descripcion: "Cambia datos del empleado (cargo, salario, correo, cuenta…). Un cambio de salario cuenta para las planillas que se calculen después.",
     roles: HACEN,
     escribe: true,
+    aprobacion: "nomina",
+    resumen: (e) => `Cambiar al empleado ${e.nombre ?? e.id}${e.salario_mensual !== undefined ? `: salario a ${formatoDinero(e.salario_mensual)} al mes` : ""}`,
     entrada: EMPLEADO_ENTRADA.partial().extend({ id: z.string() }),
     ejecutar: async (ctx, e) => {
       const antes = await empleadoDe(ctx.db, e.id);
@@ -753,6 +759,8 @@ export const accionesNomina = [
     descripcion: "En una planilla en borrador: días trabajados, horas extra, bono (con motivo), días de vacaciones pagados, otros ingresos, montos sin cuotas (prima, indemnización, con motivo) u otras deducciones (con motivo). Montos en dólares. Recalcula todo.",
     roles: HACEN,
     escribe: true,
+    aprobacion: "nomina",
+    resumen: (e) => `Cambiar la línea del empleado ${e.empleado_id} en la planilla ${e.planilla_id}${e.bono ? ` (bono ${formatoDinero(e.bono)})` : ""}`,
     entrada: LINEA_CAMBIOS,
     ejecutar: async (ctx, e, emp) => {
       const p = await planillaDe(ctx.db, e.planilla_id);

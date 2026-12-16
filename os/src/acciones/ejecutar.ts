@@ -4,7 +4,7 @@ import { id as nuevoId } from "../nucleo/db";
 import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
 import { ErrorUsuario } from "../nucleo/errores";
 import { anotar } from "../nucleo/bitacora";
-import type { Accion } from "./registro";
+import { esSensible, type Accion } from "./registro";
 import { CATALOGO } from "./catalogo";
 import { frenoPuesto } from "./sistema";
 import { despacharAvisosTelegram } from "./conexiones";
@@ -98,7 +98,7 @@ export async function ejecutarAccion(
   }
 
   const pideMaquina = pideMaquinaAntes;
-  if (a.sensible && pideMaquina && !opciones.confirmada) {
+  if (esSensible(a, empresa) && pideMaquina && !opciones.confirmada) {
     const id = nuevoId("cnf");
     // Se guarda lo que se PIDIÓ, no lo ya transformado: al aprobarse vuelve a
     // pasar por la validación, y un monto ya en centavos se leería como dólares.
@@ -145,8 +145,8 @@ export async function ejecutarAccion(
 }
 
 /** Para una acción que debe existir y funcionar: devuelve los datos o lanza. */
-export async function hacer<S>(ctx: Ctx, idAccion: string, argumentos: unknown): Promise<S> {
-  const r = await ejecutarAccion(ctx, idAccion, argumentos);
+export async function hacer<S>(ctx: Ctx, idAccion: string, argumentos: unknown, opciones: { confirmada?: boolean } = {}): Promise<S> {
+  const r = await ejecutarAccion(ctx, idAccion, argumentos, opciones);
   if (!r.ok) throw new ErrorUsuario(r.mensaje, r.codigo === "error" ? "invalido" : r.codigo);
   if ("porConfirmar" in r) throw new ErrorUsuario(`Quedó por confirmar: ${r.porConfirmar.resumen}`, "conflicto");
   return r.datos as S;

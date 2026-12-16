@@ -28,17 +28,25 @@ describe("servidor MCP por empresa", () => {
   });
 
   it("crea un cliente y un servicio, y apaga un módulo — igual que el panel, con bitácora", async () => {
-    const { llave } = await llaveDe("agencia");
+    const { admin, llave } = await llaveDe("agencia");
     const c = await mcp(AG, llave, "tools/call", { name: "contactos_crear", arguments: { nombre: "Cliente MCP", celular: "6123-4567", es_cliente: true, nombre_confirmado: true } });
     expect(c.cuerpo?.result?.isError).toBeFalsy();
     const s = await mcp(AG, llave, "tools/call", { name: "articulos_crear", arguments: { nombre: "Gestión de redes", tipo: "servicio", precio: "350" } });
     expect(s.cuerpo?.result?.isError).toBeFalsy();
     expect(JSON.parse(s.cuerpo!.result!.content![0]!.text).precio).toBe(35000);
+    // Por defecto, apagar un módulo por MCP pide aprobación…
+    const pedida = await mcp(AG, llave, "tools/call", { name: "modulos_cambiar", arguments: { modulo: "contactos", encendido: false } });
+    expect(pedida.cuerpo!.result!.content![0]!.text).toMatch(/POR CONFIRMAR/);
+    expect((await mcp(AG, llave, "tools/list")).cuerpo!.result!.tools!.map((t) => t.name)).toContain("contactos_buscar");
+    // …y si la empresa quita esa aprobación en Ajustes, sale directo.
+    const panel = ctxDe("agencia", admin.usuario);
+    expect((await hacer(panel, "aprobaciones.ajustar", { modulos: false })).ok).toBe(true);
     const m = await mcp(AG, llave, "tools/call", { name: "modulos_cambiar", arguments: { modulo: "contactos", encendido: false } });
     expect(m.cuerpo?.result?.isError).toBeFalsy();
     const tl = await mcp(AG, llave, "tools/list");
     expect(tl.cuerpo!.result!.tools!.map((t) => t.name)).not.toContain("contactos_buscar");
     await mcp(AG, llave, "tools/call", { name: "modulos_cambiar", arguments: { modulo: "contactos", encendido: true } });
+    expect((await hacer(panel, "aprobaciones.ajustar", { modulos: true })).ok).toBe(true);
     const b = await dbDe("agencia").prepare("SELECT canal FROM bitacora WHERE entidad = 'articulo' AND accion = 'creado' ORDER BY id DESC LIMIT 1").first<{ canal: string }>();
     expect(b?.canal).toBe("mcp");
   });

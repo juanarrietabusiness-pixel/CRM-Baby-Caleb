@@ -6,7 +6,7 @@ import { hoyPanama, id as nuevoId, jsonSeguro, todos, uno } from "../nucleo/db";
 import { NOMBRE_ROL } from "../nucleo/roles";
 import { descifrar } from "../seguridad/cripto";
 import { accionesPara, ejecutarAccion } from "../acciones/ejecutar";
-import { nombreMcp, type Accion } from "../acciones/registro";
+import { esSensible, nombreMcp, type Accion } from "../acciones/registro";
 import { buscarEnGuia } from "../ui/guia";
 import { MODELO_POR_DEFECTO } from "../bot/cerebro";
 
@@ -68,22 +68,22 @@ export function costoMicro(modelo: string, entrada: number, salida: number): num
 }
 
 // ── Las herramientas que ve la IA ──────────────────────────────────────────
-function catalogoTexto(acciones: Accion[]): string {
-  return acciones.map((a) => `- ${nombreMcp(a.id)}: ${a.titulo}${a.sensible ? " (queda por confirmar)" : ""}`).join("\n");
+function catalogoTexto(acciones: Accion[], emp: Empresa): string {
+  return acciones.map((a) => `- ${nombreMcp(a.id)}: ${a.titulo}${esSensible(a, emp) ? " (queda por confirmar)" : ""}`).join("\n");
 }
 
-function fichaHerramienta(a: Accion) {
+function fichaHerramienta(a: Accion, emp?: Empresa) {
   return {
     nombre: nombreMcp(a.id),
     titulo: a.titulo,
     descripcion: a.descripcion,
     cambia_algo: a.escribe,
-    queda_por_confirmar: !!a.sensible,
+    queda_por_confirmar: emp ? esSensible(a, emp) : !!a.sensible || !!a.aprobacion,
     datos: z.toJSONSchema(a.entrada, { io: "input", unrepresentable: "any" }),
   };
 }
 
-export function buscarHerramientas(acciones: Accion[], texto: string, limite = 8) {
+export function buscarHerramientas(acciones: Accion[], texto: string, limite = 8, emp?: Empresa) {
   const palabras = texto
     .toLowerCase()
     .normalize("NFD")
@@ -98,7 +98,7 @@ export function buscarHerramientas(acciones: Accion[], texto: string, limite = 8
   };
   const exacta = acciones.find((a) => nombreMcp(a.id) === texto.trim() || a.id === texto.trim());
   const lista = exacta ? [exacta] : acciones.map((a) => [a, puntaje(a)] as const).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]).slice(0, limite).map(([a]) => a);
-  return lista.map(fichaHerramienta);
+  return lista.map((a) => fichaHerramienta(a, emp));
 }
 
 /** Recorta un resultado para devolvérselo a la IA sin llenar la ventana. */
@@ -107,9 +107,9 @@ function recortar(v: unknown, max = 6000): string {
   return s.length > max ? `${s.slice(0, max)}… (recortado)` : s;
 }
 
-async function correrHerramienta(ctx: Ctx, acciones: Accion[], ll: LlamadaHerramienta): Promise<{ contenido: string; herramienta: string | null; resultado: unknown }> {
+async function correrHerramienta(ctx: Ctx, acciones: Accion[], ll: LlamadaHerramienta, emp?: Empresa): Promise<{ contenido: string; herramienta: string | null; resultado: unknown }> {
   if (ll.nombre === "buscar_herramientas") {
-    const r = buscarHerramientas(acciones, String(ll.argumentos.texto ?? ""));
+    const r = buscarHerramientas(acciones, String(ll.argumentos.texto ?? ""), 8, emp);
     return { contenido: recortar(r.length ? r : { aviso: "No encontré herramientas con esas palabras. Pruebe con otras." }, 12000), herramienta: null, resultado: { encontradas: r.map((x) => x.nombre) } };
   }
   const nombre = String(ll.argumentos.nombre ?? "");
@@ -131,7 +131,7 @@ export function sistemaAgente(emp: Empresa, ctx: Ctx, acciones: Accion[]): strin
     "Lo marcado «queda por confirmar» no se hace solo: queda esperando a que Gerencia lo apruebe (en el panel o con un botón en Telegram). Cuando pase, dígalo claro.",
     "Si le falta un dato para hacer algo (a qué cliente, cuántos, qué artículo), pregúntelo en vez de suponer. Responda corto, en español de Panamá, sin markdown.",
     `Hoy es ${hoyPanama(ctx.ahora)}. Módulos encendidos: ${emp.encendidos.map((m) => m.nombre).join(", ")}.`,
-    `Herramientas que puede usar (nombre: qué hace):\n${catalogoTexto(acciones)}`,
+    `Herramientas que puede usar (nombre: qué hace):\n${catalogoTexto(acciones, emp)}`,
   ].join("\n\n");
 }
 
@@ -303,7 +303,7 @@ export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: st
     }
     const resultados: ResultadoHerramienta[] = [];
     for (const ll of paso.llamadas) {
-      const r = await correrHerramienta({ ...ctx, ahora: Date.now() }, acciones, ll);
+      const r = await correrHerramienta({ ...ctx, ahora: Date.now() }, acciones, ll, emp);
       resultados.push({ id: ll.id, contenido: r.contenido });
       if (r.herramienta) usadas.push({ nombre: r.herramienta, resultado: r.resultado });
       const cnf = (r.resultado as { por_confirmar?: string } | null)?.por_confirmar;
