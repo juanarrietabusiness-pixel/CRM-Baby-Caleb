@@ -49,7 +49,8 @@ interface FilaSesion {
   activo: number;
 }
 
-export async function leerSesion(db: D1Database, t: string | null, ahora: number, inactividadMin = INACTIVIDAD_MIN): Promise<Sesion | null> {
+/** `tocar = false`: la lee sin contarla como actividad (lo que la pantalla pide sola). */
+export async function leerSesion(db: D1Database, t: string | null, ahora: number, inactividadMin = INACTIVIDAD_MIN, tocar = true): Promise<Sesion | null> {
   if (!t || t.length < 20) return null;
   const id = await sha256(t);
   const f = await uno<FilaSesion>(
@@ -66,7 +67,7 @@ export async function leerSesion(db: D1Database, t: string | null, ahora: number
     return null;
   }
   // No se escribe en cada clic: con una vez por minuto basta para la inactividad.
-  if (ahora - f.ultima_actividad > 60_000) {
+  if (tocar && ahora - f.ultima_actividad > 60_000) {
     await correr(db, "UPDATE sesiones SET ultima_actividad = ? WHERE id = ?", ahora, id);
   }
   return { id, dosfaPendiente: f.dosfa_pendiente === 1, usuario: { id: f.u_id, nombre: f.nombre, correo: f.correo, rol: f.rol } };

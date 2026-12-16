@@ -111,7 +111,8 @@ app.use("*", async (c, next) => {
   if (!empresa.instalada) return c.redirect("/instalar", 302);
   const inactividad = (empresa.ajustes.seguridad as { inactividad_min?: number } | undefined)?.inactividad_min;
   const ahora = Date.now();
-  const s = await leerSesion(db, leerCookie(c.req.header("cookie") ?? null, COOKIE_SESION), ahora, inactividad);
+  // Lo que se refresca solo (X-Vivo) no cuenta como actividad de la persona.
+  const s = await leerSesion(db, leerCookie(c.req.header("cookie") ?? null, COOKIE_SESION), ahora, inactividad, !c.req.header("x-vivo"));
   const fuera = (ruta: string) => {
     if (c.req.header("hx-request")) {
       c.header("HX-Redirect", ruta);
