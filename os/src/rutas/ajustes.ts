@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, txt } from "./comun";
+import { avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
@@ -14,6 +14,9 @@ import { ErrorUsuario } from "../nucleo/errores";
 import { DESCRIPCION_ROL, NOMBRE_ROL, ROLES, type Rol } from "../nucleo/roles";
 import { empresaPorHost } from "../plataforma/tenencia";
 import { guardarLogo } from "./inicio";
+import { paletaGuardada } from "../acciones/marca";
+import { paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
+import { apoyoLogo, coloresDelLogo } from "../ui/marca";
 import { confirmarSecreto, pantallaActivar2fa, secretoEnEspera } from "./acceso";
 import type { FilaUsuario, PorConfirmar } from "../acciones/administracion";
 import type { FilaBitacora } from "../nucleo/bitacora";
@@ -82,10 +85,12 @@ ajustes.get("/ajustes", async (c) => {
     <section class="tarjeta" aria-labelledby="t-marca">
       <div class="tarjeta-titulo" id="t-marca">${ico("palette", 18)} Marca</div>
       <form method="post" action="/ajustes/marca" class="form" enctype="multipart/form-data" hx-boost="false">
-        <div class="campo"><label for="f-logo">Logo (PNG, JPG, SVG o WEBP, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></div>
-        ${campo({ nombre: "color_acento", etiqueta: "Color principal", valor: e.color_acento, tipo: "color", ayuda: "Botones y resaltados. El texto encima se ajusta solo para que se lea." })}
+        <div class="campo"><label for="f-logo">Logo (PNG, JPG, SVG o WEBP, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-colores-logo></div>
+        ${campo({ nombre: "color_acento", etiqueta: "Color principal", valor: e.color_acento, tipo: "color", ayuda: "Botones y resaltados. El texto encima se ajusta solo para que se lea. Al escoger un logo, le proponemos el color sacado de él." })}
+        ${apoyoLogo()}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar marca</button>${e.logo_archivo ? h`<img src="/archivos/logo" alt="Logo actual" style="height:40px;border-radius:8px">` : ""}</div>
       </form>
+      ${coloresDelLogo(paletaGuardada(e), e.color_acento, "/ajustes#t-marca")}
     </section>
     <section class="tarjeta" aria-labelledby="t-modo">
       <div class="tarjeta-titulo" id="t-modo">${ico("shapes", 18)} ¿Qué vende?</div>
@@ -228,11 +233,26 @@ ajustes.post("/ajustes/marca", async (c) => {
   const logo = b.logo;
   if (logo instanceof File && logo.size > 0) {
     if (!["gerencia", "administrador"].includes(c.get("marco").usuario.rol)) throw new ErrorUsuario("Su rol no permite cambiar el logo.", "prohibido");
-    const m = await guardarLogo(c, logo);
+    const m = await guardarLogo(c, logo, txt(b, "pixeles_logo"));
     if (m) { avisar(c, m, "bad"); return ir(c, "/ajustes"); }
   }
   avisar(c, "Marca guardada.");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes#t-marca");
+});
+
+// Los colores de un logo recién escogido, antes de guardarlo (lo pide os.js).
+ajustes.post("/ajustes/marca/colores", async (c) => {
+  exigirRol(c, ["gerencia", "administrador"]);
+  const px = pixelesDeBase64(txt(await formulario(c), "pixeles"));
+  if (!px) return c.json({ colores: [], propuesto: null }, 422);
+  return c.json(paletaDePixeles(px));
+});
+
+ajustes.post("/ajustes/marca/usar", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "marca.usar_color_del_logo", { color: txt(b, "color") });
+  avisar(c, r.ok ? "Listo: el panel ya usa ese color." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, rutaSegura(txt(b, "volver"), "/ajustes#t-marca"));
 });
 
 ajustes.post("/ajustes/modo", async (c) => {
