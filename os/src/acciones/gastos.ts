@@ -177,6 +177,8 @@ export const accionesGastos = [
       "Registra un gasto o una factura de proveedor (GAS-00001). subtotal = sin ITBMS; itbms = el del recibo (o con_itbms: true para calcular el 7 %). metodo «por_pagar» si aún se debe. La misma factura del mismo proveedor no entra dos veces.",
     roles: REGISTRAN,
     escribe: true,
+    aprobacion: "gastos",
+    resumen: (e) => `Registrar el gasto «${e.descripcion}» por ${formatoDinero(e.subtotal + (e.itbms ?? 0))}${e.itbms === undefined && e.con_itbms ? " + ITBMS" : ""}`,
     entrada: z.object({
       fecha: FECHA.optional().describe("Fecha del recibo. Por defecto, hoy."),
       categoria: z.enum(IDS_CATEGORIA),
@@ -219,6 +221,8 @@ export const accionesGastos = [
     descripcion: "Corrige un gasto mientras su mes siga abierto. El cambio queda en la bitácora con lo de antes y lo de después.",
     roles: ["caja", "contador", "gerencia", "administrador"],
     escribe: true,
+    aprobacion: "gastos",
+    resumen: (e) => `Cambiar el gasto ${e.id}${e.subtotal !== undefined ? ` (subtotal ${formatoDinero(e.subtotal)})` : ""}${e.descripcion ? `: «${e.descripcion}»` : ""}`,
     entrada: z.object({
       id: z.string().min(3),
       fecha: FECHA.optional(),
@@ -269,6 +273,8 @@ export const accionesGastos = [
     descripcion: "Un gasto que estaba por pagar (a crédito) ya se pagó: se anota la fecha y cómo.",
     roles: ["caja", "gerencia", "administrador"],
     escribe: true,
+    aprobacion: "gastos",
+    resumen: (e) => `Marcar pagado el gasto ${e.id} (${e.metodo})`,
     entrada: z.object({ id: z.string().min(3), fecha: FECHA.optional(), metodo: z.enum(["efectivo", "transferencia", "yappy", "tarjeta", "ach", "cheque", "otro"]) }),
     ejecutar: async (ctx, e, emp) => {
       const g = await exigirGasto(ctx, e.id);

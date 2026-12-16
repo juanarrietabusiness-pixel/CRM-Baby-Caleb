@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { accion } from "./registro";
-import { ADMIN, MANDAN, PERSONAS, TODOS } from "../nucleo/roles";
+import { ADMIN, MANDAN, MANDAN_Y_AGENTE, PERSONAS, TODOS } from "../nucleo/roles";
 import { uno } from "../nucleo/db";
 import { leerEmpresa, type Empresa } from "../nucleo/empresa";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
 import { MODULOS, estaEncendido, moduloPorId } from "../nucleo/modulos";
 import { correoValido } from "../nucleo/formatos";
+import { GRUPOS_APROBACION, ajustesAprobacion } from "../nucleo/aprobaciones";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -107,6 +108,7 @@ export const accionesEmpresa = [
       "Enciende o apaga un módulo. Apagado desaparece del menú, del Inicio, de la API y de las herramientas del agente; sus datos se quedan guardados.",
     roles: ADMIN,
     escribe: true,
+    aprobacion: "modulos",
     entrada: z.object({ modulo: z.string().min(2), encendido: z.boolean() }),
     resumen: (e) => `${e.encendido ? "Encender" : "Apagar"} el módulo ${e.modulo}`,
     ejecutar: async (ctx, e, emp) => {
@@ -134,6 +136,8 @@ export const accionesEmpresa = [
       "Elige si la empresa vende productos, servicios o ambos. En modo servicios se esconden existencias, bodega y envíos; en modo productos, las igualas.",
     roles: ADMIN,
     escribe: true,
+    aprobacion: "modulos",
+    resumen: (e) => `Cambiar la empresa a ${e.modo === "ambos" ? "productos y servicios" : `solo ${e.modo}`}`,
     entrada: z.object({ modo: z.enum(["productos", "servicios", "ambos"]) }),
     ejecutar: async (ctx, e, emp) => {
       if (emp.modo !== e.modo) {
@@ -161,6 +165,42 @@ export const accionesEmpresa = [
         sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "seguridad", antes: emp.ajustes.seguridad ?? {}, despues: ajustes.seguridad }),
       ]);
       return ajustes.seguridad;
+    },
+  }),
+  accion({
+    id: "aprobaciones.ver",
+    modulo: "ajustes",
+    titulo: "Ver qué pide aprobación",
+    descripcion: "Qué tipos de acción quedan por confirmar cuando los pide el agente, MCP o el asistente de Telegram (gastos, salarios y empleados, igualas, módulos). Lo sensible de siempre (facturas, cobros, pagos de planilla, mensajes a clientes) pide aprobación siempre.",
+    roles: MANDAN_Y_AGENTE,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (_ctx, _e, emp) => {
+      const a = ajustesAprobacion(emp);
+      return { grupos: GRUPOS_APROBACION.map((g) => ({ id: g.id, titulo: g.titulo, detalle: g.detalle, pide_aprobacion: a[g.id] })) };
+    },
+  }),
+  accion({
+    id: "aprobaciones.ajustar",
+    modulo: "ajustes",
+    titulo: "Cambiar qué pide aprobación",
+    descripcion: "Enciende o apaga la aprobación por tipo de acción (gastos, nomina, igualas, modulos) para lo que pidan el agente, MCP o Telegram. Por MCP este cambio también queda por confirmar: una máquina no se quita sus propios frenos.",
+    roles: ADMIN,
+    escribe: true,
+    sensible: true,
+    entrada: z.object({ gastos: z.boolean().optional(), nomina: z.boolean().optional(), igualas: z.boolean().optional(), modulos: z.boolean().optional() }),
+    resumen: (e) =>
+      `Aprobación: ${GRUPOS_APROBACION.filter((g) => e[g.id] !== undefined).map((g) => `${g.titulo.toLowerCase()} → ${e[g.id] ? "la pide" : "ya no la pide"}`).join("; ") || "sin cambios"}`,
+    ejecutar: async (ctx, e, emp) => {
+      const antes = ajustesAprobacion(emp);
+      const despues = { ...antes };
+      for (const g of GRUPOS_APROBACION) if (e[g.id] !== undefined) despues[g.id] = e[g.id]!;
+      const ajustes = { ...emp.ajustes, aprobaciones: despues };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify(ajustes), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "aprobaciones", antes, despues }),
+      ]);
+      return despues;
     },
   }),
   accion({

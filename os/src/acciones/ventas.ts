@@ -371,6 +371,8 @@ export const accionesIgualas = [
     descripcion: "Le pone a un cliente un servicio que se le cobra cada mes (o cada trimestre/año, según el servicio). El precio va SIN ITBMS; si no se da, se usa el del servicio. inicio = primer mes que se cobra (AAAA-MM).",
     roles: ["gerencia", "administrador", "agente"],
     escribe: true,
+    aprobacion: "igualas",
+    resumen: (e) => `Crear una iguala para ${e.contacto_id}${e.precio !== undefined ? ` a ${formatoDinero(e.precio)} al mes` : ""} desde ${e.inicio}`,
     entrada: z.object({
       contacto_id: z.string().min(3),
       articulo_id: z.string().min(3).describe("El servicio o iguala (art_…)."),
@@ -412,6 +414,8 @@ export const accionesIgualas = [
     descripcion: "Cambia precio, descripción, días de crédito, último mes o estado (activa, pausada, terminada) de una iguala. Lo ya facturado no cambia.",
     roles: ["gerencia", "administrador", "agente"],
     escribe: true,
+    aprobacion: "igualas",
+    resumen: (e) => `Cambiar la iguala ${e.id}${e.precio !== undefined ? `: precio a ${formatoDinero(e.precio)} al mes` : ""}${e.estado ? ` (${e.estado})` : ""}`,
     entrada: z.object({
       id: z.string().min(3),
       precio: dineroIguala.optional(),

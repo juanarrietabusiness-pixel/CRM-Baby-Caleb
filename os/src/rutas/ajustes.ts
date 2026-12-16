@@ -7,6 +7,7 @@ import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "..
 import { MODULOS, moduloPorId } from "../nucleo/modulos";
 import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
 import { hoyPanama } from "../nucleo/db";
+import { GRUPOS_APROBACION, ajustesAprobacion } from "../nucleo/aprobaciones";
 import { ajustesFacturacion, ajustesVentas, frenoPuesto } from "../acciones/sistema";
 import { NOMBRE_PROVEEDOR_FE, PROVEEDORES_FE } from "../fe/pac";
 import { ErrorUsuario } from "../nucleo/errores";
@@ -105,6 +106,14 @@ ajustes.get("/ajustes", async (c) => {
         <li>${ico("check", 16)} Las llaves de las conexiones se guardan cifradas.</li>
         <li>${ico("check", 16)} Respaldo diario comprobado, y la base guarda 30 días para volver atrás.</li>
       </ul>
+    </section>
+    <section class="tarjeta" aria-labelledby="t-aprob">
+      <div class="tarjeta-titulo" id="t-aprob">${ico("badge-check", 18)} Qué pide aprobación</div>
+      <p class="ayuda-texto">Cuando lo pide el agente, una llave de MCP o el asistente de Telegram, lo marcado queda <b>por confirmar</b> hasta que Gerencia lo apruebe aquí o con un botón en Telegram, y queda en la bitácora. Lo que hace una persona en el panel no pide aprobación. Facturas, cobros, pagos de planilla y mensajes a clientes la piden siempre.</p>
+      <form method="post" action="/ajustes/aprobaciones" class="form">
+        ${GRUPOS_APROBACION.map((g) => h`<div class="ancho">${interruptor({ nombre: g.id, marcado: ajustesAprobacion(e)[g.id], etiqueta: g.titulo })}<p class="ayuda-texto">${g.detalle}</p></div>`)}
+        <div class="ancho"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+      </form>
     </section>` : ""}
     <section class="tarjeta" aria-labelledby="t-cierre">
       <div class="tarjeta-titulo" id="t-cierre">${ico("lock", 18)} Cierre de mes</div>
@@ -235,6 +244,13 @@ ajustes.post("/ajustes/modo", async (c) => {
 ajustes.post("/ajustes/seguridad", async (c) => {
   const r = await correrAccion(c, "seguridad.ajustar", { inactividad_min: Number(txt(await formulario(c), "inactividad_min")) });
   avisar(c, r.ok ? "Seguridad guardada." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes");
+});
+
+ajustes.post("/ajustes/aprobaciones", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "aprobaciones.ajustar", Object.fromEntries(GRUPOS_APROBACION.map((g) => [g.id, txt(b, g.id) === "1"])));
+  avisar(c, r.ok ? "Guardado: así se aprueba desde ahora." : r.mensaje, r.ok ? "ok" : "bad");
   return ir(c, "/ajustes");
 });
 

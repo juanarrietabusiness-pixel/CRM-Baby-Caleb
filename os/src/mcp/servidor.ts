@@ -9,7 +9,7 @@ import type { Ctx, Usuario } from "../nucleo/contexto";
 import { leerEmpresa } from "../nucleo/empresa";
 import { anotar } from "../nucleo/bitacora";
 import { accionesPara, buscarAccion, ejecutarAccion } from "../acciones/ejecutar";
-import { nombreMcp } from "../acciones/registro";
+import { esSensible, nombreMcp } from "../acciones/registro";
 import { CATALOGO } from "../acciones/catalogo";
 
 /**
@@ -138,7 +138,7 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
       const tools = accionesPara(ctx, emp).map((a) => ({
         name: nombreMcp(a.id),
         title: a.titulo,
-        description: a.descripcion + (a.sensible ? " [SENSIBLE: queda por confirmar]" : ""),
+        description: a.descripcion + (esSensible(a, emp) ? " [SENSIBLE: queda por confirmar]" : ""),
         inputSchema: z.toJSONSchema(a.entrada, { io: "input", unrepresentable: "any" }),
         annotations: { readOnlyHint: !a.escribe, destructiveHint: false },
       }));
