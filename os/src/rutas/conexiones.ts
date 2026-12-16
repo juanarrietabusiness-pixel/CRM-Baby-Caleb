@@ -167,7 +167,8 @@ conexiones.post("/ajustes/conexiones/bot", async (c) => {
     ...(marcado(b, "quitar_llave") ? { quitar_llave: true } : {}),
   });
   if (!r.ok) return pantalla(c, aviso(r.mensaje, "bad"));
-  avisar(c, "Ajustes del bot guardados.");
+  const g = datosDe<{ proveedor: string }>(r);
+  avisar(c, g?.proveedor === "anthropic" ? "Guardado. El bot contesta con Claude." : "Guardado. El bot está en modo simulado (sin IA).");
   return ir(c, "/ajustes/conexiones");
 });
 
@@ -193,6 +194,8 @@ interface VistaQr {
     ultimoError: string | null;
     latido?: { ultimoEn: string | null; vencido: boolean; reiniciosForzados: number; ultimaConexionVista: string | null };
     credenciales?: { vinculado: boolean; credsActualizadaEn: string | null };
+    contenedor?: { mensajesRecibidos?: number; respuestasDelTelefono?: number; propiosIgnorados?: number; ignoradosNoSonChat?: number; mensajesEnviados?: number };
+    entregas?: { ok: number; fallidas: number; ultimaEn: string | null; ultimoEstadoDelOs: number | null };
   } | null;
   qr: { qr: string | null; edadMs?: number | null; estado?: string; ultimoError?: string | null } | null;
 }
@@ -275,7 +278,12 @@ async function pantallaQr(c: C, extra?: Html): Promise<Response> {
                       <li>Último latido del puente: ${est.latido.ultimoEn ? cuando(Date.parse(est.latido.ultimoEn)) : "todavía ninguno"}${est.latido.vencido ? h` ${insignia("vencido", "bad")}` : ""}</li>
                       <li>Última vez conectado: ${est.latido.ultimaConexionVista ? cuando(Date.parse(est.latido.ultimaConexionVista)) : "nunca"}</li>
                       <li>Reinicios automáticos: ${est.latido.reiniciosForzados}</li>
-                    </ul></details>`
+                      ${est.contenedor ? h`<li>Mensajes de clientes recibidos por WhatsApp (desde el último arranque): ${est.contenedor.mensajesRecibidos ?? 0}</li>
+                      <li>Respuestas suyas desde el teléfono: ${est.contenedor.respuestasDelTelefono ?? 0} · Mensajes propios que no entran (del bot o escritos a usted mismo): ${est.contenedor.propiosIgnorados ?? 0}</li>` : ""}
+                      ${est.entregas ? h`<li>Pasados a Conversaciones: ${est.entregas.ok}${est.entregas.fallidas ? h` · ${insignia(`${est.entregas.fallidas} sin entrar`, "bad")} (el sistema contestó ${est.entregas.ultimoEstadoDelOs || "nada"})` : ""}${est.entregas.ultimaEn ? h` · el último ${cuando(Date.parse(est.entregas.ultimaEn))}` : ""}</li>` : ""}
+                      ${est.ultimoError ? h`<li>Último aviso del puente: <span class="mono">${est.ultimoError}</span></li>` : ""}
+                    </ul>
+                    <p class="ayuda-texto">Para probar, escríbale a este número <b>desde otro teléfono</b>: lo que se escribe desde el mismo número no entra como cliente.</p></details>`
                 : ""
             }
           </section>`

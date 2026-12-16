@@ -21,7 +21,7 @@ async function puenteFalso(req: Request): Promise<Response> {
   const que = m[2]!;
   const l = lineas.get(linea) ?? { encendida: false, conexion: "apagada", enviados: [] };
   lineas.set(linea, l);
-  const estado = () => ({ linea, encendida: l.encendida, conexion: l.conexion, conectado: l.conexion === "conectada", vinculadoComo: l.conexion === "conectada" ? "50760000000:3@s.whatsapp.net" : null, ultimoError: null, latido: { ultimoEn: null, vencido: false, reiniciosForzados: 0, ultimaConexionVista: null }, credenciales: { vinculado: l.conexion === "conectada", credsActualizadaEn: null } });
+  const estado = () => ({ linea, encendida: l.encendida, conexion: l.conexion, conectado: l.conexion === "conectada", vinculadoComo: l.conexion === "conectada" ? "50760000000:3@s.whatsapp.net" : null, ultimoError: null, latido: { ultimoEn: null, vencido: false, reiniciosForzados: 0, ultimaConexionVista: null }, credenciales: { vinculado: l.conexion === "conectada", credsActualizadaEn: null }, contenedor: { mensajesRecibidos: 3, respuestasDelTelefono: 0, propiosIgnorados: 2 }, entregas: { ok: 3, fallidas: 0, ultimaEn: null, ultimoEstadoDelOs: 200 } });
   switch (que) {
     case "estado": return Response.json(estado());
     case "qr": return Response.json({ qr: l.conexion === "esperando-qr" ? QR_FALSO : null, edadMs: 1000, estado: l.conexion });

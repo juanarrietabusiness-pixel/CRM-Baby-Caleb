@@ -119,6 +119,9 @@ describe("WhatsApp por código QR", () => {
     expect(bloque).toContain("Conectado");
     expect(bloque).toContain("+50760000000");
     expect(bloque).not.toContain("hx-trigger");
+    const diag = await (await nav.ir(`/ajustes/conexiones/${cid}/qr`)).text();
+    expect(diag).toContain("Pasados a Conversaciones: 3");
+    expect(diag).toContain("desde otro teléfono");
 
     expect((await nav.enviar(`/ajustes/conexiones/${cid}/qr/reiniciar`, {})).status).toBe(303);
     // Sin la casilla no desvincula.
@@ -157,5 +160,18 @@ describe("WhatsApp por código QR", () => {
     const nav = navegadorAgencia();
     await nav.entrar(v);
     expect((await nav.ir(`/ajustes/conexiones/${cid}/qr`)).status).toBe(403);
+  });
+
+  it("pegar la llave de Claude cambia el cerebro a Claude; quitarla lo vuelve a simulado", async () => {
+    const a = await persona("agencia", "administrador");
+    const ctx = ctxDe("agencia", a.usuario);
+    const r = (await hacer(ctx, "bot.ajustes", { proveedor: "simulado", llave: "sk-ant-de-prueba-no-es-real" })) as { ok: boolean; datos: { proveedor: string; llave_puesta: boolean } };
+    expect(r.datos).toMatchObject({ proveedor: "anthropic", llave_puesta: true });
+    // Guardar otra cosa sin tocar la llave respeta lo que se escoja.
+    const s2 = (await hacer(ctx, "bot.ajustes", { proveedor: "simulado" })) as { datos: { proveedor: string; llave_puesta: boolean } };
+    expect(s2.datos).toMatchObject({ proveedor: "simulado", llave_puesta: true });
+    await hacer(ctx, "bot.ajustes", { proveedor: "anthropic" });
+    const q = (await hacer(ctx, "bot.ajustes", { quitar_llave: true })) as { datos: { proveedor: string; llave_puesta: boolean } };
+    expect(q.datos).toMatchObject({ proveedor: "simulado", llave_puesta: false });
   });
 });
