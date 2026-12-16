@@ -10,6 +10,7 @@ import { correoValido } from "../nucleo/formatos";
 import { MANDAN, type Rol } from "../nucleo/roles";
 import { cifrar, token } from "../seguridad/cripto";
 import { credencialesDe, enviarTexto, type Canal } from "../canales/conectores";
+import { puenteDe } from "../canales/puente";
 import { ajustesCorreo, enviarCorreo } from "../canales/correo";
 import { condicionesContactos, type FiltroContactos } from "./contactos";
 
@@ -119,7 +120,7 @@ export async function enviarTandasCampanas(ctx: Ctx, emp: Empresa): Promise<{ en
           estado = "fallido";
           error = "No hay un canal de WhatsApp conectado.";
         } else {
-          const r = await enviarTexto(canal, cred, p.destino, texto);
+          const r = await enviarTexto(canal, cred, p.destino, texto, puenteDe(ctx.env, ctx.empresa.slug));
           estado = r.envio;
           error = r.error ?? null;
         }

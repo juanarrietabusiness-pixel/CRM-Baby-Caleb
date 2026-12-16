@@ -1,0 +1,12 @@
+{
+  "name": "juancitoads-os-wa-contenedor",
+  "private": true,
+  "type": "module",
+  "description": "Puente de WhatsApp por QR de Juancito Ads OS: Baileys en un contenedor de Cloudflare.",
+  "dependencies": {
+    "@hapi/boom": "10.0.1",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "pino": "10.3.1",
+    "qrcode": "1.5.4"
+  }
+}

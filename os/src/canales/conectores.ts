@@ -1,4 +1,6 @@
 import { descifrar, token } from "../seguridad/cripto";
+import type { Puente } from "./puente";
+import { SIN_PUENTE } from "./puente";
 
 /**
  * Los canales por donde escriben los clientes. Cada uno sabe dos cosas:
@@ -37,10 +39,9 @@ export const CAMPOS_CANAL: Record<TipoCanal, { id: string; etiqueta: string; sec
     { id: "token", etiqueta: "Token de la página vinculada", secreto: true },
     { id: "app_secret", etiqueta: "App secret", secreto: true },
   ],
-  whatsapp_qr: [
-    { id: "puente_url", etiqueta: "Dirección del puente QR", ayuda: "El servicio que sostiene la sesión de WhatsApp Web." },
-    { id: "puente_token", etiqueta: "Clave del puente", secreto: true },
-  ],
+  // Sin datos: el puente es parte del sistema (os/puente-wa) y se le habla por
+  // service binding. Solo hay que pasarlo a «real» y escanear el QR.
+  whatsapp_qr: [],
   telegram: [{ id: "token", etiqueta: "Token del bot (de @BotFather)", secreto: true }],
   prueba: [],
 };
@@ -89,8 +90,8 @@ function errorDe(d: Record<string, unknown>, status: number): string {
   return (typeof e === "string" ? e : e?.message) ?? (typeof d.description === "string" ? d.description : `HTTP ${status}`);
 }
 
-/** Manda un texto por el canal. Nunca lanza: devuelve el resultado. */
-export async function enviarTexto(canal: Canal, cred: Credenciales, para: string, texto: string): Promise<ResultadoEnvio> {
+/** Manda un texto por el canal. Nunca lanza: devuelve el resultado. El WhatsApp por QR necesita el puente. */
+export async function enviarTexto(canal: Canal, cred: Credenciales, para: string, texto: string, puente?: Puente): Promise<ResultadoEnvio> {
   if (canal.modo === "simulado" || canal.tipo === "prueba") return { envio: "simulado" };
   try {
     switch (canal.tipo) {
@@ -108,10 +109,10 @@ export async function enviarTexto(canal: Canal, cred: Credenciales, para: string
         return r.ok ? { envio: "enviado", ...(id ? { externo_id: id } : {}) } : { envio: "fallido", error: errorDe(r.datos, r.status) };
       }
       case "whatsapp_qr": {
-        if (!cred.puente_url || !cred.puente_token) return { envio: "fallido", error: "Faltan la dirección o la clave del puente." };
-        const r = await postJson(`${cred.puente_url.replace(/\/$/, "")}/enviar`, { para, texto }, { authorization: `Bearer ${cred.puente_token}` });
-        const id = typeof r.datos.id === "string" ? r.datos.id : undefined;
-        return r.ok ? { envio: "enviado", ...(id ? { externo_id: id } : {}) } : { envio: "fallido", error: errorDe(r.datos, r.status) };
+        if (!puente) return { envio: "fallido", error: SIN_PUENTE };
+        const r = await puente.enviar(canal.id, para, texto);
+        if (!r.ok) return { envio: "fallido", error: r.status === 409 ? "WhatsApp no está conectado: escanee el QR en Ajustes › Conexiones." : r.error };
+        return { envio: "enviado", ...(r.datos.id ? { externo_id: r.datos.id } : {}) };
       }
       case "telegram": {
         if (!cred.token) return { envio: "fallido", error: "Falta el token del bot." };
@@ -127,7 +128,7 @@ export async function enviarTexto(canal: Canal, cred: Credenciales, para: string
 }
 
 /** Prueba la conexión real del canal (sin mandar nada a nadie). */
-export async function probarCanal(canal: Canal, cred: Credenciales): Promise<{ ok: boolean; detalle: string }> {
+export async function probarCanal(canal: Canal, cred: Credenciales, puente?: Puente): Promise<{ ok: boolean; detalle: string }> {
   if (canal.modo === "simulado" || canal.tipo === "prueba") return { ok: true, detalle: "Modo simulado: no sale a internet." };
   try {
     switch (canal.tipo) {
@@ -143,9 +144,13 @@ export async function probarCanal(canal: Canal, cred: Credenciales): Promise<{ o
         return r.ok ? { ok: true, detalle: `Conectado como ${String(d.name ?? d.id ?? "")}` } : { ok: false, detalle: errorDe(d, r.status) };
       }
       case "whatsapp_qr": {
-        const r = await fetch(`${(cred.puente_url ?? "").replace(/\/$/, "")}/estado`, { headers: { authorization: `Bearer ${cred.puente_token ?? ""}` } });
-        const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-        return r.ok ? { ok: d.conectado === true, detalle: d.conectado === true ? "Sesión de WhatsApp activa." : "El puente responde, pero falta escanear el código QR." } : { ok: false, detalle: errorDe(d, r.status) };
+        if (!puente) return { ok: false, detalle: SIN_PUENTE };
+        const r = await puente.estado(canal.id);
+        if (!r.ok) return { ok: false, detalle: r.error };
+        const d = r.datos;
+        if (d.conectado) return { ok: true, detalle: `WhatsApp conectado${d.vinculadoComo ? ` (${d.vinculadoComo.split(":")[0]!.split("@")[0]})` : ""}.` };
+        if (!d.encendida) return { ok: false, detalle: "La línea está apagada. Ábrala en «Escanear el QR»." };
+        return { ok: false, detalle: d.conexion === "esperando-qr" || d.conexion === "desvinculada" ? "Falta escanear el código QR." : `WhatsApp no está conectado (${d.conexion}). El puente lo reintenta solo.` };
       }
       case "telegram": {
         const r = await fetch(`https://api.telegram.org/bot${cred.token ?? ""}/getMe`);
@@ -232,13 +237,26 @@ export function leerMeta(cuerpo: unknown): Entrante[] {
   return res.filter((m) => m.texto || m.adjunto);
 }
 
-/** El puente del WhatsApp por QR manda {de, nombre, texto, id, desdeMi}. */
+/**
+ * El puente del WhatsApp por QR manda {de, nombre, texto, id, desdeMi, adjunto}.
+ * `de` es el número (solo dígitos) o `lid:<dígitos>` cuando WhatsApp solo dio
+ * su identificador LID, que NO es un teléfono: se conserva la marca para que la
+ * respuesta vuelva al mismo chat.
+ */
+export function externoDeWhatsapp(de: string): string {
+  const s = String(de);
+  if (s.startsWith("lid:")) return `lid:${s.slice(4).replace(/\D/g, "")}`;
+  return s.replace(/\D/g, "");
+}
+
 export function leerPuenteQr(cuerpo: unknown): Entrante[] {
   const lista = Array.isArray(cuerpo) ? cuerpo : [cuerpo];
   return lista.flatMap((x) => {
     const m = x as { de?: string; nombre?: string; texto?: string; id?: string; desdeMi?: boolean; adjunto?: string };
     if (!m?.de || (!m.texto && !m.adjunto)) return [];
-    return [{ externo: String(m.de).replace(/\D/g, ""), texto: String(m.texto ?? ""), ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.id ? { externo_id: m.id } : {}), ...(m.adjunto ? { adjunto: m.adjunto } : {}), ...(m.desdeMi ? { desdeLaEmpresa: true } : {}) }];
+    const externo = externoDeWhatsapp(m.de);
+    if (!externo || externo === "lid:") return [];
+    return [{ externo, texto: String(m.texto ?? ""), ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.id ? { externo_id: m.id } : {}), ...(m.adjunto ? { adjunto: m.adjunto } : {}), ...(m.desdeMi ? { desdeLaEmpresa: true } : {}) }];
   });
 }
 

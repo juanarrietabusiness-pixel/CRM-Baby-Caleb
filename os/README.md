@@ -38,6 +38,7 @@ datos por negocio**.
 | Seguridad | `src/seguridad/`: PBKDF2, AES-GCM, TOTP, sesiones y bloqueo |
 | Contabilidad | `src/contabilidad/`: catálogo fijo (`plan.ts`), motor de asientos (`motor.ts`), reportes, cuadre e impuestos (`reportes.ts`), lector del extracto (`extracto.ts`) |
 | Factura electrónica | `src/fe/pac.ts`: el conector del PAC (simulado, Factura Fácil, The Factory HKA) |
+| WhatsApp por código QR | `puente-wa/`: un Worker aparte (`juancitoads-os-wa`) con un contenedor que sostiene la sesión (Baileys). Una línea por canal; el OS le habla por service binding (`src/canales/puente.ts`) y él entra por `POST /interno/wa`. Se despliega con su propio workflow, **OS · puente de WhatsApp (QR)**. Cómo se mantiene vivo: `puente-wa/README.md` |
 | Inventario | `src/inventario/existencias.ts`: salidas y devoluciones de venta, costo promedio y reparto del flete. El kardex (`inventario_operaciones` + `inventario_movimientos`) no se edita ni se borra: un trigger impide quedar en negativo |
 | Compras y envíos | `src/acciones/compras.ts` y `src/acciones/envios.ts` |
 | Tienda web | `src/rutas/api-web.ts` (`/api/web/catalogo`, `/zonas`, `/pedidos` con llave `Bearer jweb_…`) y `src/acciones/web.ts` |
@@ -109,7 +110,7 @@ Con terminal: `node scripts/nueva-empresa.mjs <slug>` (y `codigo <slug>` para un
 | 6 | Clientes existentes en Excel (opcional) | El dueño | — |
 | 7 | Cuenta de Cloudflare (Workers, D1, R2) | La agencia | ≈ $0–5/mes |
 | 8 | Subdominio apuntado al Worker | La agencia | — |
-| 9 | WhatsApp (QR o API oficial), Instagram y Facebook (fase 1) | El dueño inicia sesión | API oficial: por conversación |
+| 9 | WhatsApp (QR o API oficial), Instagram y Facebook (fase 1). El QR no pide nada que copiar: Ajustes › Conexiones › «WhatsApp (código QR)» › Escanear el QR, y se escanea desde el teléfono del negocio | El dueño escanea o inicia sesión | API oficial: por conversación · QR: el contenedor se cobra por tiempo encendido (tarifa de Cloudflare Containers, plan pagado de Workers) |
 | 10 | Contrato con un PAC de factura electrónica, p. ej. Factura Fácil (fase 2) | El dueño firma | según el PAC |
 | 11 | Llave de IA propia para el chatbot y el agente | El dueño | ≈ $1–10/mes |
 | 12 | Telegram para los avisos de cobros y aprobaciones | Gerencia | gratis |

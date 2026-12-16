@@ -292,7 +292,7 @@ describe("las pantallas del CRM y del conocimiento", () => {
     expect(await (await nav.ir(`/conversaciones/${cid}`)).text()).toContain("Hola, le atiende una persona.");
     // Crear un canal y una ficha desde las pantallas.
     expect((await nav.enviar("/ajustes/conexiones/nuevo", { tipo: "whatsapp_qr" })).status).toBe(303);
-    expect(await (await nav.ir("/ajustes/conexiones")).text()).toContain("/w/agencia/");
+    expect(await (await nav.ir("/ajustes/conexiones")).text()).toContain("Escanear el QR");
     const f = await nav.enviar("/conocimiento/nueva", { tipo: "empresa", titulo: "Quiénes somos", contenido: "Somos una agencia de marketing en Panamá.", palabras: "agencia, quienes son", publicar: "1" });
     expect(f.status).toBe(303);
     const mala = await nav.enviar("/conocimiento/nueva", { tipo: "servicio", titulo: "Precio", contenido: "Cuesta B/. 300 al mes." });

@@ -1,0 +1,63 @@
+# Puente de WhatsApp por código QR de Juancito Ads OS — Worker `juancitoads-os-wa`.
+#
+# APARTE del Worker del OS, a propósito: un despliegue del OS no toca el socket
+# de WhatsApp, y una imagen de contenedor que no construye no impide publicar
+# el OS. Se despliega con su propio workflow (.github/workflows/os-puente-wa.yml).
+#
+# Viene del puente del bot viejo (puente-wa/ en la raíz). Antes de cambiar algo
+# de aquí, lea docs/bitacora-whatsapp-qr.md: cada línea tiene su porqué.
+
+name = "juancitoads-os-wa"
+main = "src/worker.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[vars]
+# La URL pública de este Worker. El contenedor no tiene bindings: vuelve a
+# entrar por aquí (a /l/<línea>/puente/…) para guardar su sesión en D1.
+PUENTE_BASE_URL = "https://juancitoads-os-wa.juanarrietabusiness.workers.dev"
+# La del OS, solo para armar la petición: el salto va por el binding de abajo.
+OS_URL = "https://juancitoads-os.juanarrietabusiness.workers.dev"
+# La pone el workflow con --var: la huella de la imagen del contenedor.
+IMAGEN = "dev"
+
+# Worker a Worker en la misma cuenta por la URL pública da error 1042: los
+# mensajes que llegan van al OS por SERVICE BINDING.
+[[services]]
+binding = "OS"
+service = "juancitoads-os"
+
+# El supervisor FUERA de los Durable Objects: cada minuto revive la vigilancia
+# de cualquier línea cuyo latido se haya vencido. Ver la bitácora (17-sep-2026).
+[triggers]
+crons = ["* * * * *"]
+
+[[durable_objects.bindings]]
+name = "WA"
+class_name = "PuenteWa"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PuenteWa"]
+
+[[containers]]
+class_name = "PuenteWa"
+image = "./contenedor/Dockerfile"
+# `lite` = 1/16 vCPU, 256 MiB: el tamaño medido (~$1.50–2.00 al mes por línea
+# prendida 24/7).
+instance_type = "lite"
+# Una instancia por línea (un número no admite dos sockets: se expulsan entre
+# sí). Este tope es para todas las líneas juntas.
+max_instances = 10
+
+[[d1_databases]]
+binding = "DB"
+database_name = "juancitoads-os-wa-auth"
+database_id = "954c86b8-64a2-406a-8cac-1f96a1f49b82"
+
+# Secreto (lo crea el workflow si falta, y lo pone igual en el OS):
+#   PUENTE_WA_CLAVE — la clave que el OS presenta y de la que sale la llave de
+#                     cada contenedor. Solo ASCII. Nunca vive en un archivo.

@@ -46,7 +46,7 @@ const COMO_SE_CONECTA: Record<TipoCanal, Html> = {
   whatsapp_api: h`En Meta for Developers › su app › WhatsApp › Configuración: pegue la <b>dirección del webhook</b> y el <b>token de verificación</b> de abajo y suscríbase a <span class="mono">messages</span>. Copie aquí el Phone number ID y un token permanente.`,
   facebook: h`En Meta for Developers › su app › Messenger › Configuración: pegue la <b>dirección del webhook</b> y el <b>token de verificación</b>, suscriba la página a <span class="mono">messages</span> y <span class="mono">message_echoes</span>. Copie aquí el ID de la página y su token.`,
   instagram: h`En Meta for Developers › su app › Instagram › Webhooks: pegue la <b>dirección del webhook</b> y el <b>token de verificación</b> y suscríbase a <span class="mono">messages</span>. Copie aquí el ID de la cuenta y el token.`,
-  whatsapp_qr: h`El puente QR es el servicio que sostiene WhatsApp Web. En el puente, ponga como destino la <b>dirección del webhook</b> de abajo; aquí, la dirección del puente y su clave. Es un canal alterno: WhatsApp puede bloquear el número.`,
+  whatsapp_qr: h`No hay datos que copiar: el puente es parte del sistema. Toque <b>Escanear el QR</b> y escanéelo con el teléfono del negocio (WhatsApp › Dispositivos vinculados › Vincular un dispositivo). Es un canal alterno, no la API oficial: WhatsApp puede bloquear el número si se usa para mandar mucho de golpe.`,
   telegram: h`Cree un bot con <b>@BotFather</b> en Telegram y pegue aquí su token. Al pasarlo a «real» se engancha solo. Cada persona vincula su Telegram en Mi cuenta para recibir los avisos.`,
   prueba: h`Canal interno para probar el bot desde el panel. No sale a internet.`,
 };
@@ -56,13 +56,14 @@ function tarjetaCanal(k: VistaCanal): Html {
   return h`<section class="tarjeta" id="canal-${k.id}">
     <div class="ficha-cabeza"><div class="acciones"><b>${k.nombre}</b> ${k.nombre !== k.tipo_texto ? h`<span class="apagado">${k.tipo_texto}</span>` : ""} ${estado}</div>
       <div class="acciones">
+        ${k.tipo === "whatsapp_qr" ? h`<a class="btn btn-primario" href="/ajustes/conexiones/${k.id}/qr">${ico("qr-code", 16)} Escanear el QR</a>` : ""}
         <form method="post" action="/ajustes/conexiones/${k.id}/probar"><button class="btn">${ico("plug", 16)} Probar</button></form>
         <form method="post" action="/ajustes/conexiones/${k.id}/activo"><input type="hidden" name="activo" value="${k.activo ? "0" : "1"}"><button class="btn">${k.activo ? "Apagar canal" : "Encender canal"}</button></form>
       </div></div>
     ${k.ultimo_error ? aviso(k.ultimo_error, "bad") : ""}
     <p class="ayuda-texto">${COMO_SE_CONECTA[k.tipo]}</p>
     ${
-      k.tipo !== "prueba"
+      k.tipo !== "prueba" && k.tipo !== "whatsapp_qr"
         ? h`<div style="display:flex;flex-direction:column;gap:6px;margin:10px 0">
             <span class="etiqueta-sec">Dirección del webhook</span><div class="codigo">${k.webhook}</div>
             ${k.tipo === "whatsapp_api" || k.tipo === "facebook" || k.tipo === "instagram" ? h`<span class="etiqueta-sec">Token de verificación</span><div class="codigo">${k.token_verificacion}</div>` : ""}
@@ -177,15 +178,163 @@ conexiones.post("/ajustes/conexiones/recibe/:id", async (c) => {
   return ir(c, "/ajustes/conexiones");
 });
 
+// ── WhatsApp por código QR: escanear, reiniciar, desvincular ───────────────
+
+interface VistaQr {
+  canal: string;
+  modo: "simulado" | "real";
+  activo: boolean;
+  mensaje: string | null;
+  estado: {
+    encendida: boolean;
+    conexion: string;
+    conectado: boolean;
+    vinculadoComo: string | null;
+    ultimoError: string | null;
+    latido?: { ultimoEn: string | null; vencido: boolean; reiniciosForzados: number; ultimaConexionVista: string | null };
+    credenciales?: { vinculado: boolean; credsActualizadaEn: string | null };
+  } | null;
+  qr: { qr: string | null; edadMs?: number | null; estado?: string; ultimoError?: string | null } | null;
+}
+
+const CONEXION_TEXTO: Record<string, string> = {
+  arrancando: "Arrancando…",
+  "esperando-qr": "Esperando que escanee el código",
+  conectada: "Conectado",
+  cerrada: "Reconectando…",
+  desvinculada: "Sin vincular",
+  apagada: "Apagado",
+};
+
+/** Sólo el número, sin dispositivo ni servidor: `50760000000:7@s.whatsapp.net` → `+50760000000`. */
+function numeroDe(jid: string | null): string {
+  const n = (jid ?? "").split("@")[0]!.split(":")[0]!;
+  return /^\d{7,15}$/.test(n) ? `+${n}` : n;
+}
+
+/** El bloque que se refresca solo cada 5 s mientras falta escanear. */
+function bloqueQr(kid: string, d: VistaQr): Html {
+  const est = d.estado;
+  if (!est) return h`<div id="qr-bloque">${aviso(d.mensaje ?? "No se pudo leer el estado.", "warn")}</div>`;
+  const refresco = !est.conectado ? raw(` hx-get="/ajustes/conexiones/${kid}/qr/bloque" hx-trigger="every 5s" hx-swap="outerHTML"`) : "";
+  const tono = est.conectado ? "ok" : est.conexion === "esperando-qr" || est.conexion === "desvinculada" ? "warn" : "info";
+  return h`<div id="qr-bloque"${refresco}>
+    <p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${insignia(CONEXION_TEXTO[est.conexion] ?? est.conexion, tono)} ${est.conectado && est.vinculadoComo ? h`<b>${numeroDe(est.vinculadoComo)}</b>` : ""}</p>
+    ${
+      est.conectado
+        ? h`<p class="ayuda-texto">Listo: lo que le escriban a este número llega a Conversaciones y el bot contesta según sus ajustes. Si contesta usted desde el teléfono, el bot se calla en esa conversación.</p>`
+        : d.qr?.qr
+          ? h`<ol class="ayuda-texto" style="padding-left:20px;margin:8px 0">
+                <li>Abra WhatsApp en el teléfono del negocio.</li>
+                <li>Toque <b>⋮</b> (Android) o <b>Configuración</b> (iPhone) › <b>Dispositivos vinculados</b> › <b>Vincular un dispositivo</b>.</li>
+                <li>Apunte la cámara a este código.</li>
+              </ol>
+              <img src="${d.qr.qr}" alt="Código QR para vincular WhatsApp" width="320" height="320" style="width:min(100%,320px);height:auto;display:block;background:#fff;border-radius:12px;padding:8px">
+              <p class="ayuda-texto">El código cambia solo cada pocos segundos; esta pantalla se actualiza sola.</p>`
+          : h`<p class="ayuda-texto">${est.conexion === "arrancando" || est.conexion === "cerrada" ? "Preparando el código… aparece en unos segundos." : "Todavía no hay código. Si tarda más de un minuto, toque «Reiniciar el servicio»."}</p>`
+    }
+    ${est.ultimoError && !est.conectado ? h`<p class="ayuda-texto">Último aviso del puente: <span class="mono">${est.ultimoError}</span></p>` : ""}
+  </div>`;
+}
+
+async function pantallaQr(c: C, extra?: Html): Promise<Response> {
+  const marco = c.get("marco");
+  const kid = c.req.param("id")!;
+  const r = await correrAccion(c, "canales.qr_estado", { id: kid });
+  const d = datosDe<VistaQr>(r);
+  if (!d) throw new ErrorUsuario(textoError(r), "invalido");
+  const encendido = d.modo === "real" && d.activo;
+  const est = d.estado;
+  const cuerpo = h`${extra ?? ""}
+    <section class="tarjeta" aria-labelledby="t-qr"><div class="tarjeta-titulo" id="t-qr">${ico("qr-code", 18)} WhatsApp por código QR</div>
+      ${
+        encendido
+          ? bloqueQr(kid, d)
+          : h`<p class="ayuda-texto">${d.mensaje ?? ""} Al encenderlo, en unos segundos aparece aquí el código para escanear con el teléfono del negocio.</p>
+              <form method="post" action="/ajustes/conexiones/${kid}/qr/encender"><button class="btn btn-primario">${ico("power", 16)} Encender WhatsApp</button></form>`
+      }
+    </section>
+    ${
+      encendido
+        ? h`<section class="tarjeta" aria-labelledby="t-qr-acc"><div class="tarjeta-titulo" id="t-qr-acc">${ico("settings", 18)} Si algo no anda</div>
+            <p class="ayuda-texto"><b>Reiniciar el servicio</b> levanta de nuevo lo que sostiene el WhatsApp. No hace falta volver a escanear: vuelve solo en menos de un minuto.</p>
+            <form method="post" action="/ajustes/conexiones/${kid}/qr/reiniciar" style="margin-bottom:16px"><button class="btn">${ico("rotate-cw", 16)} Reiniciar el servicio</button></form>
+            ${
+              est?.credenciales?.vinculado || est?.conectado
+                ? h`<p class="ayuda-texto"><b>Desvincular</b> cierra la sesión y borra sus credenciales: para volver hay que escanear un código nuevo. Sirve para cambiar de número.</p>
+                  <form method="post" action="/ajustes/conexiones/${kid}/qr/desvincular" class="form">
+                    <div class="campo ancho"><label class="check"><input type="checkbox" name="ok" value="1" required> <span>Entiendo que habrá que escanear un código nuevo</span></label></div>
+                    <div class="ancho acciones"><button class="btn btn-peligro">${ico("unlink", 16)} Desvincular el número</button></div>
+                  </form>`
+                : ""
+            }
+            ${
+              est?.latido
+                ? h`<details style="margin-top:12px"><summary class="btn" style="width:fit-content">Diagnóstico</summary>
+                    <ul class="ayuda-texto" style="padding-left:20px">
+                      <li>Último latido del puente: ${est.latido.ultimoEn ? cuando(Date.parse(est.latido.ultimoEn)) : "todavía ninguno"}${est.latido.vencido ? h` ${insignia("vencido", "bad")}` : ""}</li>
+                      <li>Última vez conectado: ${est.latido.ultimaConexionVista ? cuando(Date.parse(est.latido.ultimaConexionVista)) : "nunca"}</li>
+                      <li>Reinicios automáticos: ${est.latido.reiniciosForzados}</li>
+                    </ul></details>`
+                : ""
+            }
+          </section>`
+        : ""
+    }`;
+  return html(
+    c,
+    pagina(marco, {
+      titulo: "Escanear el QR",
+      activo: "ajustes",
+      ruta: "/ajustes/conexiones",
+      migas: [{ etiqueta: "Ajustes", ruta: "/ajustes" }, { etiqueta: "Conexiones", ruta: "/ajustes/conexiones" }, { etiqueta: "WhatsApp (QR)" }],
+      cuerpo,
+    }),
+  );
+}
+
+conexiones.get("/ajustes/conexiones/:id/qr", (c) => pantallaQr(c));
+
+conexiones.get("/ajustes/conexiones/:id/qr/bloque", async (c) => {
+  const kid = c.req.param("id");
+  const d = datosDe<VistaQr>(await correrAccion(c, "canales.qr_estado", { id: kid }));
+  c.header("Cache-Control", "no-store");
+  return c.html(String(d ? bloqueQr(kid, d) : h`<div id="qr-bloque">${aviso("No se pudo leer el estado.", "warn")}</div>`));
+});
+
+conexiones.post("/ajustes/conexiones/:id/qr/encender", async (c) => {
+  const kid = c.req.param("id");
+  const r = await correrAccion(c, "canales.qr_encender", { id: kid });
+  if (!r.ok) return pantallaQr(c, aviso(textoError(r), "bad"));
+  avisar(c, "WhatsApp encendido. El código aparece en unos segundos.");
+  return ir(c, `/ajustes/conexiones/${kid}/qr`);
+});
+
+conexiones.post("/ajustes/conexiones/:id/qr/reiniciar", async (c) => {
+  const kid = c.req.param("id");
+  const r = await correrAccion(c, "canales.qr_reiniciar", { id: kid });
+  avisar(c, r.ok ? "Reiniciado. Vuelve en menos de un minuto, sin pedir código." : textoError(r), r.ok ? "ok" : "bad");
+  return ir(c, `/ajustes/conexiones/${kid}/qr`);
+});
+
+conexiones.post("/ajustes/conexiones/:id/qr/desvincular", async (c) => {
+  const kid = c.req.param("id");
+  const b = await formulario(c);
+  if (!marcado(b, "ok")) return pantallaQr(c, aviso("Marque la casilla para confirmar.", "warn"));
+  const r = await correrAccion(c, "canales.qr_desvincular", { id: kid });
+  avisar(c, r.ok ? "Número desvinculado. Escanee un código nuevo para volver a conectarlo." : textoError(r), r.ok ? "ok" : "bad");
+  return ir(c, `/ajustes/conexiones/${kid}/qr`);
+});
+
 conexiones.post("/ajustes/conexiones/:id", async (c) => {
   const kid = c.req.param("id");
   const b = await formulario(c);
   const campos: Record<string, string> = {};
   for (const [k, v] of Object.entries(b)) if (k.startsWith("c_") && typeof v === "string") campos[k.slice(2)] = v;
   const r = await correrAccion(c, "canales.configurar", { id: kid, nombre: txt(b, "nombre"), modo: txt(b, "modo"), campos });
-  const d = datosDe<{ modo: string; telegram?: string }>(r);
+  const d = datosDe<{ modo: string; telegram?: string; whatsapp?: string }>(r);
   if (!d) return pantalla(c, aviso(textoError(r), "bad"));
-  avisar(c, d.telegram ?? (d.modo === "real" ? "Guardado en modo real. Pruébelo con «Probar»." : "Guardado en modo simulado."));
+  avisar(c, d.telegram ?? d.whatsapp ?? (d.modo === "real" ? "Guardado en modo real. Pruébelo con «Probar»." : "Guardado en modo simulado."));
   return ir(c, `/ajustes/conexiones#canal-${kid}`);
 });
 

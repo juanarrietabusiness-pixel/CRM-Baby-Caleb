@@ -14,6 +14,7 @@ import { ventaCompleta, type Venta } from "../acciones/ventas";
 import { docCotizacion, docFactura } from "../ui/impreso";
 import { paginaSuelta } from "../ui/layout";
 import { h } from "../ui/html";
+import { claveDelPuenteValida, partesDeLinea } from "../canales/puente";
 
 /**
  * Lo que entra sin sesión: los webhooks de los canales y el enlace firmado de
@@ -73,12 +74,10 @@ publico.post("/w/:slug/:secreto", async (c) => {
       if (canal.modo === "real" && cred.app_secret && !(await firmaMetaValida(cuerpo, c.req.header("x-hub-signature-256"), cred.app_secret))) return c.text("firma", 401);
       entrantes = leerMeta(datos);
       break;
-    case "whatsapp_qr": {
-      const auth = c.req.header("authorization") ?? "";
-      if (cred.puente_token && !iguales(auth, `Bearer ${cred.puente_token}`)) return c.text("clave", 401);
-      entrantes = leerPuenteQr(datos);
-      break;
-    }
+    case "whatsapp_qr":
+      // El puente del OS entra por /interno/wa (service binding, con su
+      // clave), no por esta URL pública.
+      return c.text("no", 404);
     case "telegram": {
       const t = leerTelegram(datos);
       await db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ahora, canal.id).run();
@@ -89,9 +88,16 @@ publico.post("/w/:slug/:secreto", async (c) => {
       return c.text("no", 404);
   }
 
-  await db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ahora, canal.id).run();
-  if (!entrantes.length) return c.text("ok");
-  const empresa = await leerEmpresa(db);
+  await recibir(ctx, canal, entrantes);
+  // Meta reintenta si no recibe 200; un error nuestro no debe repetir mensajes.
+  return c.text("ok");
+});
+
+/** Lo que llegó por un canal: al bot, mensaje por mensaje. Un error no tumba a los demás. */
+async function recibir(ctx: Ctx, canal: Canal, entrantes: Entrante[]): Promise<void> {
+  await ctx.db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ctx.ahora, canal.id).run();
+  if (!entrantes.length) return;
+  const empresa = await leerEmpresa(ctx.db);
   for (const m of entrantes.slice(0, 20)) {
     try {
       await procesarEntrante({ ...ctx, ahora: Date.now() }, empresa, canal, m);
@@ -100,7 +106,31 @@ publico.post("/w/:slug/:secreto", async (c) => {
     }
   }
   await despacharAvisosTelegram(ctx).catch(() => 0);
-  // Meta reintenta si no recibe 200; un error nuestro no debe repetir mensajes.
+}
+
+// ── El puente de WhatsApp por QR (os/puente-wa) ────────────────────────────
+//
+// Llega por SERVICE BINDING con la clave compartida (Worker a Worker por la URL
+// pública da 1042). La línea dice la empresa y el canal: `<slug>.<canal>`.
+publico.post("/interno/wa", async (c) => {
+  if (!claveDelPuenteValida(c.env, c.req.header("authorization"))) return c.text("clave", 401);
+  const cuerpo = await c.req.text();
+  if (cuerpo.length > 512_000) return c.text("demasiado grande", 413);
+  let datos: { linea?: unknown; mensajes?: unknown };
+  try {
+    datos = JSON.parse(cuerpo) as { linea?: unknown; mensajes?: unknown };
+  } catch {
+    return c.text("no es JSON", 400);
+  }
+  const partes = partesDeLinea(datos.linea);
+  const reg = partes ? buscarEmpresa(partes.slug) : null;
+  if (!partes || !reg) return c.text("no", 404);
+  const { db, r2 } = recursosDe(c.env, reg);
+  const canal = await uno<Canal>(db, "SELECT * FROM canales WHERE id = ? AND tipo = 'whatsapp_qr' AND activo = 1", partes.canalId);
+  // 404 a propósito: el puente lo anota en su estado, en vez de perder el mensaje en silencio.
+  if (!canal) return c.text("no", 404);
+  const ctx: Ctx = { env: c.env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora: Date.now(), origen: new URL(c.req.url).origin };
+  await recibir(ctx, canal, leerPuenteQr(datos.mensajes));
   return c.text("ok");
 });
 
