@@ -28,6 +28,12 @@ OS_VERSION = "0.1.0"
 binding = "RESPALDOS"
 bucket_name = "juancitoads-os-respaldos"
 
+# El puente de WhatsApp por código QR (os/puente-wa). De Worker a Worker por la
+# URL pública Cloudflare responde 1042: por eso va por service binding.
+[[services]]
+binding = "PUENTE_WA"
+service = "juancitoads-os-wa"
+
 # ── agencia (general) ──
 [[d1_databases]]
 binding = "DB_AGENCIA"
