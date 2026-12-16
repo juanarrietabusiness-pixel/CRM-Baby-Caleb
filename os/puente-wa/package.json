@@ -1,0 +1,27 @@
+{
+  "name": "juancitoads-os-wa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Puente de WhatsApp por código QR de Juancito Ads OS: Baileys en un contenedor de Cloudflare, una línea por canal.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.0",
+    "typescript": "^5.9.0",
+    "vitest": "~4.1.12",
+    "wrangler": "4.132.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "workerd"]
+  }
+}

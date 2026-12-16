@@ -9,6 +9,7 @@ import { sentenciaBitacora } from "../nucleo/bitacora";
 import { descifrar } from "../seguridad/cripto";
 import { frenoPuesto } from "../acciones/sistema";
 import { type Canal, type Entrante, credencialesDe, enviarTexto } from "../canales/conectores";
+import { puenteDe } from "../canales/puente";
 import { buscarFichas, claveDe, palabrasDe, sinTildes } from "./conocimiento";
 import { type ConfigCerebro, type DatoVivo, type EntradaCerebro, MODELO_POR_DEFECTO, type SalidaCerebro, pensar } from "./cerebro";
 import { revisarRespuesta } from "./revisor";
@@ -188,7 +189,7 @@ export async function mandar(
     .prepare("INSERT INTO mensajes (id, conversacion_id, direccion, autor, usuario_id, texto, envio, creado_en) VALUES (?, ?, 'saliente', ?, ?, ?, 'pendiente', ?)")
     .bind(mid, conv.id, autor, autor === "persona" ? ctx.usuario.id : null, texto, en)
     .run();
-  const r = await enviarTexto(canal, await credencialesDe(canal, ctx.env.OS_MASTER_KEY), conv.externo, texto);
+  const r = await enviarTexto(canal, await credencialesDe(canal, ctx.env.OS_MASTER_KEY), conv.externo, texto, puenteDe(ctx.env, ctx.empresa.slug));
   await ctx.db.batch([
     ctx.db.prepare("UPDATE mensajes SET envio = ?, externo_id = ?, error = ? WHERE id = ?").bind(r.envio, r.externo_id ?? null, r.error ?? null, mid),
     ctx.db.prepare("UPDATE conversaciones SET ultimo_texto = ?, ultimo_en = ?, actualizado_en = ? WHERE id = ?").bind(texto.slice(0, 200), en, ctx.ahora, conv.id),

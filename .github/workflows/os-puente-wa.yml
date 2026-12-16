@@ -1,0 +1,117 @@
+# El puente de WhatsApp por código QR de Juancito Ads OS — `juancitoads-os-wa`.
+#
+# Workflow APARTE del OS (os.yml), igual que el Worker: construir la imagen del
+# contenedor puede fallar, y eso no debe impedir publicar el OS. Y un despliegue
+# del OS no toca el socket de WhatsApp.
+#
+# Usa los mismos secrets del repositorio que el OS: CLOUDFLARE_API_TOKEN (con
+# «Cloudflare Images: Edit», que el registro de contenedores necesita — el
+# puente del bot viejo ya se despliega con él) y CLOUDFLARE_ACCOUNT_ID.
+#
+# La clave que comparten el OS y el puente (PUENTE_WA_CLAVE) la crea este
+# workflow UNA vez si falta, con `wrangler secret put` en los DOS Workers, y
+# nunca se imprime ni vive en ningún archivo. No hay que pegar nada en ningún
+# lado.
+name: OS · puente de WhatsApp (QR)
+
+on:
+  push:
+    branches: [main]
+    paths: ["os/puente-wa/**", ".github/workflows/os-puente-wa.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["os/puente-wa/**", ".github/workflows/os-puente-wa.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: juancitoads-os-wa
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: os/puente-wa
+
+jobs:
+  probar:
+    name: puente-wa · test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      # Node 22: wrangler 4.x aborta en 20 con un mensaje que no nombra la causa.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: os/puente-wa/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: El contenedor arranca (sintaxis)
+        run: node --check contenedor/servidor.mjs && node --check contenedor/propios.mjs
+
+  desplegar:
+    needs: probar
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: os/puente-wa/pnpm-lock.yaml
+      # wrangler va CLAVADO en package.json (4.132.0): la 4.133.0 rompió el
+      # despliegue de contenedores sin que nadie tocara nada (bitácora, 17-sep).
+      - run: pnpm install --frozen-lockfile
+
+      - name: Esquema de la sesión en D1
+        run: pnpm exec wrangler d1 execute juancitoads-os-wa-auth --file=esquema.sql --remote --yes
+
+      # La huella de la imagen: cada contenedor anota con cuál arrancó y la
+      # vigilancia lo reinicia UNA vez cuando cambia. Así toma la imagen nueva
+      # solo, sin un paso que dependa de una clave ni de que alguien se acuerde.
+      - name: Desplegar el puente
+        run: |
+          imagen=$(git ls-files -s contenedor | sha256sum | cut -c1-16)
+          echo "Imagen del contenedor: $imagen"
+          pnpm exec wrangler deploy --var IMAGEN:$imagen
+
+      - name: Clave compartida con el OS (solo si falta; nunca se imprime)
+        run: |
+          tiene() { pnpm exec wrangler secret list --name "$1" --format json 2>/dev/null | grep -q '"PUENTE_WA_CLAVE"'; }
+          if tiene juancitoads-os-wa && tiene juancitoads-os; then
+            echo "La clave ya existe en el puente y en el OS: no se toca."
+          else
+            clave=$(openssl rand -hex 32)
+            printf '%s' "$clave" | pnpm exec wrangler secret put PUENTE_WA_CLAVE --name juancitoads-os-wa >/dev/null
+            printf '%s' "$clave" | pnpm exec wrangler secret put PUENTE_WA_CLAVE --name juancitoads-os >/dev/null
+            echo "Clave creada y puesta en los dos Workers."
+          fi
+
+      - name: Comprobar que responde
+        run: |
+          url="https://juancitoads-os-wa.juanarrietabusiness.workers.dev"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "$url/health"; then echo; break; fi
+            sleep 5
+          done
+          curl -fsS "$url/health" | grep -q ok
+          # Sin la clave, 401 (con la clave recién puesta puede tardar unos segundos).
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/l/agencia.can_0000000000/estado")
+            [ "$code" = "401" ] && break
+            sleep 5
+          done
+          test "$code" = "401"
+          echo "### Puente de WhatsApp (QR) desplegado" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $url — se usa desde el OS: Ajustes › Conexiones › WhatsApp (código QR) › Escanear el QR." >> "$GITHUB_STEP_SUMMARY"

@@ -12,10 +12,10 @@ name: OS · probar y desplegar
 on:
   push:
     branches: [main]
-    paths: ["os/**", ".github/workflows/os.yml"]
+    paths: ["os/**", "!os/puente-wa/**", ".github/workflows/os.yml"]
   pull_request:
     branches: [main]
-    paths: ["os/**", ".github/workflows/os.yml"]
+    paths: ["os/**", "!os/puente-wa/**", ".github/workflows/os.yml"]
   workflow_dispatch:
 
 concurrency:

@@ -12,5 +12,9 @@ export interface Env {
    *  primera vez (wrangler secret put) y nunca sale de Cloudflare. */
   OS_MASTER_KEY?: string;
   OS_VERSION?: string;
+  /** El puente de WhatsApp por QR (os/puente-wa), por service binding. */
+  PUENTE_WA?: Fetcher;
+  /** La clave compartida con el puente. La pone su workflow; nadie la escribe. */
+  PUENTE_WA_CLAVE?: string;
   [binding: string]: unknown;
 }

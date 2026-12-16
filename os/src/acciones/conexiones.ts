@@ -27,6 +27,7 @@ import { MODELOS, MODELO_POR_DEFECTO } from "../bot/cerebro";
 import { datoVivoEn } from "../bot/conocimiento";
 import { ajustesBot, procesarEntrante } from "../bot/motor";
 import { CRM } from "./conversaciones";
+import { puenteDe } from "../canales/puente";
 
 const MANDAN = ["gerencia", "administrador"] as const;
 
@@ -48,6 +49,12 @@ async function vistaCanal(ctx: Ctx, k: Canal) {
     token_verificacion: k.secreto,
     campos,
   };
+}
+
+async function canalQr(ctx: Ctx, cid: string): Promise<Canal> {
+  const k = await verCanal(ctx, cid);
+  if (k.tipo !== "whatsapp_qr") throw new ErrorUsuario("Ese canal no es de WhatsApp por código QR.", "invalido");
+  return k;
 }
 
 async function verCanal(ctx: Ctx, cid: string): Promise<Canal> {
@@ -217,6 +224,14 @@ export const accionesConexiones = [
         ctx.db.prepare("UPDATE canales SET nombre = ?, modo = ?, identificador = ?, credenciales = ?, ultimo_error = NULL, actualizado_en = ? WHERE id = ?").bind(e.nombre ?? k.nombre, modo, ident, Object.keys(cred).length ? await cifrar(JSON.stringify(cred), ctx.env.OS_MASTER_KEY) : null, ctx.ahora, k.id),
         sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "configurado", antes: { modo: k.modo }, despues: { modo, campos_cambiados: cambiados } }),
       ]);
+      // El WhatsApp por QR: pasarlo a real enciende su línea en el puente (y
+      // empieza a mostrar el QR); volverlo a simulado la apaga sin desvincular.
+      if (k.tipo === "whatsapp_qr" && modo !== k.modo) {
+        const p = puenteDe(ctx.env, ctx.empresa.slug);
+        const r = modo === "real" ? await p.encender(k.id) : await p.apagar(k.id);
+        if (!r.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.error.slice(0, 300), k.id).run();
+        return { id: k.id, modo, ...(modo === "real" ? { whatsapp: r.ok ? "Línea encendida: abra «Escanear el QR»." : r.error } : {}) };
+      }
       // El bot de Telegram se engancha solo: no hay que tocar nada en Telegram.
       if (k.tipo === "telegram" && modo === "real" && cred.token && ctx.origen?.startsWith("https://")) {
         const w = await registrarWebhookTelegram(cred.token, `${ctx.origen}/w/${ctx.empresa.slug}/${k.secreto}`);
@@ -236,9 +251,86 @@ export const accionesConexiones = [
     entrada: z.object({ id: z.string() }),
     ejecutar: async (ctx, e) => {
       const k = await verCanal(ctx, e.id);
-      const r = await probarCanal(k, await credencialesDe(k, ctx.env.OS_MASTER_KEY));
+      const r = await probarCanal(k, await credencialesDe(k, ctx.env.OS_MASTER_KEY), puenteDe(ctx.env, ctx.empresa.slug));
       await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.ok ? null : r.detalle.slice(0, 300), k.id).run();
       return r;
+    },
+  }),
+  accion({
+    id: "canales.qr_estado",
+    modulo: "ajustes",
+    titulo: "Ver el WhatsApp por QR (estado y código para escanear)",
+    descripcion: "Del canal «WhatsApp (código QR)»: si está conectado y con qué número, si el puente late, y el código QR vigente (imagen data:) cuando falta escanearlo. No cambia nada.",
+    roles: MANDAN,
+    escribe: false,
+    entrada: z.object({ id: z.string() }),
+    ejecutar: async (ctx, e) => {
+      const k = await canalQr(ctx, e.id);
+      if (k.modo !== "real" || !k.activo) return { canal: k.id, modo: k.modo, activo: !!k.activo, estado: null, qr: null, mensaje: k.modo !== "real" ? "El canal está en modo simulado: enciéndalo para ver el QR." : "El canal está apagado." };
+      const p = puenteDe(ctx.env, ctx.empresa.slug);
+      const est = await p.estado(k.id);
+      if (!est.ok) return { canal: k.id, modo: k.modo, activo: true, estado: null, qr: null, mensaje: est.error };
+      const necesitaQr = !est.datos.conectado;
+      const qr = necesitaQr ? await p.qr(k.id) : null;
+      return { canal: k.id, modo: k.modo, activo: true, estado: est.datos, qr: qr?.ok ? qr.datos : null, mensaje: null };
+    },
+  }),
+  accion({
+    id: "canales.qr_encender",
+    modulo: "ajustes",
+    titulo: "Encender el WhatsApp por QR (para escanear el código)",
+    descripcion: "Pasa el canal «WhatsApp (código QR)» a real y enciende su línea en el puente: a los pocos segundos aparece el código QR para escanear con el teléfono (WhatsApp › Dispositivos vinculados › Vincular un dispositivo). Si ya estaba vinculado, reconecta sin QR.",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ id: z.string() }),
+    ejecutar: async (ctx, e) => {
+      const k = await canalQr(ctx, e.id);
+      if (k.modo !== "real" || !k.activo) {
+        await ctx.db.batch([
+          ctx.db.prepare("UPDATE canales SET modo = 'real', activo = 1, ultimo_error = NULL, actualizado_en = ? WHERE id = ?").bind(ctx.ahora, k.id),
+          sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "configurado", antes: { modo: k.modo, activo: k.activo }, despues: { modo: "real", activo: 1 } }),
+        ]);
+      }
+      const r = await puenteDe(ctx.env, ctx.empresa.slug).encender(k.id);
+      if (!r.ok) {
+        await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.error.slice(0, 300), k.id).run();
+        throw new ErrorUsuario(r.error, "invalido");
+      }
+      return { id: k.id, encendida: true, siguiente: "Abra «Escanear el QR» y escanéelo desde el teléfono del negocio." };
+    },
+  }),
+  accion({
+    id: "canales.qr_reiniciar",
+    modulo: "ajustes",
+    titulo: "Reiniciar el servicio del WhatsApp por QR",
+    descripcion: "Destruye y levanta de nuevo el contenedor que sostiene el WhatsApp. Las credenciales viven aparte: vuelve en menos de un minuto SIN pedir QR. Para cuando no contesta.",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ id: z.string() }),
+    ejecutar: async (ctx, e) => {
+      const k = await canalQr(ctx, e.id);
+      const r = await puenteDe(ctx.env, ctx.empresa.slug).reiniciar(k.id);
+      if (!r.ok) throw new ErrorUsuario(r.error, "invalido");
+      await sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "whatsapp_reiniciado" }).run();
+      return { id: k.id, mensaje: r.datos.mensaje ?? "Reiniciado. Vuelve en menos de un minuto." };
+    },
+  }),
+  accion({
+    id: "canales.qr_desvincular",
+    modulo: "ajustes",
+    titulo: "Desvincular el número del WhatsApp por QR",
+    descripcion: "Cierra la sesión de WhatsApp en el puente y borra sus credenciales: para volver a usarlo hay que escanear un QR nuevo (sirve para cambiar de número). Las conversaciones se quedan.",
+    roles: MANDAN,
+    escribe: true,
+    sensible: true,
+    entrada: z.object({ id: z.string() }),
+    resumen: () => "Desvincular el número de WhatsApp (habrá que escanear un QR nuevo)",
+    ejecutar: async (ctx, e) => {
+      const k = await canalQr(ctx, e.id);
+      const r = await puenteDe(ctx.env, ctx.empresa.slug).desvincular(k.id);
+      if (!r.ok) throw new ErrorUsuario(r.error, "invalido");
+      await sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "whatsapp_desvinculado" }).run();
+      return { id: k.id, desvinculado: true };
     },
   }),
   accion({
@@ -273,6 +365,12 @@ export const accionesConexiones = [
         ctx.db.prepare("UPDATE canales SET activo = ?, actualizado_en = ? WHERE id = ?").bind(e.activo ? 1 : 0, ctx.ahora, k.id),
         sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: e.activo ? "reconectado" : "desconectado" }),
       ]);
+      // Apagar el WhatsApp por QR apaga su contenedor (deja de costar) SIN
+      // desvincular: al encenderlo vuelve sin QR.
+      if (k.tipo === "whatsapp_qr" && k.modo === "real") {
+        const p = puenteDe(ctx.env, ctx.empresa.slug);
+        await (e.activo ? p.encender(k.id) : p.apagar(k.id));
+      }
       return { id: k.id, activo: e.activo };
     },
   }),
