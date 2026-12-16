@@ -8,6 +8,7 @@ import { MODULOS, moduloPorId } from "../nucleo/modulos";
 import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
 import { hoyPanama } from "../nucleo/db";
 import { ajustesFacturacion, ajustesVentas, frenoPuesto } from "../acciones/sistema";
+import { NOMBRE_PROVEEDOR_FE, PROVEEDORES_FE } from "../fe/pac";
 import { ErrorUsuario } from "../nucleo/errores";
 import { DESCRIPCION_ROL, NOMBRE_ROL, ROLES, type Rol } from "../nucleo/roles";
 import { empresaPorHost } from "../plataforma/tenencia";
@@ -158,7 +159,7 @@ function ajustesDeApp(id: string, e: Empresa): Html {
         ${campo({ nombre: "pie", etiqueta: "Pie de la factura", valor: a.pie, tipo: "textarea", ancho: true })}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
-      <p class="ayuda-texto">Factura electrónica (Factura Fácil): llega en la fase 2. Mientras tanto, cada documento sale como <b>comprobante</b>, con su número sin huecos.</p>
+      <p class="ayuda-texto">Sin CUFE de la DGI, cada documento sale como <b>comprobante</b>, con su número sin huecos. <a href="/ajustes/factura-electronica">Factura electrónica (Factura Fácil o The Factory HKA)</a>.</p>
     </section>`;
   }
   return h``;
@@ -503,3 +504,63 @@ ajustes.post("/ajustes/respaldos", async (c) => {
 });
 
 export { leerEmpresa };
+
+// ── Factura electrónica (el PAC) ──────────────────────────────────────────
+interface EstadoFe {
+  proveedor: (typeof PROVEEDORES_FE)[number];
+  proveedor_texto: string;
+  ambiente: "pruebas" | "produccion";
+  automatico: boolean;
+  tiene_credenciales: boolean;
+  ruc_listo: boolean;
+  validez_fiscal: boolean;
+  nota: string;
+  sin_cufe: number;
+}
+
+ajustes.get("/ajustes/factura-electronica", async (c) => {
+  exigirRol(c, ["gerencia", "administrador"]);
+  const r = await correrAccion(c, "fe.estado", {});
+  const d = datosDe<EstadoFe>(r);
+  if (!d) return html(c, pagina(c.get("marco"), { titulo: "Factura electrónica", activo: "ajustes", ruta: "/ajustes/factura-electronica", migas: MIGAS("Factura electrónica"), cuerpo: aviso(r.ok ? "" : r.mensaje, "bad") }));
+  const conPac = d.proveedor === "facturafacil" || d.proveedor === "thefactory";
+  const cuerpo = h`
+    ${aviso(d.nota, d.validez_fiscal && d.tiene_credenciales ? "ok" : d.proveedor === "simulado" ? "warn" : "info")}
+    ${!d.ruc_listo ? aviso(h`Falta el RUC y el DV de la empresa: sin ellos no sale ninguna factura electrónica. <a href="/ajustes">Ponerlos en Ajustes › General</a>.`, "warn") : ""}
+    ${d.sin_cufe ? h`<p class="ayuda-texto">${d.sin_cufe} documento(s) publicados siguen sin CUFE. Se reenvían desde cada factura con «Enviar a la DGI».</p>` : ""}
+    <form method="post" action="/ajustes/factura-electronica" class="form tarjeta" autocomplete="off">
+      ${selector({ nombre: "proveedor", etiqueta: "Proveedor (PAC)", opciones: PROVEEDORES_FE.map((p) => [p, NOMBRE_PROVEEDOR_FE[p]]), valor: d.proveedor, ayuda: "Simulado: CUFE de prueba (empieza con SIM), sin validez ante la DGI. Factura Fácil es el principal; The Factory HKA, la alternativa." })}
+      ${selector({ nombre: "ambiente", etiqueta: "Ambiente", opciones: [["pruebas", "Pruebas"], ["produccion", "Producción"]], valor: d.ambiente })}
+      <div class="campo ancho">${interruptor({ nombre: "automatico", marcado: d.automatico, etiqueta: "Enviar sola cada factura al publicarla" })}</div>
+      <p class="etiqueta-sec ancho">Credenciales del PAC ${d.tiene_credenciales ? insignia("guardadas", "ok") : insignia("sin credenciales", "dim")}</p>
+      <p class="ayuda-texto ancho">Se guardan cifradas y nunca se vuelven a mostrar. Déjelas vacías para conservar las que ya están. Solo se escriben aquí: el asistente y el MCP no pueden verlas ni cambiarlas.</p>
+      ${campo({ nombre: "usuario", etiqueta: "Usuario", autocomplete: "off" })}
+      ${campo({ nombre: "clave", etiqueta: "Clave", tipo: "password", autocomplete: "new-password" })}
+      ${campo({ nombre: "token", etiqueta: "Token o llave de la API", tipo: "password", autocomplete: "new-password", ancho: true })}
+      ${d.tiene_credenciales ? h`<label class="check ancho"><input type="checkbox" name="quitar_credenciales" value="1"> <span>Borrar las credenciales guardadas</span></label>` : ""}
+      ${conPac && !d.tiene_credenciales ? h`<p class="ayuda-texto ancho">El conector queda listo para cuando lleguen el contrato, las credenciales y la documentación de la API del PAC. Mientras tanto, cada documento sale como comprobante.</p>` : ""}
+      <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+    </form>`;
+  return html(c, pagina(c.get("marco"), { titulo: "Factura electrónica", activo: "ajustes", ruta: "/ajustes/factura-electronica", migas: MIGAS("Factura electrónica"), cuerpo }));
+});
+
+ajustes.post("/ajustes/factura-electronica", async (c) => {
+  exigirRol(c, ["gerencia", "administrador"]);
+  const b = await formulario(c);
+  const secreto = (k: string) => {
+    const v = b[k];
+    const s = Array.isArray(v) ? v[0] : v;
+    return typeof s === "string" && s.trim() !== "" ? s.trim() : undefined;
+  };
+  const r = await correrAccion(c, "fe.configurar", {
+    proveedor: txt(b, "proveedor"),
+    ambiente: txt(b, "ambiente"),
+    automatico: txt(b, "automatico") === "1",
+    usuario: secreto("usuario"),
+    clave: secreto("clave"),
+    token: secreto("token"),
+    quitar_credenciales: txt(b, "quitar_credenciales") === "1",
+  });
+  avisar(c, r.ok ? "Factura electrónica guardada." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes/factura-electronica");
+});

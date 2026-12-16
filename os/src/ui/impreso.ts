@@ -26,14 +26,14 @@ export function docFactura(e: Empresa, f: FacturaCompleta, o: { conLogo: boolean
   const r = f.receptor ? (JSON.parse(f.receptor) as { nombre: string; ruc: string | null; dv: string | null; direccion: string | null; correo: string | null }) : null;
   const esNC = f.tipo === "nota_credito";
   return h`<article class="doc">
-    ${cabeza(e, o.conLogo, esNC ? "NOTA DE CRÉDITO" : f.cufe ? "FACTURA" : "COMPROBANTE", f.numero ?? "", h`<span>Fecha: ${f.fecha}</span>${!esNC ? h`<span>Vence: ${f.vence}</span>` : ""}`)}
+    ${cabeza(e, o.conLogo, esNC ? "NOTA DE CRÉDITO" : f.cufe && f.fe_estado !== "simulada" ? "FACTURA" : "COMPROBANTE", f.numero ?? "", h`<span>Fecha: ${f.fecha}</span>${!esNC ? h`<span>Vence: ${f.vence}</span>` : ""}`)}
     ${f.estado === "anulada" ? h`<p class="doc-sello">ANULADA — ${f.motivo ?? ""}</p>` : ""}
     <section class="doc-cliente"><b>${r?.nombre ?? f.contacto?.nombre ?? ""}</b>${r?.ruc ? h`<br>RUC ${r.ruc}${r.dv ? ` DV ${r.dv}` : ""}` : ""}${r?.direccion ? h`<br>${r.direccion}` : ""}${r?.correo ? h`<br>${r.correo}` : ""}</section>
     ${tablaLineas(f.lineas)}
     ${totales(f, !esNC && f.pagado ? [["Cobrado", f.pagado], ["Saldo", f.saldo, true]] : [])}
     ${f.nota ? h`<p class="doc-nota">${f.nota}</p>` : ""}
     ${aj.datos_pago && !esNC ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
-    ${f.cufe ? h`<p class="doc-fe">CUFE: <span class="mono">${f.cufe}</span></p>` : h`<p class="doc-fe">Comprobante interno. No es factura electrónica: aún no tiene CUFE de la DGI.</p>`}
+    ${f.cufe ? h`<p class="doc-fe">CUFE: <span class="mono">${f.cufe}</span>${f.fe_estado === "simulada" ? " — CUFE simulado, sin validez fiscal ante la DGI." : ""}</p>` : h`<p class="doc-fe">Comprobante interno. No es factura electrónica: aún no tiene CUFE de la DGI.</p>`}
     ${aj.pie ? h`<footer class="doc-pie">${aj.pie}</footer>` : ""}
     ${botones(o.volver)}
   </article>`;

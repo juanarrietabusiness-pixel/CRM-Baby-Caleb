@@ -20,7 +20,7 @@ datos por negocio**.
 |---|---|---|
 | 0 | Núcleo: empresa, módulos y modo, usuarios y roles, contactos y listas, productos y servicios, secuencias, bitácora, notas, archivos, MCP por persona, 2FA, bloqueo, accesos, respaldos | ✅ |
 | 1 | ✅ Ventas (cotización → factura), igualas mensuales, facturación con las 7 reglas (borrador → publicada, numeración sin huecos, nota de crédito, anular con motivo, cierre de mes, bitácora, cobros validados por Caja), gastos con recibo, avisos y freno de emergencia · ✅ Chatbot CRM: conversaciones de WhatsApp (QR y API), Instagram y Facebook por webhook, bot con guardia (no confirma pagos, no inventa montos, no promete fechas), traspaso a la vendedora con menos carga, oportunidades, cotizaciones y facturas por chat con enlace firmado, conocimiento en fichas con versiones, reglas duras, preguntas sin respuesta, banco de pruebas y revisión diaria, avisos por Telegram | listo |
-| 2 | Contabilidad oculta (partida doble, ITBMS 7 %), renta, factura electrónica (Factura Fácil u otro PAC), estadísticas | pendiente |
+| 2 | ✅ Contabilidad oculta: partida doble con el catálogo fijo de Panamá, asientos solos con cada factura, cobro y gasto (inmutables: se corrigen con su reverso), estado de resultados y balance, extracto del banco en CSV con conciliación automática y el cuadre utilidad ↔ banco, ITBMS mes a mes y su pago, estimado de renta (CF arts. 699 y 700) · ✅ Factura electrónica por conector de PAC intercambiable (simulado hoy; Factura Fácil y The Factory HKA listos para sus credenciales) · ✅ Estadísticas del año | listo |
 | 3 | Inventario por movimientos, compras, envíos, pedidos de la web y eventos para Meta | pendiente |
 | 4 | Marketing, agente con freno de emergencia, nómina de Panamá, socios y puntos | pendiente |
 
@@ -36,6 +36,8 @@ datos por negocio**.
 | Base de cada empresa | `migrations/empresa/` |
 | Empresas | `empresas.json` → `pnpm config` genera `wrangler.toml` y `src/plataforma/empresas.gen.ts` |
 | Seguridad | `src/seguridad/`: PBKDF2, AES-GCM, TOTP, sesiones y bloqueo |
+| Contabilidad | `src/contabilidad/`: catálogo fijo (`plan.ts`), motor de asientos (`motor.ts`), reportes, cuadre e impuestos (`reportes.ts`), lector del extracto (`extracto.ts`) |
+| Factura electrónica | `src/fe/pac.ts`: el conector del PAC (simulado, Factura Fácil, The Factory HKA) |
 
 Reglas que no se rompen:
 
@@ -43,7 +45,8 @@ Reglas que no se rompen:
 2. **Nada se borra**: se archiva o se anula. La bitácora no se edita ni se borra (la base lo impide con triggers).
 3. **Numeración sin huecos**: el número se toma en la misma transacción que guarda el documento.
 4. **Lo sensible pedido por MCP o por el agente queda «por confirmar»** hasta que una persona lo apruebe en el panel.
-5. **Los secretos nunca van en archivos ni en el chat**: `wrangler secret put`, o cifrados en la base con la clave maestra.
+5. **Los asientos no se editan ni se borran**: la base exige que cuadren, bloquea los meses cerrados y una corrección es su reverso.
+6. **Los secretos nunca van en archivos ni en el chat**: `wrangler secret put`, o cifrados en la base con la clave maestra.
 
 ## Desarrollo
 
@@ -97,6 +100,8 @@ Con terminal: `node scripts/nueva-empresa.mjs <slug>` (y `codigo <slug>` para un
 | 10 | Contrato con un PAC de factura electrónica, p. ej. Factura Fácil (fase 2) | El dueño firma | según el PAC |
 | 11 | Llave de IA propia para el chatbot y el agente | El dueño | ≈ $1–10/mes |
 | 12 | Telegram para los avisos de cobros y aprobaciones | Gerencia | gratis |
+| 13 | Extracto del banco en CSV (se descarga de la banca en línea) cada mes | Caja o el contador | — |
+| 14 | Tipo de contribuyente (sociedad o persona natural) para el estimado de renta | El contador | — |
 
 **Antes de venderlo a otra empresa** faltan el cobro de la suscripción y el
 procedimiento de borrado al terminar el contrato. Están en el plan, no en este código todavía.

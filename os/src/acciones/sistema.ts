@@ -7,6 +7,7 @@ import { sentenciaBitacora } from "../nucleo/bitacora";
 import { avisosPara } from "../nucleo/avisos";
 import { FECHA } from "../nucleo/lineas";
 import { TODOS } from "../nucleo/roles";
+import { asentarPendientes } from "../contabilidad/motor";
 
 /** ¿Está puesto el freno de emergencia? Con freno, ni el agente ni MCP cambian nada. */
 export function frenoPuesto(e: Empresa): boolean {
@@ -73,6 +74,11 @@ export const accionesSistema = [
           const partes = [borradores ? `${borradores} factura${borradores === 1 ? "" : "s"} en borrador` : "", cobros ? `${cobros} cobro${cobros === 1 ? "" : "s"} sin validar` : ""].filter(Boolean);
           throw new ErrorUsuario(`Antes de cerrar, resuelva ${partes.join(" y ")} con fecha hasta el ${e.hasta}.`, "conflicto");
         }
+      }
+      // Antes de cerrar, la contabilidad queda al día: después ya no entraría nada con esas fechas.
+      if (!reabre) {
+        const pasada = await asentarPendientes(ctx, { completo: true });
+        if (pasada.errores.length) throw new ErrorUsuario(`Antes de cerrar hay documentos que no se pudieron asentar: ${pasada.errores[0]}`, "conflicto");
       }
       await ctx.db.batch([
         ctx.db.prepare("UPDATE empresa SET fecha_bloqueo = ?, actualizada_en = ? WHERE id = 1").bind(e.hasta, ctx.ahora),

@@ -352,6 +352,17 @@
   .doc-cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px; }
   .doc-cabeza h1 { font-size: 20px; margin: 6px 0; color: #050d1f; }
   .doc-cabeza p { margin: 0; color: #444; line-height: 1.5; }
+  /* ── Gráficas de barras (solo CSS: ancho en %, sin px fijos) ─────────── */
+  .grafica { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .grafica li { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) minmax(0, max-content); gap: 8px; align-items: center; font-size: 13px; }
+  .grafica .pista { display: grid; gap: 2px; }
+  .grafica .relleno { display: block; height: 10px; border-radius: 5px; background: var(--accent); min-width: 2px; }
+  .grafica .relleno.b { background: var(--accent-2); }
+  .grafica .relleno.neg { background: var(--bad); }
+  .grafica .valor { font-family: var(--font-mono); font-size: 12px; color: var(--muted); text-align: right; }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
+  .leyenda i { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; background: var(--accent); vertical-align: -1px; margin-right: 4px; }
+  .leyenda i.b { background: var(--accent-2); }
   .doc-logo { max-height: 64px; max-width: 12rem; object-fit: contain; }
   .doc-num { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
   .doc-num b { font-size: 16px; letter-spacing: 0.12em; color: #050d1f; }

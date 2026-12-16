@@ -32,6 +32,7 @@ const AJUSTES_POR_ROL: Record<string, Rol[]> = {
   "/ajustes/usuarios": ["gerencia", "administrador"],
   "/ajustes/cuenta": ["vendedor", "caja", "contador", "gerencia", "administrador"],
   "/ajustes/por-confirmar": ["gerencia", "administrador"],
+  "/ajustes/factura-electronica": ["gerencia", "administrador"],
   "/ajustes/bitacora": ["contador", "gerencia", "administrador"],
   "/ajustes/respaldos": ["administrador"],
 };
