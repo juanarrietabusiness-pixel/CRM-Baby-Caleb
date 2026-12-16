@@ -4,8 +4,8 @@ import { EMPRESAS, type EmpresaRegistrada } from "./empresas.gen";
 /**
  * ¿De qué empresa es esta petición?
  *
- * 1. Por el subdominio: agencia.juancitoads.com → "agencia" (o un host
- *    registrado en empresas.json, para dominios propios).
+ * 1. Por el dominio: agenciacrm.juancitoads.com → "agencia" (cada empresa
+ *    tiene su host en empresas.json; el patrón es <empresa>crm.juancitoads.com).
  * 2. En la URL compartida de workers.dev no hay subdominio por empresa: ahí
  *    se elige entrando a /e/<slug>, que deja una cookie.
  *
@@ -25,8 +25,9 @@ export function empresaPorHost(host: string): EmpresaRegistrada | null {
   if (porHost) return porHost;
   // workers.dev y localhost son URLs compartidas: el primer pedazo NO es una empresa.
   if (h.endsWith(".workers.dev") || h === "localhost" || h === "127.0.0.1") return null;
-  const primero = h.split(".")[0];
-  return buscarEmpresa(primero);
+  const primero = h.split(".")[0] ?? "";
+  // <empresa>crm.juancitoads.com, aunque el host aún no esté en empresas.json.
+  return buscarEmpresa(primero) ?? (primero.endsWith("crm") ? buscarEmpresa(primero.slice(0, -3)) : null);
 }
 
 export function leerCookie(cabecera: string | null, nombre: string): string | null {

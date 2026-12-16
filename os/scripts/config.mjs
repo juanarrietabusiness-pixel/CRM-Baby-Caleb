@@ -19,24 +19,48 @@ export const bindingD1 = (slug) => `DB_${slug.toUpperCase().replace(/-/g, "_")}`
 export const bindingR2 = (slug) => `ARCHIVOS_${slug.toUpperCase().replace(/-/g, "_")}`;
 
 const SLUG = /^[a-z][a-z0-9-]{1,30}$/;
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 const vistos = new Set();
+const hostsVistos = new Set();
 for (const e of empresas) {
   if (!SLUG.test(e.slug)) throw new Error(`slug inválido: ${e.slug}`);
   if (vistos.has(e.slug)) throw new Error(`slug repetido: ${e.slug}`);
   vistos.add(e.slug);
+  for (const h of e.hosts ?? []) {
+    if (!HOST.test(h)) throw new Error(`host inválido en ${e.slug}: ${h}`);
+    if (hostsVistos.has(h)) throw new Error(`host repetido: ${h}`);
+    hostsVistos.add(h);
+  }
 }
+
+// Cada host de empresas.json es un dominio propio del Worker (Workers Custom
+// Domains): Cloudflare crea el registro DNS y el certificado solo. Con
+// --sin-dominios se genera sin ellos — lo usa scripts/desplegar.sh si el token
+// no tiene permiso sobre la zona, para que el sistema se publique igual.
+const sinDominios = process.argv.includes("--sin-dominios");
+const hosts = sinDominios ? [] : empresas.flatMap((e) => e.hosts ?? []);
+const rutas = hosts.length
+  ? `
+# Dominios propios: <empresa>crm.juancitoads.com (uno por empresa, en empresas.json).
+routes = [
+${hosts.map((h) => `  { pattern = "${h}", custom_domain = true },`).join("\n")}
+]
+`
+  : "";
 
 const toml = `# GENERADO por scripts/config.mjs desde empresas.json — no lo edites a mano.
 #
 # Juancito Ads OS: un solo Worker, una base D1 y un bucket R2 por negocio.
-# La empresa se elige por el subdominio (agencia.juancitoads.com) o, en la URL
+# La empresa se elige por su dominio (agenciacrm.juancitoads.com) o, en la URL
 # de workers.dev, por /e/<slug>.
 
 name = "juancitoads-os"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
-
+# La URL de workers.dev sigue viva siempre (/e/<empresa>), con o sin dominios.
+workers_dev = true
+${rutas}
 [observability]
 enabled = true
 
@@ -99,7 +123,10 @@ const destinos = [
   [path.join(raiz, "src/plataforma/empresas.gen.ts"), ts],
 ];
 
-if (process.argv.includes("--check")) {
+if (sinDominios) {
+  writeFileSync(path.join(raiz, "wrangler.toml"), toml);
+  console.log("✓ wrangler.toml SIN dominios propios (solo para este despliegue; no se guarda)");
+} else if (process.argv.includes("--check")) {
   let mal = false;
   for (const [f, c] of destinos) {
     let actual = "";

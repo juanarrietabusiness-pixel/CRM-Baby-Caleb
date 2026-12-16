@@ -92,7 +92,13 @@ Desde GitHub: **Actions › OS · Nueva empresa › Run workflow**, con el ident
 2. la agrega a `empresas.json` y despliega;
 3. deja en el resumen del job un **código de instalación** (sirve una vez y vence en 72 horas).
 
-El dueño abre `https://<empresa>.juancitoads.com/instalar?codigo=…`, crea su cuenta de
+Cada empresa vive en su propio dominio, **`<empresa>crm.juancitoads.com`** (por ejemplo
+`agenciacrm.juancitoads.com`). Sale de `hosts` en `empresas.json`, y el despliegue lo pone
+solo como *Custom Domain* del Worker: Cloudflare crea el registro DNS y el certificado. Si
+el token de Cloudflare no tiene permiso sobre la zona, `scripts/desplegar.sh` publica igual
+sin dominios y lo avisa; la entrada por `workers.dev/e/<empresa>` funciona siempre.
+
+El dueño abre `https://<empresa>crm.juancitoads.com/instalar?codigo=…`, crea su cuenta de
 administrador, activa la verificación en dos pasos y sigue el asistente (datos, marca,
 qué vende, módulos y la lista de requisitos).
 

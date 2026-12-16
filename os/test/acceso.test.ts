@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dbDe, instalar, navegadorAgencia, navegadorPrueba, persona, Navegador } from "./ayuda";
 import { sha256 } from "../src/seguridad/cripto";
 import { codigoTotp } from "../src/seguridad/totp";
+import { empresaPorHost } from "../src/plataforma/tenencia";
 
 describe("instalación de una empresa vacía", () => {
   it("el código de instalación crea al primer administrador una sola vez", async () => {
@@ -97,5 +98,17 @@ describe("ingreso, 2 pasos y bloqueo", () => {
     expect((await nav.ir("/e/prueba")).status).toBe(302);
     expect((await nav.ir("/ingresar")).status).toBe(200);
     expect((await nav.ir("/e/no-existe")).status).toBe(404);
+  });
+
+  it("cada empresa entra por <empresa>crm.juancitoads.com, y un subdominio ajeno no cae en ninguna", async () => {
+    expect(empresaPorHost("agenciacrm.juancitoads.com")?.slug).toBe("agencia");
+    expect(empresaPorHost("AgenciaCRM.juancitoads.com:443")?.slug).toBe("agencia");
+    expect(empresaPorHost("pruebacrm.juancitoads.com")?.slug).toBe("prueba");
+    expect(empresaPorHost("calendario.juancitoads.com")).toBeNull();
+    expect(empresaPorHost("crm.juancitoads.com")).toBeNull();
+    expect(empresaPorHost("juancitoads-os.algo.workers.dev")).toBeNull();
+    await instalar("prueba");
+    const nav = new Navegador("https://pruebacrm.juancitoads.com");
+    expect((await nav.ir("/ingresar")).status).toBe(200);
   });
 });

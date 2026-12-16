@@ -67,10 +67,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Migraciones (canario primero; anota el marcador para volver atrás)
         run: node scripts/migrar.mjs
-      - name: Desplegar el Worker
+      - name: Desplegar el Worker (con los dominios <empresa>crm.juancitoads.com)
         id: deploy
         run: |
-          npx wrangler deploy 2>&1 | tee /tmp/deploy.log
+          bash scripts/desplegar.sh
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: Clave maestra (solo si falta; nunca se imprime)
@@ -94,3 +94,11 @@ jobs:
           echo "### Juancito Ads OS desplegado" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- URL: $url (entrar con \`$url/e/agencia\`)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.deploy.outputs.dominios }}" = "si" ]; then
+            for d in $(node -p "require('./empresas.json').empresas.flatMap((e) => e.hosts).join(' ')"); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$d/salud" || true)
+              echo "- https://$d → $code (la primera vez el certificado puede tardar unos minutos)" >> "$GITHUB_STEP_SUMMARY"
+            done
+          else
+            echo "- Dominios propios: no se pusieron (ver el aviso del paso «Desplegar»)." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -13,7 +13,7 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
     "d1": "DB_AGENCIA",
     "r2": "ARCHIVOS_AGENCIA",
     "hosts": [
-      "agencia.juancitoads.com"
+      "agenciacrm.juancitoads.com"
     ],
     "etapa": "general"
   },
@@ -22,7 +22,7 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
     "d1": "DB_PRUEBA",
     "r2": "ARCHIVOS_PRUEBA",
     "hosts": [
-      "prueba.juancitoads.com"
+      "pruebacrm.juancitoads.com"
     ],
     "etapa": "canario"
   },
@@ -31,7 +31,7 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
     "d1": "DB_DEMO",
     "r2": "ARCHIVOS_DEMO",
     "hosts": [
-      "demo.juancitoads.com"
+      "democrm.juancitoads.com"
     ],
     "etapa": "general"
   }

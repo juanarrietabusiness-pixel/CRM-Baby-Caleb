@@ -1,13 +1,22 @@
 # GENERADO por scripts/config.mjs desde empresas.json — no lo edites a mano.
 #
 # Juancito Ads OS: un solo Worker, una base D1 y un bucket R2 por negocio.
-# La empresa se elige por el subdominio (agencia.juancitoads.com) o, en la URL
+# La empresa se elige por su dominio (agenciacrm.juancitoads.com) o, en la URL
 # de workers.dev, por /e/<slug>.
 
 name = "juancitoads-os"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
+# La URL de workers.dev sigue viva siempre (/e/<empresa>), con o sin dominios.
+workers_dev = true
+
+# Dominios propios: <empresa>crm.juancitoads.com (uno por empresa, en empresas.json).
+routes = [
+  { pattern = "agenciacrm.juancitoads.com", custom_domain = true },
+  { pattern = "pruebacrm.juancitoads.com", custom_domain = true },
+  { pattern = "democrm.juancitoads.com", custom_domain = true },
+]
 
 [observability]
 enabled = true
