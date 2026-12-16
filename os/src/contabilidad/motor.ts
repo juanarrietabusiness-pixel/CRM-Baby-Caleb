@@ -303,6 +303,40 @@ export function deseadoGasto(g: FilaGasto): Deseado[] {
   return d;
 }
 
+interface FilaInventario {
+  id: string;
+  numero: string;
+  tipo: string;
+  fecha: string;
+  motivo: string;
+  valor: number;
+}
+
+/**
+ * Lo que mueve el inventario en los libros. La compra entra al inventario por
+ * su gasto (categoría «inventario»), así que la entrada no asienta nada aquí;
+ * un traslado entre bodegas tampoco. Lo demás:
+ *   venta        → costo de la mercancía vendida contra inventario
+ *   devolución   → al revés
+ *   merma/ajuste → mermas y ajustes contra inventario
+ *   inicial      → inventario contra aportes del dueño
+ */
+export function deseadoInventario(o: FilaInventario): Deseado[] {
+  const v = o.valor; // con signo: lo que entró (+) o salió (−) del inventario, en centavos
+  if (!v || o.tipo === "entrada_compra" || o.tipo === "traslado") return [];
+  const contra = o.tipo === "salida_venta" || o.tipo === "devolucion_venta" ? CUENTA.COSTO_MERCANCIA : o.tipo === "inicial" ? CUENTA.APORTES : CUENTA.MERMAS;
+  const nombre: Record<string, string> = { salida_venta: "Costo de venta", devolucion_venta: "Devolución al inventario", merma: "Merma", ajuste: "Ajuste de inventario", inicial: "Inventario inicial" };
+  return [{
+    evento: "movimiento",
+    fecha: o.fecha,
+    concepto: `${nombre[o.tipo] ?? "Inventario"} ${o.numero}${o.motivo ? ` · ${o.motivo}` : ""}`,
+    partidas: [
+      { cuenta: CUENTA.INVENTARIO, debe: v > 0 ? v : 0, haber: v < 0 ? -v : 0 },
+      { cuenta: contra, debe: v < 0 ? -v : 0, haber: v > 0 ? v : 0 },
+    ],
+  }];
+}
+
 // ── La pasada: todo lo que cambió desde la última vez ─────────────────────
 const MARGEN_MS = 2 * 60_000;
 const LOTE = 300;
@@ -340,6 +374,14 @@ const FUENTES: Fuente[] = [
     origen: "gasto",
     deseado: (_db, g: FilaGasto) => deseadoGasto(g),
     motivo: (g: FilaGasto) => () => (g.estado === "anulado" ? "el gasto se anuló" : "el gasto se corrigió"),
+  },
+  {
+    tabla: "inventario_operaciones",
+    columna: "o.creado_en",
+    sql: "SELECT o.id, o.numero, o.tipo, o.fecha, o.motivo, o.creado_en AS marca, (SELECT COALESCE(SUM(m.valor), 0) FROM inventario_movimientos m WHERE m.operacion_id = o.id) AS valor FROM inventario_operaciones o",
+    origen: "inventario",
+    deseado: (_db, o: FilaInventario) => deseadoInventario(o),
+    motivo: () => () => "el movimiento cambió",
   },
 ];
 

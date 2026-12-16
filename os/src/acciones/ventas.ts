@@ -26,6 +26,8 @@ import {
 import { verContacto } from "./contactos";
 import { facturaCompleta, sentenciasBorrador, verFactura } from "./facturacion";
 import { ajustesVentas } from "./sistema";
+import { batchConInventario, sentenciasDevolucion, sentenciasSalida } from "../inventario/existencias";
+
 
 export type EstadoVenta = "cotizacion" | "enviada" | "confirmada" | "facturada" | "cancelada";
 export const NOMBRE_ESTADO_VENTA: Record<EstadoVenta, string> = {
@@ -223,7 +225,7 @@ export const accionesVentas = [
     id: "ventas.cambiar_estado",
     modulo: "ventas",
     titulo: "Marcar enviada, confirmar o cancelar",
-    descripcion: "Mueve una venta: «enviada» (se la mandó al cliente), «confirmada» (el cliente dijo que sí) o «cancelada» (con motivo). Una facturada ya no se cancela aquí: se anula su factura.",
+    descripcion: "Mueve una venta: «enviada» (se la mandó al cliente), «confirmada» (el cliente dijo que sí: saca del inventario los productos que lo llevan, y no confirma si no alcanza) o «cancelada» (con motivo; si estaba confirmada, la mercancía vuelve). Una facturada ya no se cancela aquí: se anula su factura.",
     roles: VENDEN,
     escribe: true,
     entrada: z.object({
@@ -231,12 +233,21 @@ export const accionesVentas = [
       estado: z.enum(["enviada", "confirmada", "cancelada"]),
       motivo: z.string().trim().min(3).max(300).optional().describe("Obligatorio para cancelar."),
     }),
-    ejecutar: async (ctx, e) => {
+    ejecutar: async (ctx, e, emp) => {
       const v = await exigirVenta(ctx, e.id);
       const permitido: Record<string, EstadoVenta[]> = { enviada: ["cotizacion"], confirmada: ["cotizacion", "enviada"], cancelada: ["cotizacion", "enviada", "confirmada"] };
       if (!permitido[e.estado]!.includes(v.estado)) throw new ErrorUsuario(`Una venta ${NOMBRE_ESTADO_VENTA[v.estado].toLowerCase()} no pasa a ${e.estado}.`, "conflicto");
       if (e.estado === "cancelada" && !e.motivo) throw new ErrorUsuario("Escriba por qué se cancela.");
-      await ctx.db.batch([
+      // Confirmar saca la mercancía; cancelar una confirmada la devuelve. En la misma transacción.
+      const hoy = hoyPanama(ctx.ahora);
+      const inventario =
+        e.estado === "confirmada"
+          ? await sentenciasSalida(ctx, emp, await leerLineas(ctx.db, v.id), { tipo: "venta", id: v.id, numero: v.numero }, hoy)
+          : e.estado === "cancelada" && v.estado === "confirmada"
+            ? await sentenciasDevolucion(ctx, { tipo: "venta", id: v.id, numero: v.numero }, hoy, `cancelada: ${e.motivo}`)
+            : [];
+      await batchConInventario(ctx.db, [
+        ...inventario,
         ctx.db.prepare("UPDATE ventas SET estado = ?, motivo_cancelacion = ?, actualizada_en = ? WHERE id = ?").bind(e.estado, e.estado === "cancelada" ? e.motivo! : v.motivo_cancelacion, ctx.ahora, v.id),
         sentenciaBitacora(ctx, { entidad: "venta", entidadId: v.id, accion: e.estado, antes: { estado: v.estado }, despues: { estado: e.estado }, ...(e.motivo ? { motivo: e.motivo } : {}) }),
       ]);
@@ -263,7 +274,9 @@ export const accionesVentas = [
       const fid = id("fac");
       const lineas = (await leerLineas(ctx.db, v.id)).map((l, i) => ({ ...l, id: id("lin"), documento_id: fid, orden: i }));
       const dias = e.dias_credito ?? (Number((emp.ajustes.facturacion as { dias_credito?: number } | undefined)?.dias_credito) || 15);
-      await ctx.db.batch([
+      const salida = v.estado === "cotizacion" || v.estado === "enviada" ? await sentenciasSalida(ctx, emp, lineas, { tipo: "venta", id: v.id, numero: v.numero }, fecha) : [];
+      await batchConInventario(ctx.db, [
+        ...salida,
         ...sentenciasBorrador(ctx, fid, { contacto_id: v.contacto_id, lineas, fecha, vence: sumarDias(fecha, dias), nota: v.nota, origen_tipo: "venta", origen_id: v.id }),
         ctx.db.prepare("UPDATE ventas SET estado = 'confirmada', actualizada_en = ? WHERE id = ? AND estado IN ('cotizacion', 'enviada')").bind(ctx.ahora, v.id),
       ]);

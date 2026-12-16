@@ -66,6 +66,7 @@ export function enlaceOrigen(a: Pick<FilaAsiento, "origen_tipo" | "origen_id">):
     case "gasto": return `/gastos/${a.origen_id}`;
     case "banco": return `/contabilidad/banco?id=${a.origen_id}`;
     case "itbms": return `/contabilidad/impuestos?mes=${a.origen_id}`;
+    case "inventario": return `/inventario/operaciones/${a.origen_id}`;
     default: return null;
   }
 }
@@ -227,12 +228,12 @@ export const accionesContabilidad = [
     id: "contabilidad.asientos",
     modulo: "contabilidad",
     titulo: "Libro diario",
-    descripcion: "Los asientos de un mes, del más reciente al más viejo. origen: factura · cobro · gasto · manual · banco · itbms. texto busca en el número o el concepto.",
+    descripcion: "Los asientos de un mes, del más reciente al más viejo. origen: factura · cobro · gasto · manual · banco · itbms · inventario. texto busca en el número o el concepto.",
     roles: VEN,
     escribe: false,
     entrada: z.object({
       mes: MES.optional(),
-      origen: z.enum(["factura", "cobro", "gasto", "manual", "banco", "itbms"]).optional(),
+      origen: z.enum(["factura", "cobro", "gasto", "manual", "banco", "itbms", "inventario"]).optional(),
       texto: z.string().trim().max(100).optional(),
       pagina: z.number().int().min(1).optional(),
     }),

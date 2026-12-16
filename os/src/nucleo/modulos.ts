@@ -118,10 +118,44 @@ export const MODULOS: readonly Modulo[] = [
     fase: 2, disponible: true, porDefecto: true,
     menu: [{ etiqueta: "El año", ruta: "/estadisticas" }],
   },
-  { id: "inventario", nombre: "Inventario", icono: "warehouse", descripcion: "Existencias por movimientos, mermas y qué reponer.", fase: 3, disponible: false, requiereProductos: true, porDefecto: true, menu: [] },
-  { id: "compras", nombre: "Compras", icono: "shopping-cart", descripcion: "Órdenes de compra a proveedores.", fase: 3, disponible: false, porDefecto: true, menu: [] },
-  { id: "envios", nombre: "Envíos", icono: "truck", descripcion: "Calculadora, zonas, motorizado y ruta del día.", fase: 3, disponible: false, requiereProductos: true, porDefecto: true, menu: [] },
-  { id: "web", nombre: "Web", icono: "globe", descripcion: "Pedidos de la tienda en línea por API y eventos para Meta.", fase: 3, disponible: false, porDefecto: false, menu: [] },
+  {
+    id: "inventario", nombre: "Inventario", icono: "warehouse", descripcion: "Existencias por movimientos (kardex), conteos, mermas, bodegas y qué reponer.",
+    fase: 3, disponible: true, requiereProductos: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Existencias", ruta: "/inventario" },
+      { etiqueta: "Qué reponer", ruta: "/inventario/reponer" },
+      { etiqueta: "Movimientos", ruta: "/inventario/movimientos" },
+      { etiqueta: "Bodegas y ajustes", ruta: "/inventario/bodegas" },
+    ],
+  },
+  {
+    id: "compras", nombre: "Compras", icono: "shopping-cart", descripcion: "Órdenes de compra a proveedores; al recibir, la mercancía entra al inventario con su costo.",
+    fase: 3, disponible: true, requiereProductos: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Órdenes de compra", ruta: "/compras" },
+      { etiqueta: "Abiertas", ruta: "/compras?estado=abiertas" },
+      { etiqueta: "Nueva orden", ruta: "/compras/nueva" },
+    ],
+  },
+  {
+    id: "envios", nombre: "Envíos", icono: "truck", descripcion: "Calculadora, zonas con su tarifa, repartidores y la ruta del día.",
+    fase: 3, disponible: true, requiereProductos: true, porDefecto: true,
+    menu: [
+      { etiqueta: "Entregas", ruta: "/envios" },
+      { etiqueta: "Ruta del día", ruta: "/envios/ruta" },
+      { etiqueta: "Zonas y tarifas", ruta: "/envios/zonas" },
+      { etiqueta: "Repartidores", ruta: "/envios/repartidores" },
+    ],
+  },
+  {
+    id: "web", nombre: "Tienda web", icono: "globe", descripcion: "Pedidos de la tienda en línea por API (bajan el inventario y crean la entrega) y eventos de compra para Meta.",
+    fase: 3, disponible: true, porDefecto: false,
+    menu: [
+      { etiqueta: "Pedidos web", ruta: "/web" },
+      { etiqueta: "Eventos a Meta", ruta: "/web/meta" },
+      { etiqueta: "Llave y ajustes", ruta: "/web/ajustes" },
+    ],
+  },
   { id: "marketing", nombre: "Marketing", icono: "megaphone", descripcion: "Correos y difusiones por WhatsApp a sus listas.", fase: 4, disponible: false, porDefecto: false, menu: [] },
   { id: "agente", nombre: "Agente", icono: "bot", descripcion: "Un asistente que usa los módulos encendidos, con freno de emergencia.", fase: 4, disponible: false, porDefecto: false, menu: [] },
   { id: "nomina", nombre: "Nómina", icono: "id-card", descripcion: "Planillas de Panamá: CSS, seguro educativo, ISR, décimo y vacaciones.", fase: 4, disponible: false, porDefecto: false, menu: [] },

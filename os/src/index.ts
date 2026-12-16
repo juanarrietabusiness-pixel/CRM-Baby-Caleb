@@ -16,6 +16,11 @@ import { conocimiento } from "./rutas/conocimiento";
 import { conexiones } from "./rutas/conexiones";
 import { contabilidad } from "./rutas/contabilidad";
 import { estadisticas } from "./rutas/estadisticas";
+import { inventario } from "./rutas/inventario";
+import { compras } from "./rutas/compras";
+import { envios } from "./rutas/envios";
+import { tienda } from "./rutas/tienda";
+import { apiWeb } from "./rutas/api-web";
 import { COOKIE_EMPRESA, buscarEmpresa, empresaDePeticion, empresaPorHost, leerCookie, recursosDe } from "./plataforma/tenencia";
 import { EMPRESAS } from "./plataforma/empresas.gen";
 import { hacerRespaldo } from "./plataforma/respaldos";
@@ -52,6 +57,8 @@ app.all("/e/:slug/mcp", (c) => {
 
 // ── Webhooks de los canales y documentos firmados: sin sesión, la URL dice la empresa ──
 app.route("/", publico);
+// ── La API de la tienda web: sin sesión, con su propia llave ──
+app.route("/", apiWeb);
 
 // ── En la URL compartida (workers.dev) se elige la empresa con /e/<slug> ──
 app.get("/e/:slug", (c) => {
@@ -131,6 +138,10 @@ app.route("/", conocimiento);
 app.route("/", conexiones);
 app.route("/", contabilidad);
 app.route("/", estadisticas);
+app.route("/", inventario);
+app.route("/", compras);
+app.route("/", envios);
+app.route("/", tienda);
 app.route("/", ajustes);
 
 app.notFound((c) => {

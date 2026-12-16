@@ -34,7 +34,13 @@ export const CATEGORIAS_GASTO = [
 ] as const;
 export type CategoriaGasto = (typeof CATEGORIAS_GASTO)[number][0];
 const IDS_CATEGORIA = CATEGORIAS_GASTO.map(([k]) => k) as [CategoriaGasto, ...CategoriaGasto[]];
-export const nombreCategoria = (k: string) => CATEGORIAS_GASTO.find(([c]) => c === k)?.[1] ?? k;
+/** «inventario» no se escoge a mano: la pone Compras al recibir mercancía (entra al inventario, no al gasto). */
+export const nombreCategoria = (k: string) => (k === "inventario" ? "Compra de mercancía al inventario" : CATEGORIAS_GASTO.find(([c]) => c === k)?.[1] ?? k);
+
+/** Un gasto que nació de una compra recibida se corrige en Compras, no aquí: su mercancía ya está en el inventario. */
+function exigirNoEsDeCompra(g: { categoria: string }) {
+  if (g.categoria === "inventario") throw new ErrorUsuario("Este gasto viene de una compra recibida: su mercancía ya entró al inventario. Corrija con un ajuste de inventario y un asiento, no anulando el gasto.", "bloqueado");
+}
 
 export const METODOS_GASTO = ["efectivo", "transferencia", "yappy", "tarjeta", "ach", "cheque", "otro", "por_pagar"] as const;
 export const NOMBRE_METODO_GASTO: Record<string, string> = {
@@ -46,7 +52,7 @@ export interface Gasto {
   numero: string;
   proveedor_id: string | null;
   fecha: string;
-  categoria: CategoriaGasto;
+  categoria: CategoriaGasto | "inventario";
   descripcion: string;
   factura_proveedor: string;
   subtotal: number;
@@ -227,6 +233,7 @@ export const accionesGastos = [
     ejecutar: async (ctx, e, emp) => {
       const g = await exigirGasto(ctx, e.id);
       if (g.estado === "anulado") throw new ErrorUsuario("Ese gasto está anulado.", "bloqueado");
+      if (g.categoria === "inventario" && (e.categoria || e.subtotal !== undefined || e.itbms !== undefined)) exigirNoEsDeCompra(g);
       exigirPeriodoAbierto(emp, g.fecha);
       if (e.fecha) exigirPeriodoAbierto(emp, e.fecha);
       if (e.proveedor_id) await exigirProveedor(ctx, e.proveedor_id);
@@ -288,6 +295,7 @@ export const accionesGastos = [
     ejecutar: async (ctx, e, emp) => {
       const g = await exigirGasto(ctx, e.id);
       if (g.estado === "anulado") throw new ErrorUsuario("Ese gasto ya está anulado.", "conflicto");
+      exigirNoEsDeCompra(g);
       exigirPeriodoAbierto(emp, g.fecha);
       await ctx.db.batch([
         ctx.db.prepare("UPDATE gastos SET estado = 'anulado', motivo = ?, actualizado_en = ? WHERE id = ?").bind(e.motivo, ctx.ahora, g.id),

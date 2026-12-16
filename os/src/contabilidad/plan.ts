@@ -20,6 +20,7 @@ export const CUENTA = {
   DEVOLUCIONES: "4190",
   OTROS_INGRESOS: "4201",
   COSTO_MERCANCIA: "5101",
+  MERMAS: "5102",
   OTROS_GASTOS: "6199",
 } as const;
 
@@ -52,9 +53,11 @@ const CUENTA_GASTO: Record<string, string> = {
   impuestos_tasas: "6111",
   bancarios: "6112",
   seguros: "6113",
-  // Hasta que llegue el inventario por movimientos (fase 3), la mercancía
-  // comprada va directo al costo.
+  // Sin el módulo de inventario, la mercancía comprada va directo al costo.
   mercancia: CUENTA.COSTO_MERCANCIA,
+  // Con inventario, la compra recibida (Compras) entra al inventario y pasa
+  // al costo solo cuando se vende.
+  inventario: CUENTA.INVENTARIO,
   otros: CUENTA.OTROS_GASTOS,
 };
 export const cuentaDeGasto = (categoria: string) => CUENTA_GASTO[categoria] ?? CUENTA.OTROS_GASTOS;
@@ -77,4 +80,5 @@ export const NOMBRE_ORIGEN: Record<string, string> = {
   manual: "Asiento manual",
   banco: "Banco",
   itbms: "Pago de ITBMS",
+  inventario: "Inventario",
 };

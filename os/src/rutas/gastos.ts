@@ -133,7 +133,7 @@ gastos.post("/gastos/nuevo", async (c) => {
 gastos.get("/gastos/:id", async (c) => {
   const g = datosDe<FilaGasto>(await correrAccion(c, "gastos.ver", { id: c.req.param("id") }));
   if (!g) return c.notFound();
-  const editable = g.estado !== "anulado" && registra(c);
+  const editable = g.estado !== "anulado" && registra(c) && g.categoria !== "inventario";
   const cabeza = h`<div class="ficha-cabeza"><div class="acciones"><span class="mono apagado">${g.numero}</span> ${insignia(ESTADO[g.estado][0], ESTADO[g.estado][1])} <b class="mono">${g.total_texto}</b></div>
     <div class="acciones">${g.archivo_id ? h`<a class="btn" href="/archivos/${g.archivo_id}" target="_blank" rel="noopener" data-hx-boost="false">${ico("paperclip", 16)} Ver recibo</a>` : ""}</div></div>`;
   const pagar = g.estado === "por_pagar" && ["caja", "gerencia", "administrador"].includes(rol(c))
@@ -143,7 +143,7 @@ gastos.get("/gastos/:id", async (c) => {
           ${selector({ nombre: "metodo", etiqueta: "Cómo", opciones: METODOS_GASTO.filter((m) => m !== "por_pagar").map((m) => [m, NOMBRE_METODO_GASTO[m]!]), valor: "transferencia" })}
           <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Marcar pagado</button></div></form></section>`
     : "";
-  const anular = g.estado !== "anulado" && ["contador", "gerencia", "administrador"].includes(rol(c))
+  const anular = g.estado !== "anulado" && g.categoria !== "inventario" && ["contador", "gerencia", "administrador"].includes(rol(c))
     ? h`<details class="tarjeta"><summary>${ico("ban", 16)} Anular este gasto</summary>
         <form method="post" action="/gastos/${g.id}/anular" class="form" style="margin-top:12px">
           ${campo({ nombre: "motivo", etiqueta: "¿Por qué se anula?", requerido: true, ancho: true })}
