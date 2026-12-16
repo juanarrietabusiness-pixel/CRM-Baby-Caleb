@@ -242,12 +242,49 @@ export function leerPuenteQr(cuerpo: unknown): Entrante[] {
   });
 }
 
-/** Un mensaje de Telegram (el bot del equipo): {chat_id, texto, nombre}. */
-export function leerTelegram(cuerpo: unknown): { chat: string; texto: string; nombre: string } | null {
-  const u = cuerpo as { message?: { chat?: { id?: number }; text?: string; from?: { first_name?: string } } };
+/** Un mensaje de Telegram (el bot del equipo): {chat_id, texto, nombre}, o el toque de un botón. */
+export function leerTelegram(cuerpo: unknown): { chat: string; texto: string; nombre: string; boton?: { id: string; datos: string } } | null {
+  const u = cuerpo as {
+    message?: { chat?: { id?: number }; text?: string; from?: { first_name?: string } };
+    callback_query?: { id?: string; data?: string; from?: { id?: number; first_name?: string }; message?: { chat?: { id?: number } } };
+  };
+  const b = u.callback_query;
+  if (b?.id && b.data) {
+    const chat = b.message?.chat?.id ?? b.from?.id;
+    if (!chat) return null;
+    return { chat: String(chat), texto: "", nombre: b.from?.first_name ?? "", boton: { id: b.id, datos: b.data } };
+  }
   const m = u.message;
   if (!m?.chat?.id || !m.text) return null;
   return { chat: String(m.chat.id), texto: m.text, nombre: m.from?.first_name ?? "" };
+}
+
+export interface BotonTelegram {
+  texto: string;
+  datos: string;
+}
+
+/** Un mensaje de Telegram con botones (Aprobar / Rechazar). Nunca lanza. */
+export async function enviarConBotones(canal: Canal, cred: Credenciales, chat: string, texto: string, botones: BotonTelegram[]): Promise<ResultadoEnvio> {
+  if (canal.modo === "simulado" || canal.tipo !== "telegram") return { envio: "simulado" };
+  if (!cred.token) return { envio: "fallido", error: "Falta el token del bot." };
+  try {
+    const r = await postJson(`https://api.telegram.org/bot${cred.token}/sendMessage`, {
+      chat_id: chat,
+      text: texto,
+      disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [botones.map((b) => ({ text: b.texto, callback_data: b.datos.slice(0, 64) }))] },
+    });
+    return r.ok ? { envio: "enviado" } : { envio: "fallido", error: errorDe(r.datos, r.status) };
+  } catch (err) {
+    return { envio: "fallido", error: err instanceof Error ? err.message.slice(0, 200) : "No se pudo conectar." };
+  }
+}
+
+/** Le contesta a Telegram que el botón se recibió (quita el relojito). */
+export async function responderBoton(canal: Canal, cred: Credenciales, botonId: string, texto: string): Promise<void> {
+  if (canal.modo === "simulado" || !cred.token) return;
+  await postJson(`https://api.telegram.org/bot${cred.token}/answerCallbackQuery`, { callback_query_id: botonId, text: texto.slice(0, 190) }).catch(() => null);
 }
 
 export const nuevoSecretoWebhook = () => token(18);

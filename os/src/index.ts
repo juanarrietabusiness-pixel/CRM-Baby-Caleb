@@ -21,10 +21,14 @@ import { compras } from "./rutas/compras";
 import { envios } from "./rutas/envios";
 import { tienda } from "./rutas/tienda";
 import { apiWeb } from "./rutas/api-web";
+import { nomina } from "./rutas/nomina";
+import { agente } from "./rutas/agente";
+import { marketing } from "./rutas/marketing";
+import { socios } from "./rutas/socios";
 import { COOKIE_EMPRESA, buscarEmpresa, empresaDePeticion, empresaPorHost, leerCookie, recursosDe } from "./plataforma/tenencia";
 import { EMPRESAS } from "./plataforma/empresas.gen";
 import { hacerRespaldo } from "./plataforma/respaldos";
-import { tareasDelBot } from "./bot/cron";
+import { CRON_HORA, tareasDeCadaHora, tareasDelBot } from "./bot/cron";
 import { servidorMcp } from "./mcp/servidor";
 import { leerEmpresa } from "./nucleo/empresa";
 import { ErrorUsuario } from "./nucleo/errores";
@@ -142,6 +146,10 @@ app.route("/", inventario);
 app.route("/", compras);
 app.route("/", envios);
 app.route("/", tienda);
+app.route("/", marketing);
+app.route("/", agente);
+app.route("/", nomina);
+app.route("/", socios);
 app.route("/", ajustes);
 
 app.notFound((c) => {
@@ -167,10 +175,20 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   /** Cada día: respaldo comprobado de cada empresa, una por una. */
-  async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(ev: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // Cada hora del día (CRON_HORA): las tandas de las campañas. De madrugada: respaldo y lo demás.
+    const cadaHora = ev.cron === CRON_HORA;
     ctx.waitUntil(
       (async () => {
         for (const e of EMPRESAS) {
+          if (cadaHora) {
+            try {
+              await tareasDeCadaHora(env, e, Date.now());
+            } catch (err) {
+              console.error(`tareas de la hora ${e.slug} fallaron`, err);
+            }
+            continue;
+          }
           try {
             const r = await hacerRespaldo(env, e, Date.now());
             console.log(`respaldo ${e.slug}: ${r.filas} filas, verificado=${r.verificado}`);

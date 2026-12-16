@@ -373,6 +373,7 @@ export const accionesConfirmar = [
     roles: MANDAN,
     escribe: true,
     soloPanel: true,
+    tambienTelegram: true,
     entrada: z.object({ id: z.string().min(3), aprobar: z.boolean(), motivo: z.string().trim().max(300).optional() }),
     ejecutar: async (ctx, e) => {
       await vencerViejas(ctx.db, ctx.ahora);
@@ -389,6 +390,7 @@ export const accionesConfirmar = [
         e.id,
       );
       if (!tomada.meta.changes) throw new ErrorUsuario("Otra persona la decidió primero.", "conflicto");
+      await correr(ctx.db, "UPDATE avisos SET atendido = 1 WHERE entidad = 'por_confirmar' AND entidad_id = ? AND atendido = 0", e.id);
       if (!e.aprobar) {
         await anotar(ctx, { entidad: "por_confirmar", entidadId: e.id, accion: "rechazada", motivo: e.motivo ?? null, despues: { accion: p.accion } });
         return { estado: "rechazada" };

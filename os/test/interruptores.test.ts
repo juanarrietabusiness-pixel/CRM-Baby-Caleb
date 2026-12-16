@@ -48,13 +48,14 @@ describe("interruptores de módulos y modo", () => {
     await hacer(ctx, "empresa.cambiar_modo", { modo: "ambos" });
   });
 
-  it("Inicio y Ajustes no se apagan, y lo que aún no existe no se enciende", async () => {
+  it("Inicio y Ajustes no se apagan, y un módulo que no existe no se enciende", async () => {
     const admin = await persona("agencia", "administrador");
     const ctx = ctxDe("agencia", admin.usuario);
     expect((await hacer(ctx, "modulos.cambiar", { modulo: "ajustes", encendido: false })).ok).toBe(false);
-    const r = await hacer(ctx, "modulos.cambiar", { modulo: "nomina", encendido: true });
-    expect(r.ok).toBe(false);
-    expect(!r.ok && r.mensaje).toMatch(/fase 4/);
+    expect((await hacer(ctx, "modulos.cambiar", { modulo: "no_existe", encendido: true })).ok).toBe(false);
+    // Desde la fase 4 todos los módulos están construidos: Nómina se enciende y se apaga.
+    expect((await hacer(ctx, "modulos.cambiar", { modulo: "nomina", encendido: true })).ok).toBe(true);
+    expect((await hacer(ctx, "modulos.cambiar", { modulo: "nomina", encendido: false })).ok).toBe(true);
   });
 
   it("solo un administrador enciende o apaga módulos", async () => {

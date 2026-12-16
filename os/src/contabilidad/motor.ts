@@ -337,6 +337,93 @@ export function deseadoInventario(o: FilaInventario): Deseado[] {
   }];
 }
 
+interface FilaPlanilla {
+  id: string;
+  numero: string | null;
+  tipo: string;
+  estado: string;
+  hasta: string;
+  fecha_pagada: string | null;
+  metodo_pago: string | null;
+}
+
+/**
+ * La planilla en los libros (la nómina se lleva sola, como todo):
+ *   aprobada → sueldos, cuotas patronales y provisión del décimo contra lo que
+ *              se debe (CSS y seguro educativo, ISR retenido, sueldos por pagar)
+ *              y lo que se recupera de adelantos.
+ *   pagada   → sueldos por pagar contra el banco o la caja.
+ * El décimo que se paga sale de lo provisionado (2150), no del gasto otra vez.
+ */
+export async function deseadoPlanilla(db: D1Database, p: FilaPlanilla): Promise<Deseado[]> {
+  if (p.estado !== "aprobada" && p.estado !== "pagada") return [];
+  const s = await uno<Record<string, number>>(
+    db,
+    `SELECT COALESCE(SUM(salario + horas_extra + bono + vacaciones + otros_ingresos), 0) AS sueldos, COALESCE(SUM(sin_cuotas), 0) AS sin_cuotas,
+            COALESCE(SUM(decimo), 0) AS decimo, COALESCE(SUM(css_empleado + se_empleado), 0) AS cuotas_empleado,
+            COALESCE(SUM(css_patrono + se_patrono + riesgo), 0) AS patronal, COALESCE(SUM(isr), 0) AS isr,
+            COALESCE(SUM(adelantos), 0) AS adelantos, COALESCE(SUM(otras_deducciones), 0) AS otras,
+            COALESCE(SUM(neto), 0) AS neto, COALESCE(SUM(provision_decimo), 0) AS provision
+     FROM planillas_lineas WHERE planilla_id = ?`,
+    p.id,
+  );
+  if (!s) return [];
+  const nombre = p.tipo === "decimo" ? "Décimo tercer mes" : p.tipo === "liquidacion" ? "Liquidación" : "Planilla";
+  const d: Deseado[] = [{
+    evento: "planilla",
+    fecha: p.hasta,
+    concepto: `${nombre} ${p.numero ?? ""}`.trim(),
+    partidas: [
+      { cuenta: CUENTA.SUELDOS, debe: s.sueldos! + (p.tipo === "liquidacion" ? 0 : s.sin_cuotas!), haber: 0 },
+      { cuenta: CUENTA.PRESTACIONES, debe: p.tipo === "liquidacion" ? s.sin_cuotas! : 0, haber: 0 },
+      { cuenta: CUENTA.CUOTAS_PATRONALES, debe: s.patronal!, haber: 0 },
+      { cuenta: CUENTA.DECIMO_GASTO, debe: s.provision!, haber: 0 },
+      { cuenta: CUENTA.DECIMO_POR_PAGAR, debe: s.decimo!, haber: 0 },
+      { cuenta: CUENTA.CUOTAS_POR_PAGAR, debe: 0, haber: s.cuotas_empleado! + s.patronal! },
+      { cuenta: CUENTA.ISR_RETENIDO, debe: 0, haber: s.isr! },
+      { cuenta: CUENTA.ADELANTOS, debe: 0, haber: s.adelantos! },
+      { cuenta: CUENTA.OTROS_PASIVOS, debe: 0, haber: s.otras! },
+      { cuenta: CUENTA.SUELDOS_POR_PAGAR, debe: 0, haber: s.neto! },
+      { cuenta: CUENTA.DECIMO_POR_PAGAR, debe: 0, haber: s.provision! },
+    ],
+  }];
+  if (p.estado === "pagada" && s.neto! > 0) {
+    d.push({
+      evento: "pago",
+      fecha: p.fecha_pagada ?? p.hasta,
+      concepto: `Pago de ${nombre.toLowerCase()} ${p.numero ?? ""}`.trim(),
+      partidas: [
+        { cuenta: CUENTA.SUELDOS_POR_PAGAR, debe: s.neto!, haber: 0 },
+        { cuenta: cuentaDeDinero(p.metodo_pago ?? "transferencia"), debe: 0, haber: s.neto! },
+      ],
+    });
+  }
+  return d;
+}
+
+interface FilaAdelanto {
+  id: string;
+  numero: string;
+  estado: string;
+  fecha: string;
+  monto: number;
+  metodo: string;
+  empleado: string;
+}
+
+export function deseadoAdelanto(a: FilaAdelanto): Deseado[] {
+  if (a.estado !== "activo") return [];
+  return [{
+    evento: "entrega",
+    fecha: a.fecha,
+    concepto: `Adelanto ${a.numero} · ${a.empleado}`,
+    partidas: [
+      { cuenta: CUENTA.ADELANTOS, debe: a.monto, haber: 0 },
+      { cuenta: cuentaDeDinero(a.metodo), debe: 0, haber: a.monto },
+    ],
+  }];
+}
+
 // ── La pasada: todo lo que cambió desde la última vez ─────────────────────
 const MARGEN_MS = 2 * 60_000;
 const LOTE = 300;
@@ -382,6 +469,22 @@ const FUENTES: Fuente[] = [
     origen: "inventario",
     deseado: (_db, o: FilaInventario) => deseadoInventario(o),
     motivo: () => () => "el movimiento cambió",
+  },
+  {
+    tabla: "planillas",
+    columna: "p.actualizada_en",
+    sql: "SELECT p.id, p.numero, p.tipo, p.estado, p.hasta, p.fecha_pagada, p.metodo_pago, p.actualizada_en AS marca FROM planillas p",
+    origen: "planilla",
+    deseado: (db, p: FilaPlanilla) => deseadoPlanilla(db, p),
+    motivo: (p: FilaPlanilla) => () => (p.estado === "anulada" ? "la planilla se anuló" : "la planilla cambió"),
+  },
+  {
+    tabla: "adelantos",
+    columna: "a.actualizado_en",
+    sql: "SELECT a.id, a.numero, a.estado, a.fecha, a.monto, a.metodo, a.actualizado_en AS marca, e.nombre AS empleado FROM adelantos a JOIN empleados e ON e.id = a.empleado_id",
+    origen: "adelanto",
+    deseado: (_db, a: FilaAdelanto) => deseadoAdelanto(a),
+    motivo: (a: FilaAdelanto) => () => (a.estado === "anulado" ? "el adelanto se anuló" : "el adelanto cambió"),
   },
 ];
 

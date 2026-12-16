@@ -119,3 +119,17 @@ for (const [base, empresa] of [["/api/web", porHost], ["/e/:slug/api/web", porSl
   apiWeb.post(`${base}/pedidos`, (c) => crearPedido(c, empresa(c)));
   apiWeb.get(`${base}/pedidos/:externo`, (c) => verPedido(c, empresa(c)));
 }
+
+// ── Enlaces cortos de las campañas: cuentan el clic y llevan al destino ──
+async function enlaceCorto(c: C, reg: EmpresaRegistrada | null) {
+  const codigo = c.req.param("codigo") ?? "";
+  if (!reg || !/^[A-Za-z0-9_-]{4,40}$/.test(codigo)) return c.text("Ese enlace no existe.", 404);
+  const { db } = recursosDe(c.env, reg);
+  const e = await db.prepare("SELECT destino FROM enlaces WHERE codigo = ?").bind(codigo).first<{ destino: string }>();
+  if (!e || !/^https?:\/\//i.test(e.destino)) return c.text("Ese enlace no existe.", 404);
+  c.executionCtx.waitUntil(db.prepare("UPDATE enlaces SET clics = clics + 1 WHERE codigo = ?").bind(codigo).run().then(() => undefined));
+  c.header("Cache-Control", "no-store");
+  return c.redirect(e.destino, 302);
+}
+apiWeb.get("/l/:codigo", (c) => enlaceCorto(c, empresaPorHost(new URL(c.req.url).host)));
+apiWeb.get("/e/:slug/l/:codigo", (c) => enlaceCorto(c, buscarEmpresa(c.req.param("slug"))));
