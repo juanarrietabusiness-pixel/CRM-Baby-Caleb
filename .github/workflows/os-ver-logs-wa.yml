@@ -34,21 +34,32 @@ jobs:
       HORAS: ${{ inputs.horas }}
       SEGUNDOS: ${{ inputs.segundos }}
     steps:
+      # Se lee en tramos de 10 minutos (hasta 2000 eventos cada uno) y se
+      # quita el ruido: las llamadas de las credenciales (kv), la salud y las
+      # vueltas de la vigilancia. Lo que queda es lo que sirve para diagnosticar.
       - name: Lo guardado en Workers Logs
         run: |
-          hasta=$(( $(date +%s) * 1000 ))
-          desde=$(( hasta - ${HORAS:-3} * 3600 * 1000 ))
+          ahora=$(( $(date +%s) * 1000 ))
+          inicio=$(( ahora - ${HORAS:-3} * 3600 * 1000 ))
+          tramo=$(( 10 * 60 * 1000 ))
           for w in juancitoads-os-wa juancitoads-os; do
-            echo "════════ $w (últimas ${HORAS:-3} h) ════════"
-            cuerpo=$(jq -nc --arg w "$w" --argjson d "$desde" --argjson h "$hasta" '{queryId:"diagnostico-wa", view:"events", limit:300, timeframe:{from:$d, to:$h}, parameters:{filters:[{key:"$metadata.service", operation:"eq", type:"string", value:$w}]}}')
-            curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "content-type: application/json" -d "$cuerpo" > r.json || true
-            if jq -e '.success == true' r.json >/dev/null 2>&1; then
-              jq -r '(.result.events.events // [])[] | [ (.timestamp/1000 | floor | todate), (.["$metadata"].level // ""), (.["$metadata"].trigger // .["$workers"].event.request.url // ""), ((.["$metadata"].message // .["$metadata"].error // (.source|tostring)) | tostring | .[0:400]) ] | join(" · ")' r.json | sort | tail -200
-            else
-              echo "La consulta no funcionó (puede que el token no tenga permiso de Workers Observability):"
-              jq -c '.errors // .' r.json | head -c 1500; echo
-            fi
+            echo "════════ $w (últimas ${HORAS:-3} h, sin ruido) ════════"
+            : > todo.txt
+            desde=$inicio
+            while [ "$desde" -lt "$ahora" ]; do
+              hasta=$(( desde + tramo ))
+              cuerpo=$(jq -nc --arg w "$w" --argjson d "$desde" --argjson h "$hasta" '{queryId:"diagnostico-wa", view:"events", limit:2000, timeframe:{from:$d, to:$h}, parameters:{filters:[{key:"$metadata.service", operation:"eq", type:"string", value:$w}]}}')
+              curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
+                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "content-type: application/json" -d "$cuerpo" > r.json || true
+              if jq -e '.success == true' r.json >/dev/null 2>&1; then
+                jq -r '(.result.events.events // [])[] | [ (.timestamp/1000 | floor | todate), (.["$metadata"].level // ""), (.["$metadata"].trigger // ""), ((.["$metadata"].message // .["$metadata"].error // (.source|tostring)) | tostring | .[0:600]) ] | join(" · ")' r.json >> todo.txt
+              else
+                echo "La consulta no funcionó:"; jq -c '.errors // .' r.json | head -c 1500; echo
+              fi
+              desde=$hasta
+            done
+            echo "Eventos leídos: $(wc -l < todo.txt)"
+            sort -u todo.txt | grep -vE 'puente/kv|/health|PuenteWa\.jsrpc|\* \* \* \* \*|^[^·]*· info · [0-9]+/[0-9]+/[0-9]{4}, ' | tail -400
           done
 
       - uses: actions/checkout@v5
