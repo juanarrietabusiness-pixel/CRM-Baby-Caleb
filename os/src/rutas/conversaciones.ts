@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, rutaSegura, textoError, txt } from "./comun";
+import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, paginaDe, rutaSegura, textoError, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, selector, vacio } from "../ui/componentes";
 import { dolares } from "../ui/documentos";
+import { interruptorSinBot } from "../ui/sinbot";
+import type { Exencion } from "../bot/exentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { todos } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
@@ -175,6 +177,7 @@ interface VistaConversacion {
   oportunidades: Oportunidad[];
   mensajes: Mensaje[];
   bot_callado: boolean;
+  exencion: Exencion;
 }
 
 const ENVIO: Record<string, string> = { pendiente: "enviando…", enviado: "enviado", simulado: "simulado (no salió)", fallido: "no salió" };
@@ -194,7 +197,9 @@ function cabezaConv(c: C, v: VistaConversacion, oob = false): Html {
   const nombre = v.contacto?.nombre ?? v.nombre ?? v.externo;
   const atiendeYo = v.asignada_a === yo.id;
   const estado =
-    v.estado === "cerrada" ? insignia("Cerrada", "dim") : v.atiende === "bot" ? insignia(v.bot_callado ? "Bot callado por un rato" : "La atiende el bot", "info") : insignia(v.asignada ? `La atiende ${v.asignada}` : "Esperando a una persona", v.asignada ? "naranja" : "warn");
+    v.estado === "cerrada" ? insignia("Cerrada", "dim")
+    : v.atiende === "bot" ? (v.exencion?.exento ? insignia("Sin bot: lo atiende una persona", "dim") : insignia(v.bot_callado ? "Bot callado por un rato" : "La atiende el bot", "info"))
+    : insignia(v.asignada ? `La atiende ${v.asignada}` : "Esperando a una persona", v.asignada ? "naranja" : "warn");
   const cabeza = h`<div class="ficha-cabeza" id="conv-cabeza"${oob ? raw(' hx-swap-oob="true"') : ""}>
     <div class="acciones"><span class="avatar" aria-hidden="true">${iniciales(nombre)}</span><div><b>${nombre}</b><div class="conv-meta">${ico(ICONO_CANAL[v.canal_tipo], 14)} ${v.canal_texto}${v.canal_nombre !== v.canal_texto ? ` · ${v.canal_nombre}` : ""}</div></div> ${estado}</div>
     <div class="acciones">
@@ -208,7 +213,7 @@ function cabezaConv(c: C, v: VistaConversacion, oob = false): Html {
 }
 
 const firmaChat = (v: VistaConversacion) =>
-  firma(JSON.stringify([v.estado, v.atiende, v.asignada_a, v.bot_callado, v.motivo_persona, v.mensajes.map((m) => [m.id, m.envio, m.error])]));
+  firma(JSON.stringify([v.estado, v.atiende, v.asignada_a, v.bot_callado, v.exencion?.exento, v.motivo_persona, v.mensajes.map((m) => [m.id, m.envio, m.error])]));
 
 function chatVivo(v: VistaConversacion): Html {
   return h`<section aria-label="Mensajes" class="chat" id="chat" hx-get="/conversaciones/${v.id}/vivo?f=${firmaChat(v)}" ${VIVO}>${v.mensajes.length ? v.mensajes.map(burbuja) : h`<p class="ayuda-texto">Aún no hay mensajes.</p>`}</section>`;
@@ -241,7 +246,8 @@ async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string
   const lado = h`<div style="display:flex;flex-direction:column;gap:16px">
     <section class="tarjeta"><div class="tarjeta-titulo">${ico("user", 18)} Cliente</div>
       ${v.contacto ? h`<dl class="datos"><div class="ancho"><dt>Nombre</dt><dd><a href="/contactos/${v.contacto.id}">${v.contacto.nombre}</a></dd></div>
-        ${v.contacto.celular ? h`<div><dt>Celular</dt><dd class="mono">${v.contacto.celular}</dd></div>` : ""}${v.contacto.correo ? h`<div><dt>Correo</dt><dd>${v.contacto.correo}</dd></div>` : ""}</dl>` : h`<p class="ayuda-texto">${v.externo}</p>`}
+        ${v.contacto.celular ? h`<div><dt>Celular</dt><dd class="mono">${v.contacto.celular}</dd></div>` : ""}${v.contacto.correo ? h`<div><dt>Correo</dt><dd>${v.contacto.correo}</dd></div>` : ""}</dl>
+        ${interruptorSinBot(`/conversaciones/${v.id}/sin-bot`, v.exencion)}` : h`<p class="ayuda-texto">${v.externo}</p>`}
     </section>
     ${
       manda(c) && personas.length
@@ -319,6 +325,17 @@ for (const [ruta, accionId, ok] of sencillas) {
     return ir(c, ruta === "cerrar" && r.ok ? "/conversaciones" : `/conversaciones/${cid}`);
   });
 }
+
+conversaciones.post("/conversaciones/:id/sin-bot", async (c) => {
+  const cid = c.req.param("id");
+  const b = await formulario(c);
+  const v = datosDe<{ contacto_id: string | null }>(await correrAccion(c, "conversaciones.ver", { id: cid, mensajes: 1 }));
+  if (!v?.contacto_id) return c.notFound();
+  const sinBot = marcado(b, "sin_bot");
+  const r = await correrAccion(c, "contactos.sin_bot", { id: v.contacto_id, sin_bot: sinBot });
+  avisar(c, r.ok ? (sinBot ? "Listo: el bot ya no le contesta a este contacto." : "Listo: el bot vuelve a contestarle.") : textoError(r), r.ok ? "ok" : "bad");
+  return ir(c, `/conversaciones/${cid}`);
+});
 
 conversaciones.post("/conversaciones/:id/asignar", async (c) => {
   const cid = c.req.param("id");

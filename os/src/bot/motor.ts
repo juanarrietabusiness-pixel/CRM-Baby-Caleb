@@ -5,6 +5,7 @@ import { id, todos, uno } from "../nucleo/db";
 import { impuestoDe } from "../nucleo/dinero";
 import { normalizarCelular } from "../nucleo/formatos";
 import { sentenciaAviso } from "../nucleo/avisos";
+import { exencionDelBot, motivoExencion } from "./exentos";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { descifrar } from "../seguridad/cripto";
 import { frenoPuesto } from "../acciones/sistema";
@@ -21,8 +22,9 @@ import { revisarRespuesta } from "./revisor";
  *   piensa → la guardia revisa → manda (o pasa a una vendedora).
  *
  * El bot calla cuando: el módulo está apagado, el canal tiene el bot apagado,
- * el freno de emergencia está puesto, una persona tomó la conversación o
- * escribió hace poco (desde el panel o desde el teléfono de la empresa).
+ * el freno de emergencia está puesto, el contacto está exento del bot (por su
+ * interruptor o por una etiqueta «sin bot»), una persona tomó la conversación
+ * o escribió hace poco (desde el panel o desde el teléfono de la empresa).
  */
 
 export interface AjustesBot {
@@ -273,16 +275,32 @@ export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: En
   conv = { ...conv, ultimo_texto: texto, estado: "abierta" };
 
   // 4. ¿Le toca al bot?
+  const exento = motivoExencion(await exencionDelBot(ctx.db, conv.contacto_id));
   const calla =
     !moduloEncendido(e, "crm") ? "El módulo de conversaciones está apagado."
     : !canal.bot_activo ? "El bot está apagado en este canal."
     : frenoPuesto(e) ? "Freno de emergencia puesto."
+    : exento ? exento
     : conv.atiende === "persona" ? "La atiende una persona."
     : conv.bot_callado_hasta && conv.bot_callado_hasta > ctx.ahora ? "Una persona escribió hace poco."
     : null;
   if (calla) {
-    if (conv.atiende === "persona" && conv.no_leidos === 0 && conv.asignada_a) {
-      await ctx.db.batch([sentenciaAviso(ctx, { para: ["vendedor"], tipo: "conversacion", texto: `${conv.nombre ?? "Un cliente"} volvió a escribir: ${texto.slice(0, 120)}`, enlace: `/conversaciones/${conv.id}`, entidad: "conversacion", entidadId: conv.id })]);
+    // Un aviso por tanda (el primer mensaje sin leer), no uno por mensaje.
+    // El contacto exento sin nadie asignado avisa también a Gerencia y a la
+    // administración: si no, nadie se enteraría de que escribió.
+    const avisa = conv.no_leidos === 0 && (exento ? true : conv.atiende === "persona" && !!conv.asignada_a);
+    if (avisa) {
+      const nombre = conv.nombre ?? "Un cliente";
+      await ctx.db.batch([
+        sentenciaAviso(ctx, {
+          para: conv.asignada_a ? ["vendedor"] : ["vendedor", "gerencia", "administrador"],
+          tipo: "conversacion",
+          texto: exento ? `${nombre} escribió (el bot no le contesta): ${texto.slice(0, 120)}` : `${nombre} volvió a escribir: ${texto.slice(0, 120)}`,
+          enlace: `/conversaciones/${conv.id}`,
+          entidad: "conversacion",
+          entidadId: conv.id,
+        }),
+      ]);
     }
     return { conversacion_id: conv.id, calla };
   }
