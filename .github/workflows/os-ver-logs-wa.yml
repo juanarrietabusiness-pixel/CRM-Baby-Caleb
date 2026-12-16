@@ -1,0 +1,68 @@
+# Leer los logs del WhatsApp por QR de Juancito Ads OS — sin abrir una terminal.
+#
+# Dos Workers: el puente (juancitoads-os-wa, con su contenedor) y el OS
+# (juancitoads-os). Primero trae lo que ya quedó guardado en Workers Logs
+# (las últimas horas); después, si se pide, escucha en vivo unos segundos
+# para que alguien escriba un mensaje de prueba mientras tanto.
+#
+# Solo LEE. No despliega, no reinicia, no toca credenciales ni las imprime.
+name: OS · ver logs del WhatsApp (QR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      horas:
+        description: "¿Cuántas horas hacia atrás leer de lo guardado?"
+        type: choice
+        default: "3"
+        options: ["1", "3", "12", "24"]
+      segundos:
+        description: "¿Escuchar en vivo cuántos segundos? (0 = no escuchar)"
+        type: choice
+        default: "0"
+        options: ["0", "120", "300"]
+
+concurrency:
+  group: os-ver-logs-wa
+
+jobs:
+  leer:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      HORAS: ${{ inputs.horas }}
+      SEGUNDOS: ${{ inputs.segundos }}
+    steps:
+      - name: Lo guardado en Workers Logs
+        run: |
+          hasta=$(( $(date +%s) * 1000 ))
+          desde=$(( hasta - ${HORAS:-3} * 3600 * 1000 ))
+          for w in juancitoads-os-wa juancitoads-os; do
+            echo "════════ $w (últimas ${HORAS:-3} h) ════════"
+            cuerpo=$(jq -nc --arg w "$w" --argjson d "$desde" --argjson h "$hasta" '{queryId:"diagnostico-wa", view:"events", limit:300, timeframe:{from:$d, to:$h}, parameters:{filters:[{key:"$metadata.service", operation:"eq", type:"string", value:$w}]}}')
+            curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "content-type: application/json" -d "$cuerpo" > r.json || true
+            if jq -e '.success == true' r.json >/dev/null 2>&1; then
+              jq -r '(.result.events.events // [])[] | [ (.timestamp/1000 | floor | todate), (.["$metadata"].level // ""), (.["$metadata"].trigger // .["$workers"].event.request.url // ""), ((.["$metadata"].message // .["$metadata"].error // (.source|tostring)) | tostring | .[0:400]) ] | join(" · ")' r.json | sort | tail -200
+            else
+              echo "La consulta no funcionó (puede que el token no tenga permiso de Workers Observability):"
+              jq -c '.errors // .' r.json | head -c 1500; echo
+            fi
+          done
+
+      - uses: actions/checkout@v5
+        if: inputs.segundos != '0'
+      - uses: actions/setup-node@v5
+        if: inputs.segundos != '0'
+        with:
+          node-version: "22"
+      - name: Escuchar en vivo
+        if: inputs.segundos != '0'
+        run: |
+          echo "Escuchando $SEGUNDOS s. Escriba un mensaje de prueba DESDE OTRO TELÉFONO al número vinculado."
+          ( timeout --preserve-status "$SEGUNDOS" npx -y wrangler@4.132.0 tail juancitoads-os-wa --format pretty > wa.log 2>&1 || true ) &
+          ( timeout --preserve-status "$SEGUNDOS" npx -y wrangler@4.132.0 tail juancitoads-os --format pretty > os.log 2>&1 || true ) &
+          wait
+          echo "════════ juancitoads-os-wa ════════"; cat wa.log
+          echo "════════ juancitoads-os ════════"; cat os.log
