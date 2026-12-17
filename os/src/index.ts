@@ -30,6 +30,7 @@ import { EMPRESAS } from "./plataforma/empresas.gen";
 import { hacerRespaldo } from "./plataforma/respaldos";
 import { CRON_HORA, tareasDeCadaHora, tareasDelBot } from "./bot/cron";
 import { servidorMcp } from "./mcp/servidor";
+import { oauthPermiso, oauthPublico, urlMetadatosRecurso } from "./rutas/oauth";
 import { leerEmpresa } from "./nucleo/empresa";
 import { ErrorUsuario } from "./nucleo/errores";
 import { COOKIE_SESION, cookieBorrar, leerSesion } from "./seguridad/sesiones";
@@ -52,7 +53,13 @@ app.use("*", async (c, next) => {
 app.get("/salud", (c) => c.json({ ok: true, version: c.env.OS_VERSION ?? "dev" }));
 
 // ── MCP: la llave dice de qué empresa es; el subdominio, si lo hay, también ──
-app.all("/mcp", (c) => servidorMcp(c.req.raw, c.env, empresaPorHost(new URL(c.req.url).host)));
+app.all("/mcp", (c) => {
+  const u = new URL(c.req.url);
+  const e = empresaPorHost(u.host);
+  return servidorMcp(c.req.raw, c.env, e, e ? urlMetadatosRecurso(u.origin) : undefined);
+});
+// ── OAuth del MCP (conector de claude.ai): metadatos, registro y canje, sin sesión ──
+app.route("/", oauthPublico);
 app.all("/e/:slug/mcp", (c) => {
   const e = buscarEmpresa(c.req.param("slug"));
   if (!e) return c.json({ error: "no existe esa empresa" }, 404);
@@ -103,6 +110,8 @@ app.use("*", async (c, next) => {
 });
 
 app.route("/", acceso);
+// La pantalla de «Permitir» mira la sesión ella misma (y si no hay, manda a entrar y vuelve).
+app.route("/", oauthPermiso);
 
 // ── Sesión: todo lo demás exige haber entrado ────────────────────────────
 app.use("*", async (c, next) => {

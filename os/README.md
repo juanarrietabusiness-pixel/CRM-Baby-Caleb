@@ -31,7 +31,7 @@ datos por negocio**.
 | Worker (Hono) | `src/index.ts`: empresa por subdominio o por `/e/<slug>`, sesión, MCP y respaldo nocturno |
 | Acciones (lo único que cambia datos) | `src/acciones/` — el catálogo está en `catalogo.ts` |
 | Puerta única | `src/acciones/ejecutar.ts`: rol, módulo encendido, validación, bitácora y «por confirmar» |
-| Servidor MCP | `src/mcp/servidor.ts` (`POST /mcp`, llave `Bearer jos_<empresa>_…`) |
+| Servidor MCP | `src/mcp/servidor.ts` (`POST /mcp`, llave `Bearer jos_<empresa>_…`) y `src/rutas/oauth.ts` (OAuth 2.1 + PKCE para el conector de claude.ai: se entra con la pantalla del sistema) |
 | Pantallas | `src/rutas/` (htmx) y `src/ui/` (componentes, estilos y Guía) |
 | Base de cada empresa | `migrations/empresa/` |
 | Empresas | `empresas.json` → `pnpm config` genera `wrangler.toml` y `src/plataforma/empresas.gen.ts` |

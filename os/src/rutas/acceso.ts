@@ -12,6 +12,7 @@ import { COOKIE_SESION, cookieBorrar, cookieSesion, completarDosfa, crearSesion,
 import { nuevoSecretoTotp, uriTotp, verificarTotp } from "../seguridad/totp";
 import { correoValido } from "../nucleo/formatos";
 import { leerCookie } from "../plataforma/tenencia";
+import { destinoTrasIngreso } from "./oauth";
 
 export const acceso = new Hono<App>();
 
@@ -48,7 +49,7 @@ acceso.post("/ingresar", async (c) => {
   const t = await crearSesion(db, r.usuarioId, { ip: ip(c), navegador: navegador(c), dosfaPendiente: pendiente, ahora: Date.now() });
   c.header("Set-Cookie", cookieSesion(t, esSegura(c)), { append: true });
   if (!pendiente) await registrarAcceso(db, { evento: "ingreso", usuarioId: r.usuarioId, correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
-  return c.redirect(r.necesita2fa ? "/ingresar/2fa" : r.debeActivar2fa ? "/ingresar/activar-2fa" : "/", 303);
+  return c.redirect(r.necesita2fa ? "/ingresar/2fa" : r.debeActivar2fa ? "/ingresar/activar-2fa" : destinoTrasIngreso(c, "/"), 303);
 });
 
 async function sesionPendiente(c: C) {
@@ -97,7 +98,7 @@ acceso.post("/ingresar/2fa", async (c) => {
   await completarDosfa(db, s.id);
   await registrarAcceso(db, { evento: "dosfa_ok", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   await registrarAcceso(db, { evento: "ingreso", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
-  return c.redirect("/", 303);
+  return c.redirect(destinoTrasIngreso(c, "/"), 303);
 });
 
 /** Activar 2FA: obligatorio para Gerencia y Administración, opcional para los demás. */
@@ -163,7 +164,7 @@ acceso.post("/ingresar/activar-2fa", async (c) => {
   await registrarAcceso(c.get("db"), { evento: "ingreso", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   const e = await leerEmpresa(c.get("db"));
   const sinConfigurar = !(e.ajustes.asistente as { terminado?: boolean } | undefined)?.terminado;
-  return c.redirect(sinConfigurar ? "/asistente" : "/", 303);
+  return c.redirect(destinoTrasIngreso(c, sinConfigurar ? "/asistente" : "/"), 303);
 });
 
 acceso.post("/salir", async (c) => {

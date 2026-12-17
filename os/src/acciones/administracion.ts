@@ -295,19 +295,25 @@ export const accionesLlaves = [
     id: "llaves.listar",
     modulo: "ajustes",
     titulo: "Ver llaves de MCP",
-    descripcion: "Las llaves de MCP: las suyas o, si es administrador, todas.",
+    descripcion: "Las llaves de MCP: las suyas o, si es administrador, todas. Incluye los conectores de Claude autorizados con «Permitir» (tipo «conector»: se renuevan solos y vencen tras 30 días sin uso); se anulan igual que una llave.",
     roles: PERSONAS,
     escribe: false,
     entrada: z.object({}),
-    ejecutar: (ctx) =>
-      todos(
+    ejecutar: async (ctx) => {
+      const filas = await todos<{ id: string; nombre: string; prefijo: string; creada_en: number; ultimo_uso: number | null; revocada_en: number | null; refresco_vence: number | null; conector: number; usuario: string; rol: string }>(
         ctx.db,
-        `SELECT k.id, k.nombre, k.prefijo, k.creada_en, k.ultimo_uso, k.revocada_en, u.nombre AS usuario, u.rol
+        `SELECT k.id, k.nombre, k.prefijo, k.creada_en, k.ultimo_uso, k.revocada_en, k.refresco_vence, (k.cliente_oauth IS NOT NULL) AS conector, u.nombre AS usuario, u.rol
            FROM claves_api k JOIN usuarios u ON u.id = k.usuario_id
           WHERE (? = 'administrador' OR k.usuario_id = ?) ORDER BY k.revocada_en IS NOT NULL, k.creada_en DESC`,
         ctx.usuario.rol,
         ctx.usuario.id,
-      ),
+      );
+      return filas.map(({ conector, refresco_vence, ...k }) => ({
+        ...k,
+        tipo: conector ? "conector" : "llave",
+        vencida: !!conector && !k.revocada_en && (refresco_vence ?? 0) < ctx.ahora,
+      }));
+    },
   }),
   accion({
     id: "llaves.revocar",

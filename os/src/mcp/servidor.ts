@@ -61,8 +61,9 @@ async function identificar(req: Request, env: Env, empresaHost: EmpresaRegistrad
     db,
     `SELECT k.id AS kid, k.ultimo_uso, u.id, u.nombre, u.correo, u.rol
        FROM claves_api k JOIN usuarios u ON u.id = k.usuario_id
-      WHERE k.hash = ? AND k.revocada_en IS NULL AND u.activo = 1`,
+      WHERE k.hash = ? AND k.revocada_en IS NULL AND u.activo = 1 AND (k.vence_en IS NULL OR k.vence_en > ?)`,
     await sha256(llave),
+    ahora,
   );
   if (!f) return null;
   if (!f.ultimo_uso || ahora - f.ultimo_uso > 3600_000) {
@@ -79,13 +80,21 @@ function resumenArgs(a: unknown): unknown {
   return s.length > 500 ? `${s.slice(0, 500)}…` : a;
 }
 
-export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRegistrada | null): Promise<Response> {
+/**
+ * `metadatos`: la ficha OAuth (RFC 9728) que el 401 le señala a Claude para que
+ * ofrezca entrar con la pantalla del sistema. Solo en el dominio propio.
+ */
+export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRegistrada | null, metadatos?: string): Promise<Response> {
   const ahora = Date.now();
   const quien = await identificar(req, env, empresaHost, ahora);
   if (!quien) {
-    return new Response(JSON.stringify({ error: "Falta una llave de MCP válida (Ajustes › Mi cuenta y llaves)." }), {
+    const partes = ['Bearer realm="Juancito Ads OS"'];
+    if (metadatos) partes.push(`resource_metadata="${metadatos}"`);
+    // Con llave pero vencida o anulada: el conector sabe que debe renovarla.
+    if (req.headers.get("authorization")) partes.push('error="invalid_token"');
+    return new Response(JSON.stringify({ error: "Falta una llave de MCP válida: conecte Claude con la dirección de MCP o cree una llave en Ajustes › Mi cuenta y llaves." }), {
       status: 401,
-      headers: { "content-type": "application/json; charset=utf-8", "www-authenticate": 'Bearer realm="Juancito Ads OS"' },
+      headers: { "content-type": "application/json; charset=utf-8", "www-authenticate": partes.join(", "), "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate" },
     });
   }
   if (req.method !== "POST") return json({ error: "Este servidor MCP solo habla por POST." }, 405);
