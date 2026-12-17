@@ -30,6 +30,11 @@ function exigirRol(c: C, roles: readonly Rol[]): void {
 
 const MIGAS = (etiqueta: string) => [{ etiqueta: "Ajustes", ruta: "/ajustes" }, { etiqueta }];
 
+/** El conector de claude.ai (OAuth) solo funciona por el dominio propio de la empresa. */
+function conOAuth(c: C): boolean {
+  return !!empresaPorHost(new URL(c.req.url).host);
+}
+
 export function urlMcp(c: C): string {
   const u = new URL(c.req.url);
   const propio = empresaPorHost(u.host);
@@ -341,7 +346,7 @@ ajustes.post("/ajustes/usuarios/:id/activar", async (c) => {
 });
 
 // ── Mi cuenta: contraseña, 2 pasos y llaves de MCP ───────────────────────
-interface FilaLlave { id: string; nombre: string; prefijo: string; creada_en: number; ultimo_uso: number | null; revocada_en: number | null; usuario: string; rol: string }
+interface FilaLlave { id: string; nombre: string; prefijo: string; creada_en: number; ultimo_uso: number | null; revocada_en: number | null; usuario: string; rol: string; tipo: "llave" | "conector"; vencida: boolean }
 
 async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
   const marco = c.get("marco");
@@ -369,8 +374,10 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
       </form>
     </section>
     <section class="tarjeta" id="llaves" aria-labelledby="t-llaves"><div class="tarjeta-titulo" id="t-llaves">${ico("key-round", 18)} Llaves de MCP (Claude y otras IA)</div>
-      <p class="ayuda-texto">Con una llave, Claude puede hacer en este sistema lo mismo que usted (con sus permisos). Lo sensible queda «por confirmar» hasta que una persona lo apruebe.</p>
+      <p class="ayuda-texto">Claude puede hacer en este sistema lo mismo que usted (con sus permisos). Lo sensible queda «por confirmar» hasta que una persona lo apruebe.</p>
       <p><span class="etiqueta-sec">Dirección de MCP</span><br><code class="mono" style="word-break:break-all">${urlMcp(c)}</code></p>
+      ${conOAuth(c) ? h`<p class="ayuda-texto"><b>En claude.ai no hace falta llave:</b> Configuración › Conectores › Agregar conector personalizado, pegue la dirección de arriba y toque Conectar. Claude le abre esta pantalla para entrar con su contraseña y su código, y usted toca «Permitir». Queda en la lista de abajo como «Conector».</p>` : h`<p class="ayuda-texto">Para conectar claude.ai sin llave, entre por el dominio de su empresa (…crm.juancitoads.com) y use esa dirección de MCP.</p>`}
+      <p class="ayuda-texto">Las llaves son para Claude Code u otros programas que piden una llave «Bearer».</p>
       <form method="post" action="/ajustes/cuenta/llaves" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:12px 0">
         ${campo({ nombre: "nombre", etiqueta: "Nombre de la llave", requerido: true, placeholder: "p. ej. Claude de mi computadora" })}
         ${agentes.length ? selector({ nombre: "usuario_id", etiqueta: "Para", opciones: [["", "Mi cuenta"], ...agentes.map((a) => [a.id, `${a.nombre} (agente)`] as [string, string])] }) : ""}
@@ -379,7 +386,7 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
       ${llaves.length ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
         <thead><tr><th>Nombre</th><th>Empieza con</th>${esAdmin ? h`<th>De</th>` : ""}<th>Último uso</th><th></th></tr></thead>
         <tbody>${llaves.map((k) => h`<tr>
-          <td data-label=""><b>${k.nombre}</b> ${k.revocada_en ? insignia("Anulada", "dim") : ""}</td>
+          <td data-label=""><b>${k.nombre}</b> ${k.tipo === "conector" ? insignia("Conector", "info") : ""} ${k.revocada_en ? insignia("Anulada", "dim") : k.vencida ? insignia("Vencida", "dim") : ""}</td>
           <td data-label="Empieza con" class="mono">${k.prefijo}…</td>
           ${esAdmin ? h`<td data-label="De">${k.usuario}</td>` : ""}
           <td data-label="Último uso">${cuando(k.ultimo_uso)}</td>
@@ -420,7 +427,7 @@ ajustes.post("/ajustes/cuenta/llaves", async (c) => {
   const extra = h`<section class="tarjeta" style="border-color:var(--accent);display:flex;flex-direction:column;gap:10px">
     ${aviso(`La llave «${d.nombre}» quedó creada. Cópiela ahora: no se vuelve a mostrar.`, "warn")}
     <code class="mono" style="background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--line);word-break:break-all">${d.llave}</code>
-    <p class="ayuda-texto">En Claude: Configuración › Conectores › Agregar conector personalizado, con la dirección de MCP de abajo y esta llave como «Bearer». O, en un archivo de configuración:</p>
+    <p class="ayuda-texto">Esta llave es para Claude Code u otro programa que pida una llave «Bearer»: póngala en su archivo de configuración, así. Para claude.ai no la use: agregue el conector solo con la dirección de MCP y entre con su contraseña.</p>
     <pre class="mono" style="background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--line);white-space:pre-wrap;word-break:break-all;font-size:12px">${config}</pre>
   </section>`;
   c.header("Cache-Control", "no-store");
