@@ -23,7 +23,7 @@ import {
   probarCanal,
   registrarWebhookTelegram,
 } from "../canales/conectores";
-import { MODELOS, MODELO_POR_DEFECTO } from "../bot/cerebro";
+import { MODELOS, MODELO_POR_DEFECTO, responderSaludo } from "../bot/cerebro";
 import { datoVivoEn } from "../bot/conocimiento";
 import { ajustesBot, procesarEntrante } from "../bot/motor";
 import { CRM } from "./conversaciones";
@@ -395,6 +395,28 @@ export const accionesConexiones = [
     },
   }),
   accion({
+    id: "bot.saludo",
+    modulo: "crm",
+    titulo: "Ver o cambiar el saludo del bot",
+    descripcion: "Cómo se presenta el bot cuando un cliente nuevo solo saluda («Buen día»). El saludo se devuelve solo; aquí va la presentación y la primera pregunta, sin precios ni servicios. Sin `saludo`, solo lo muestra; con texto vacío vuelve al de siempre.",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ saludo: z.string().trim().max(300).optional() }),
+    ejecutar: async (ctx, e, emp) => {
+      const a = ajustesBot(emp);
+      const saludo = e.saludo ?? a.saludo;
+      if (e.saludo !== undefined && e.saludo !== a.saludo) {
+        const m = datoVivoEn(e.saludo);
+        if (m) throw new ErrorUsuario(m, "invalido");
+        await ctx.db.batch([
+          ctx.db.prepare("UPDATE empresa SET ajustes = json_set(ajustes, '$.bot', json_patch(COALESCE(json_extract(ajustes, '$.bot'), '{}'), json_object('saludo', ?))), actualizada_en = ? WHERE id = 1").bind(e.saludo, ctx.ahora),
+          sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "saludo_bot", antes: { saludo: a.saludo }, despues: { saludo: e.saludo } }),
+        ]);
+      }
+      return { saludo, por_defecto: !saludo, ejemplo: responderSaludo({ empresa: emp.nombre, trato: a.trato, pregunta: "Buen día", saludo }) };
+    },
+  }),
+  accion({
     id: "bot.ajustes",
     modulo: "crm",
     titulo: "Ajustes del bot (trato, descripción, cerebro)",
@@ -405,6 +427,7 @@ export const accionesConexiones = [
     entrada: z.object({
       trato: z.enum(["usted", "tu"]).optional(),
       descripcion: z.string().trim().max(600).optional(),
+      saludo: z.string().trim().max(300).optional(),
       horas_callado: z.number().int().min(1).max(168).optional(),
       proveedor: z.enum(["simulado", "anthropic"]).optional(),
       modelo: z.enum(MODELOS.map((m) => m[0]) as [string, ...string[]]).optional(),
@@ -412,14 +435,15 @@ export const accionesConexiones = [
       quitar_llave: z.boolean().optional(),
     }),
     ejecutar: async (ctx, e, emp) => {
-      if (e.descripcion) {
-        const m = datoVivoEn(e.descripcion);
+      for (const t of [e.descripcion, e.saludo]) {
+        const m = t ? datoVivoEn(t) : null;
         if (m) throw new ErrorUsuario(m, "invalido");
       }
       const a = ajustesBot(emp);
       const nuevo: Record<string, unknown> = {
         trato: e.trato ?? a.trato,
         descripcion: e.descripcion ?? a.descripcion,
+        saludo: e.saludo ?? a.saludo,
         horas_callado: e.horas_callado ?? a.horas_callado,
         // Pegar una llave nueva es pedir Claude: sin esto la llave quedaba
         // guardada con el cerebro en «simulado» y el bot no usaba la IA.

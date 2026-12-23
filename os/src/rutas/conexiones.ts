@@ -8,7 +8,7 @@ import { ErrorUsuario } from "../nucleo/errores";
 import { todos } from "../nucleo/db";
 import { moduloEncendido } from "../nucleo/empresa";
 import { TIPOS_CANAL, type TipoCanal } from "../canales/conectores";
-import { MODELOS, MODELO_POR_DEFECTO } from "../bot/cerebro";
+import { MODELOS, MODELO_POR_DEFECTO, saludoPorDefecto } from "../bot/cerebro";
 import { ajustesBot } from "../bot/motor";
 
 /**
@@ -125,6 +125,7 @@ async function pantalla(c: C, extra?: Html): Promise<Response> {
         ${selector({ nombre: "trato", etiqueta: "Trato con el cliente", opciones: [["usted", "De usted"], ["tu", "De tú"]], valor: a.trato })}
         ${campo({ nombre: "horas_callado", etiqueta: "Horas que calla cuando responde una persona", tipo: "number", valor: a.horas_callado, inputmode: "numeric" })}
         ${campo({ nombre: "descripcion", etiqueta: "En una frase, qué hace su negocio", tipo: "textarea", valor: a.descripcion, ancho: true, ayuda: "El bot se presenta con esto. Sin precios: esos salen del catálogo." })}
+        ${campo({ nombre: "saludo", etiqueta: "Cómo se presenta cuando el cliente solo saluda", tipo: "textarea", valor: a.saludo, ancho: true, placeholder: saludoPorDefecto(e.nombre, a.trato), ayuda: "El bot devuelve el «Buen día» y sigue con esto. Termine con una pregunta y no ofrezca servicios todavía. Vacío: el texto de siempre." })}
         ${selector({ nombre: "proveedor", etiqueta: "Cerebro", opciones: [["simulado", "Simulado (sin IA, sin costo)"], ["anthropic", "Claude (Anthropic, con su llave)"]], valor: a.proveedor, ayuda: "El simulado contesta con las fichas tal cual y pasa a una persona lo que no sabe. Claude conversa, con su propia llave (unos pocos dólares al mes)." })}
         ${selector({ nombre: "modelo", etiqueta: "Modelo de Claude", opciones: MODELOS.map(([m, n]) => [m, n] as [string, string]), valor: a.modelo ?? MODELO_POR_DEFECTO })}
         ${campo({ nombre: "llave", etiqueta: "Llave de API de Anthropic", tipo: "password", placeholder: a.llave ? "•••••• (puesta; vacío la deja igual)" : "sk-ant-…", ancho: true, autocomplete: "off", ayuda: "Se crea en console.anthropic.com › API keys. Se guarda cifrada y nunca se vuelve a mostrar." })}
@@ -176,6 +177,7 @@ conexiones.post("/ajustes/conexiones/bot", async (c) => {
   const r = await correrAccion(c, "bot.ajustes", {
     trato: txt(b, "trato"),
     descripcion: txt(b, "descripcion") ?? "",
+    ...(txt(b, "saludo") !== undefined ? { saludo: txt(b, "saludo") } : {}),
     ...(Number.isInteger(horas) && horas > 0 ? { horas_callado: horas } : {}),
     proveedor: txt(b, "proveedor"),
     modelo: txt(b, "modelo"),

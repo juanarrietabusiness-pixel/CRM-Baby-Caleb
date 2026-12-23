@@ -74,7 +74,8 @@ export async function correrPrueba(ctx: Ctx, emp: Empresa, p: { id: string; preg
 export async function correrBanco(ctx: Ctx, emp: Empresa): Promise<{ total: number; pasaron: number; resultados: ResultadoPrueba[] }> {
   const pruebas = await todos<{ id: string; pregunta: string; debe_contener: string; no_debe_contener: string; debe_pasar: number }>(ctx.db, "SELECT id, pregunta, debe_contener, no_debe_contener, debe_pasar FROM banco_pruebas WHERE activa = 1 ORDER BY creado_en");
   const resultados: ResultadoPrueba[] = [];
-  for (const p of pruebas) resultados.push(await correrPrueba(ctx, emp, p));
+  // De a cuatro: con la IA cada una tarda unos segundos.
+  for (let i = 0; i < pruebas.length; i += 4) resultados.push(...(await Promise.all(pruebas.slice(i, i + 4).map((p) => correrPrueba(ctx, emp, p)))));
   if (resultados.length) {
     await ctx.db.batch(
       resultados.map((r) => ctx.db.prepare("UPDATE banco_pruebas SET ultimo_resultado = ?, ultima_respuesta = ?, ultimo_detalle = ?, probada_en = ? WHERE id = ?").bind(r.paso ? "paso" : "fallo", r.respuesta.slice(0, 2000), r.detalle.slice(0, 500), ctx.ahora, r.id)),
