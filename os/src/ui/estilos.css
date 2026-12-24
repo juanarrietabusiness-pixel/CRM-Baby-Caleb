@@ -287,7 +287,68 @@
   .msj-fallido { border-color: var(--bad); }
   .redactor { display: flex; gap: 8px; align-items: flex-end; }
   .redactor textarea { flex: 1; min-height: 48px; resize: vertical; }
-  .rejilla-conv { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .msj-foto { display: block; max-width: 100%; max-height: 300px; min-height: 80px; border-radius: 10px; margin-bottom: 4px; object-fit: contain; background: var(--bg); }
+  .msj-audio { width: 100%; min-width: min(100%, 15rem); height: 44px; }
+  .msj-doc { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--accent); overflow-wrap: anywhere; }
+  .msj-pago { margin: 4px 0; }
+  .msj-saliendo { opacity: 0.6; }
+
+  /* Tres columnas: la lista, el chat y el cliente. Cada una se desliza sola. */
+  main.contenido.lleno { padding: 0; gap: 0; flex: 1; min-height: 0; }
+  main.contenido.lleno > .aviso { margin: 10px 14px; }
+  .principal:has(> main.lleno) { height: 100dvh; overflow: hidden; }
+  .chat3 { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(0, 19rem); flex: 1; min-height: 0; }
+  .chat3:not(.abierta) { grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); }
+  .chat3 > * { min-width: 0; min-height: 0; }
+  .chat3-lista { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
+  .chat3-filtros { padding: 12px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--line); }
+  .chat3-filtros .buscar { display: flex; flex-wrap: nowrap; gap: 8px; width: 100%; max-width: none; }
+  .chat3-filtros .buscar input[name="q"] { flex: 1; min-width: 0; }
+  .chips-fila { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .chips-fila > * { flex: none; }
+  .chat3-lista #bandeja { flex: 1; min-height: 0; overflow-y: auto; }
+  .chat3-lista .convs { border: 0; border-radius: 0; background: none; }
+  .chat3-lista .conv[aria-current="page"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .chat3-pie { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .chat3-pie .btn { flex: 1; padding: 8px 10px; }
+  .btn[data-avisos][aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+  .chat3-centro { display: flex; flex-direction: column; }
+  .chat3-nada { align-items: center; justify-content: center; }
+  .chat3-cabeza { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  .chat3-quien { flex: 1; min-width: min(100%, 8rem); }
+  .chat3-quien > b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat3-motivo .aviso { border-radius: 0; border-width: 0 0 1px; }
+  .quien-contesta { display: flex; border: 1px solid var(--linelit); border-radius: 999px; padding: 3px; background: var(--bg); }
+  .quien-contesta button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 6px 14px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-family: var(--font-display); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .quien-contesta button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .quien-contesta form:last-child button[aria-pressed="true"] { background: var(--accent-2); color: #050d1f; }
+  .quien-contesta button[disabled] { cursor: default; }
+  .chat-caja { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .chat3 .chat { flex: 1; min-height: 0; max-height: none; border: 0; border-radius: 0; background: none; padding: 16px; overscroll-behavior: contain; }
+  .chat3 .chat > :first-child { margin-top: auto; }
+  .chat-nuevo { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 18px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+  .chat-nuevo[hidden], .sin-conexion[hidden], [data-instalar][hidden], [data-sin-leer][hidden] { display: none; }
+  .redactor-chat { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  .redactor-chat textarea { min-height: 46px; max-height: 180px; resize: none; padding: 11px 14px; font-size: 16px; line-height: 1.4; }
+  .redactor-chat .redactor .btn { width: 46px; height: 46px; padding: 0; flex: none; }
+  .ensenar { border-top: 1px solid var(--line); background: var(--panel2); max-height: 50dvh; overflow-y: auto; }
+  .ensenar > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; cursor: pointer; list-style: none; font-size: 13px; color: var(--muted); }
+  .ensenar > summary b { color: var(--accent); }
+  .ensenar > .form { padding: 4px 14px 14px; }
+  .chat3-cliente { overflow-y: auto; border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .chat3-cliente > * { flex: none; }
+  .chat3-cliente .tarjeta { padding: 14px; }
+  .form.una, .datos.una { grid-template-columns: minmax(0, 1fr); }
+  .chat3-cliente .ayuda-texto + .btn { margin-top: 10px; }
+  .plegable > summary { cursor: pointer; list-style: none; margin: 0; min-height: 32px; }
+  .plegable > summary .chev { margin-left: auto; }
+  .plegable[open] > summary { margin-bottom: 12px; }
+  .plegable[open] > summary .chev { transform: rotate(180deg); }
+  .debe b { color: var(--warn); font-size: 20px; }
+  .solo-tel, .solo-angosto { display: none; }
+  .app-grupo > summary .burbuja-n { margin-left: auto; }
+  .app-grupo > summary .burbuja-n + .chev { margin-left: 0; }
+  .sin-conexion { position: fixed; top: 0; left: 0; right: 0; z-index: 70; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: max(6px, env(safe-area-inset-top)) 12px 6px; background: var(--warn); color: #050d1f; font-weight: 700; font-size: 13px; }
   .codigo { font-family: var(--font-mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; user-select: all; }
 
   /* ── Ajustes: lista de apps a la izquierda, ajustes a la derecha ── */
@@ -442,14 +503,47 @@
   .paleta-res { max-height: 70dvh; }
   #toast-root { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .acceso .caja { padding: 22px 18px; }
-  .rejilla-conv { grid-template-columns: minmax(0, 1fr); }
   .msj { max-width: 88%; }
-  .chat { max-height: none; }
+  .chat3, .chat3:not(.abierta) { grid-template-columns: minmax(0, 1fr); }
+  .chat3.abierta .chat3-lista, .chat3-nada { display: none; }
+  .chat3:not(.abierta) { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
+  .solo-tel { display: inline-flex; }
+  /* Con una conversación abierta, el teléfono es todo del chat. */
+  body:has(.chat3.abierta) :is(.barra, .barra-inferior) { display: none; }
+  .chat3-cabeza { padding: max(8px, env(safe-area-inset-top)) 10px 8px; gap: 8px; }
+  .chat3-quien { min-width: 0; }
+  .quien-contesta { order: 9; width: 100%; }
+  .quien-contesta form { flex: 1; }
+  .quien-contesta button { width: 100%; min-height: 44px; }
+  .redactor-chat { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .chat3-cliente { position: fixed; inset: 0; z-index: 40; background: var(--bg); border: 0; padding-top: max(12px, env(safe-area-inset-top)); }
 }
+
+/* ── Pantalla mediana: los datos del cliente se abren encima, con su botón ── */
+@media (max-width: 1199px) {
+  .solo-angosto { display: inline-flex; }
+  .chat3 { grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); }
+  .chat3-cliente { display: none; }
+  .chat3.con-cliente .chat3-cliente { display: flex; }
+}
+@media (min-width: 768px) and (max-width: 1599px) {
+  .chat3-cabeza .btn .d-only { display: none; }
+  .chat3-cabeza form > .btn { width: 40px; padding: 0; }
+  .chat3-cabeza { gap: 8px; padding: 10px 12px; }
+  .chat3-quien { min-width: 5rem; }
+  .quien-contesta button { padding: 6px 10px; }
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  .chat3.con-cliente .chat3-centro { display: none; }
+}
+@media (max-width: 767px) { .chat3 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── Monitor grande: se usa todo el ancho, sin renglones larguísimos ──── */
 @media (min-width: 1600px) {
   main.contenido { padding-left: 32px; padding-right: 32px; }
   .contenido > .form, .contenido > form.tarjeta, .contenido > .tarjeta > .form { max-width: 72rem; }
   .datos { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+  .datos.una { grid-template-columns: minmax(0, 1fr); }
+  .chat3 { grid-template-columns: minmax(0, 23rem) minmax(0, 1fr) minmax(0, 25rem); }
+  .chat3 .msj { max-width: min(70%, 680px); }
 }

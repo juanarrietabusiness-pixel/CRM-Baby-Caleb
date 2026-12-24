@@ -369,7 +369,7 @@ function listaCobros(c: C, filas: FilaCobro[], conFactura = true): Html {
         <td data-label="Recibo" class="mono">${k.numero ?? "—"}</td>
         ${conFactura ? h`<td data-label="Factura" class="mono"><a class="fila-enlace" href="/facturas/${k.factura_id}">${k.factura_numero ?? ""}</a></td><td data-label="">${k.cliente}</td>` : ""}
         <td data-label="Fecha">${k.fecha}</td>
-        <td data-label="Método">${NOMBRE_METODO[k.metodo]}${k.referencia ? h` <span class="apagado mono">${k.referencia}</span>` : ""}</td>
+        <td data-label="Método">${NOMBRE_METODO[k.metodo]}${k.referencia ? h` <span class="apagado mono">${k.referencia}</span>` : ""}${k.archivo_id && rol(c) !== "vendedor" ? h` <a href="/archivos/${k.archivo_id}" target="_blank" rel="noopener" hx-boost="false">Ver comprobante</a>` : ""}</td>
         <td data-label="Monto" class="num">${formatoDinero(k.monto)}</td>
         <td data-label="Estado">${insignia(ESTADO_COBRO[k.estado][0], ESTADO_COBRO[k.estado][1])}${k.motivo ? h` <span class="apagado" style="font-size:12px">${k.motivo}</span>` : ""}</td>
         <td data-label="Quién"><span style="font-size:13px">${k.quien_propuso}${k.quien_valido ? h` → ${k.quien_valido}` : ""}</span></td>

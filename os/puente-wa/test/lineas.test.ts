@@ -1,7 +1,7 @@
 // Lo nuevo del puente del OS: varias líneas, la llave de cada contenedor, el
 // formato del OS (número o LID) y el reinicio por imagen nueva.
 import { describe, expect, it } from "vitest";
-import { bearer, deParaElOs, imagenCambio, jidParaEnviar, lineaDe, lineaValida, llaveDeContenedor, tokenEsApto } from "../src/comun";
+import { bearer, deParaElOs, entranteParaElOs, imagenCambio, jidParaEnviar, lineaDe, lineaValida, llaveDeContenedor, tokenEsApto } from "../src/comun";
 
 describe("las líneas", () => {
   it("una línea es <slug>.<id del canal>, y nada más entra", () => {
@@ -69,5 +69,17 @@ describe("la imagen nueva se toma sola, una vez", () => {
     expect(imagenCambio("aaa", "dev")).toBe(false);
     expect(imagenCambio("aaa", undefined)).toBe(false);
     expect(imagenCambio(null, "bbb")).toBe(false);
+  });
+});
+
+describe("lo que se le pasa al OS", () => {
+  it("la foto o la nota de voz viaja con el mensaje", () => {
+    const m = entranteParaElOs({ jids: ["50760000000@s.whatsapp.net"], id: "A1", texto: "", tipo: "audio", media: { clase: "audio", mime: "audio/ogg", base64: "AAAA" } }, false);
+    expect(m).toEqual({ de: "50760000000", texto: "", id: "A1", adjunto: "audio", media: { mime: "audio/ogg", base64: "AAAA" } });
+  });
+  it("si no se pudo descargar, avisa que hubo un archivo, sin inventarlo", () => {
+    const m = entranteParaElOs({ jids: ["50760000000@s.whatsapp.net"], id: "A2", tipo: "imagen" }, true);
+    expect(m).toEqual({ de: "50760000000", texto: "", id: "A2", adjunto: "imagen", desdeMi: true });
+    expect(entranteParaElOs({ jids: [], texto: "x" }, false)).toBeNull();
   });
 });
