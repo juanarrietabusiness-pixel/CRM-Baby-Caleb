@@ -22,6 +22,9 @@ export interface AjustesFacturacion {
   dias_credito: number;
   pie: string;
   datos_pago: string;
+  /** Cada mañana el sistema propone los recordatorios de lo vencido (los aprueba una persona). */
+  recordar: boolean;
+  recordar_cada: number;
 }
 
 export function ajustesVentas(e: Empresa): AjustesVentas {
@@ -30,7 +33,7 @@ export function ajustesVentas(e: Empresa): AjustesVentas {
 }
 export function ajustesFacturacion(e: Empresa): AjustesFacturacion {
   const a = (e.ajustes.facturacion ?? {}) as Partial<AjustesFacturacion>;
-  return { dias_credito: a.dias_credito ?? 15, pie: a.pie ?? "", datos_pago: a.datos_pago ?? "" };
+  return { dias_credito: a.dias_credito ?? 15, pie: a.pie ?? "", datos_pago: a.datos_pago ?? "", recordar: a.recordar ?? true, recordar_cada: a.recordar_cada ?? 7 };
 }
 
 export const accionesSistema = [
@@ -116,6 +119,8 @@ export const accionesSistema = [
       dias_credito: z.number().int().min(0).max(120).optional(),
       datos_pago: z.string().trim().max(600).optional().describe("Cómo le pagan: banco, tipo y número de cuenta, Yappy…"),
       pie: z.string().trim().max(600).optional(),
+      recordar: z.boolean().optional().describe("true: cada mañana el sistema prepara los recordatorios de lo vencido y espera a que una persona los apruebe."),
+      recordar_cada: z.number().int().min(1).max(60).optional().describe("Cuántos días esperar antes de volver a recordarle al mismo cliente."),
     }),
     ejecutar: async (ctx, e, emp) => {
       const antes = ajustesFacturacion(emp);

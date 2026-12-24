@@ -185,6 +185,7 @@ export async function cuadreBanco(db: D1Database, mes: string, saldoExtracto: nu
      FROM asiento_lineas l JOIN asientos a ON a.id = l.asiento_id
      WHERE l.cuenta = '1102' AND a.tipo = 'asiento' AND a.revertido = 0 AND l.fecha >= ? AND l.fecha <= ?
        AND NOT EXISTS (SELECT 1 FROM banco_movimientos b WHERE b.linea_id = l.id)
+       AND NOT EXISTS (SELECT 1 FROM banco_lineas b WHERE b.linea_id = l.id)
      ORDER BY l.fecha`,
     desde,
     hasta,

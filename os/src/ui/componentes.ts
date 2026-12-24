@@ -84,6 +84,12 @@ export function paginador(o: { total: number; pagina: number; porPagina: number;
   </div>`;
 }
 
+/** El título de una columna que ordena la lista al tocarlo: una vez de menor a mayor, otra al revés. */
+export function columnaOrden(clave: string, texto: string, actual: string, ruta: (orden: string) => string, clase = ""): Html {
+  const sube = actual === clave, baja = actual === `-${clave}`;
+  return h`<th class="${clase}" aria-sort="${sube ? "ascending" : baja ? "descending" : "none"}"><a class="orden" href="${ruta(sube ? `-${clave}` : clave)}" title="Ordenar por ${texto.toLowerCase()}">${texto}${sube ? ico("chevron-up", 14) : baja ? ico("chevron-down", 14) : ""}</a></th>`;
+}
+
 /** Fecha y hora en Panamá, corta. */
 export function cuando(ms: number | null | undefined): string {
   if (!ms) return "—";

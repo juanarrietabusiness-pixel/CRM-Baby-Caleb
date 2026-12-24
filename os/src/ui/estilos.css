@@ -184,6 +184,95 @@
   .solicitud-cuerpo { flex: 1 1 18rem; min-width: 0; }
   .barra-varias { position: sticky; top: 68px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 18px; }
   .barra-varias .acciones { margin-left: auto; }
+  .barra-aparece:not(:has(button:not(:disabled))) { display: none; }
+  .tabla th a.orden { display: inline-flex; align-items: center; gap: 4px; color: inherit; min-height: 32px; }
+  .tabla th a.orden:hover, .tabla th[aria-sort="ascending"] a, .tabla th[aria-sort="descending"] a { color: var(--accent); }
+  .tabla .marca { width: 44px; }
+  .ver-todas { margin-left: auto; font-size: 13px; color: var(--accent); }
+  .tabla td a.mono, .tabla td .mono { white-space: nowrap; }
+  details.tarjeta:not([open]) { padding-top: 6px; padding-bottom: 6px; }
+  details.tarjeta > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+  .rojo { color: var(--bad); font-weight: 600; }
+  .contadores.tres { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+
+  /* Lista a la izquierda, lo escogido a la derecha (pantalla ancha) */
+  .lista-lado { display: grid; gap: 14px; align-items: start; }
+  .lista-lado.abierta { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .lista-lado.abierta .extra { display: none; }
+  .lista-lado tr[aria-selected="true"] td { background: var(--accent-soft); }
+  .lado { position: sticky; top: 68px; max-height: calc(100dvh - 84px); overflow-y: auto; background: var(--bg); border: 1px solid var(--linelit); border-radius: 14px; padding: 0 14px 14px; }
+  .lado[aria-busy="true"] { opacity: 0.6; }
+  .lado-barra { position: sticky; top: 0; z-index: 11; display: flex; justify-content: space-between; gap: 8px; background: var(--bg); padding: 10px 0; }
+  .lado-cuerpo { display: flex; flex-direction: column; gap: 14px; }
+  .lado-cuerpo .extra { display: revert; }
+
+  /* Facturar en tres preguntas, con la factura dibujada al lado */
+  .facturar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .facturar-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .paso h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+  .paso .err { display: block; margin-top: 8px; color: var(--bad); font-size: 13px; }
+  .tarjeta form.buscar { flex-wrap: nowrap; max-width: none; }
+  .paso-n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 14px; }
+  .combo { position: relative; }
+  .combo-lista { position: absolute; z-index: 30; top: 100%; left: 0; right: 0; margin-top: 4px; background: var(--panel2); border: 1px solid var(--linelit); border-radius: 12px; padding: 6px; max-height: 340px; overflow-y: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+  .combo-op { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 8px; text-align: left; }
+  .combo-op span { color: var(--muted); font-size: 13px; }
+  .combo-op:hover, .combo-op[aria-selected="true"] { background: var(--raise); }
+  .combo-nuevo { color: var(--accent); justify-content: flex-start; align-items: center; }
+  .combo-titulo { display: block; padding: 6px 12px; font-size: 12px; color: var(--dim); }
+  .cliente-nuevo { margin-top: 12px; }
+  .cliente-nuevo[hidden] { display: none; }
+  .rapida-filas { display: flex; flex-direction: column; gap: 12px; }
+  .rapida-linea { display: grid; grid-template-columns: minmax(0, 1fr) 84px 120px 44px; gap: 10px; align-items: end; }
+  .segmentos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .segmentos input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .segmentos label { position: relative; cursor: pointer; }
+  .segmentos span { display: flex; flex-direction: column; justify-content: center; min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .segmentos small { color: var(--muted); font-size: 12px; }
+  .segmentos input:checked + span { border-color: var(--accent); background: var(--accent-soft); }
+  .segmentos input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .facturar-pie { position: sticky; bottom: 0; z-index: 12; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 12px 18px; background: var(--panel); border: 1px solid var(--linelit); border-radius: 14px; }
+  .facturar-total { display: flex; align-items: baseline; gap: 10px; }
+  .facturar-total b { font-family: var(--font-display); font-size: 26px; }
+  .facturar-doc { position: sticky; top: 68px; max-height: calc(100dvh - 84px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .listo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-color: var(--ok); }
+  .listo > div:first-child { display: flex; align-items: center; gap: 12px; color: var(--ok); }
+  .listo b, .listo .ayuda-texto { display: block; }
+  .listo b { color: var(--cream); font-size: 16px; }
+  .mensaje-vista { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 10px; padding: 12px; }
+
+  /* Mi dinero */
+  .seccion { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .seccion .n { font-size: 13px; background: var(--raise); border-radius: 99px; padding: 2px 10px; }
+  .movimiento { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 14px 18px; }
+  .mov-monto { flex: 0 0 8.5rem; display: flex; flex-direction: column; }
+  .mov-monto b { font-family: var(--font-display); font-size: 20px; color: var(--ok); }
+  .mov-monto b.sale { color: var(--cream); }
+  .mov-que { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+  .mov-sugerencia { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; color: var(--muted); }
+  .mov-sugerencia svg { flex: none; margin-top: 3px; }
+  .mov-sugerencia.alta { color: var(--cream); }
+  .mov-sugerencia.alta svg { color: var(--ok); }
+  .mov-sugerencia small { display: block; color: var(--muted); font-size: 12px; }
+  .mov-sugerencia a { text-decoration: underline; text-underline-offset: 2px; }
+  .movimiento form.acciones { flex: 0 1 auto; }
+  .movimiento select { width: auto; max-width: 15rem; }
+  .mov-opcion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+  .subir { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .zona { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 26px 18px; border: 2px dashed var(--linelit); border-radius: 14px; cursor: pointer; }
+  .zona input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .zona:hover, .zona.encima, .zona:focus-within { border-color: var(--accent); background: var(--accent-soft); }
+  .zona.lista { border-style: solid; border-color: var(--ok); }
+  .lista-escoger { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .lista-escoger label { min-height: 48px; padding: 6px 12px; border-top: 1px solid var(--line); }
+  .lista-escoger label:first-child { border-top: 0; }
+  .lista-escoger label > b { margin-left: auto; }
+  .lista-facturas { display: flex; flex-direction: column; }
+  .lista-facturas li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); }
+  .lista-facturas li:first-child { border-top: 0; }
+  .lista-facturas a { flex: 1; min-width: 0; }
+  .resumen-datos { margin: 12px 0; }
+
   .detalle-solicitud { padding: 8px 0; overflow-wrap: anywhere; }
 
   /* ── Se está guardando / viene en camino ─────────────────── */
@@ -546,4 +635,20 @@
   .datos.una { grid-template-columns: minmax(0, 1fr); }
   .chat3 { grid-template-columns: minmax(0, 23rem) minmax(0, 1fr) minmax(0, 25rem); }
   .chat3 .msj { max-width: min(70%, 680px); }
+}
+
+/* Facturar: en pantallas medianas y en el teléfono, una sola columna */
+@media (max-width: 1099px) {
+  .facturar { grid-template-columns: minmax(0, 1fr); }
+  .facturar-doc { position: static; max-height: none; }
+}
+@media (max-width: 767px) {
+  .rapida-linea { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .rapida-que { grid-column: 1 / -1; }
+  .segmentos span { padding: 8px; }
+  .facturar-pie { bottom: calc(64px + env(safe-area-inset-bottom)); padding: 10px 14px; }
+  .facturar-otros .btn { flex: 1 1 auto; }
+  .movimiento .acciones, .movimiento .acciones form, .movimiento .acciones .btn { flex: 1 1 auto; }
+  .tablecards td.marca { justify-content: flex-start; width: auto; }
+  .contadores.tres { grid-template-columns: minmax(0, 1fr); }
 }

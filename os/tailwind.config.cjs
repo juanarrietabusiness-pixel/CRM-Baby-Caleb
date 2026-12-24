@@ -1,6 +1,8 @@
 /** Tailwind solo aporta utilidades de maquetación; los colores son los tokens de src/ui/estilos.css. */
 module.exports = {
   content: ["./src/**/*.ts", "./public/os.js"],
+  // Clases que se arman con una variable (`ins-${tono}`): Tailwind no las ve en el código.
+  safelist: ["ins-acento", "ins-ok", "ins-warn", "ins-bad", "ins-info", "ins-dim", "ins-naranja", "aviso-bad", "aviso-ok", "aviso-warn", "aviso-info"],
   corePlugins: { preflight: true },
   theme: {
     extend: {

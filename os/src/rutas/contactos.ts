@@ -1,13 +1,15 @@
 import { Hono } from "hono";
 import type { App, C, Cuerpo } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, lista, marcado, paginaDe, txt } from "./comun";
-import { h, ico, type Html } from "../ui/html";
+import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, cambioVista, campo, casilla, hilo, insignia, inteligentes, paginador, selector, vacio, type NotaHilo } from "../ui/componentes";
+import { aviso, cambioVista, campo, casilla, columnaOrden, cuando, hilo, insignia, inteligentes, paginador, selector, vacio, type NotaHilo } from "../ui/componentes";
 import type { Contacto, FiltroContactos } from "../acciones/contactos";
 import { celularBonito } from "../nucleo/formatos";
 import { todos, uno } from "../nucleo/db";
-import { exigirModulo } from "../nucleo/empresa";
+import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
+import { formatoDinero } from "../nucleo/dinero";
+import { insigniaFactura } from "./facturas";
 import { interruptorSinBot } from "../ui/sinbot";
 
 export const contactos = new Hono<App>();
@@ -49,6 +51,7 @@ function filtroDe(c: C): FiltroContactos {
   return {
     ...(c.req.query("q") ? { texto: c.req.query("q")!.slice(0, 100) } : {}),
     filtro,
+    ...(["nombre", "-nombre", "recientes", "debe", "-debe"].includes(c.req.query("orden") ?? "") ? { orden: c.req.query("orden") as FiltroContactos["orden"] } : {}),
     ...(c.req.query("etiqueta") ? { etiqueta: c.req.query("etiqueta")!.slice(0, 40) } : {}),
   };
 }
@@ -58,6 +61,7 @@ function consulta(f: FiltroContactos, extra: Record<string, string> = {}): strin
   if (f.filtro && f.filtro !== "todos") p.set("f", f.filtro);
   if (f.texto) p.set("q", f.texto);
   if (f.etiqueta) p.set("etiqueta", f.etiqueta);
+  if (f.orden) p.set("orden", f.orden);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   const s = p.toString();
   return s ? `?${s}` : "";
@@ -65,6 +69,12 @@ function consulta(f: FiltroContactos, extra: Record<string, string> = {}): strin
 
 function chipsEtiquetas(etiquetas: string[]): Html {
   return h`${etiquetas.map((e) => h`<span class="insignia ins-dim">${e}</span> `)}`;
+}
+
+async function deudaDe(db: D1Database, ids: string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const filas = await todos<{ id: string; s: number }>(db, `SELECT contacto_id AS id, SUM(total - pagado - acreditado) AS s FROM facturas WHERE estado = 'publicada' AND tipo = 'factura' AND contacto_id IN (${ids.map(() => "?").join(",")}) GROUP BY contacto_id`, ...ids);
+  return new Map(filas.map((f) => [f.id, f.s]));
 }
 
 // ── Lista / tablero ──────────────────────────────────────────────────────
@@ -109,17 +119,20 @@ contactos.get("/contactos", async (c) => {
       </a>`,
     )}</div>`;
   } else {
-    cuerpoLista = h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-      <thead><tr><th>Nombre</th><th>Celular</th><th>Correo</th><th>Es</th><th>Etiquetas</th></tr></thead>
+    const debe = await deudaDe(c.get("db"), datos.filas.map((x) => x.id));
+    const th = (k: string, t: string, clase = "") => columnaOrden(k, t, f.orden === "nombre" || !f.orden ? "nombre" : f.orden, (o) => `/contactos${consulta({ ...f, orden: o as FiltroContactos["orden"] })}`, clase);
+    cuerpoLista = h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+      <thead><tr>${th("nombre", "Nombre")}${th("-debe", "Debe", "num")}<th>Celular</th><th class="extra">Correo</th><th class="extra">Es</th><th class="extra">Etiquetas</th></tr></thead>
       <tbody>${datos.filas.map(
         (x) => h`<tr>
           <td data-label=""><a class="fila-enlace" href="/contactos/${x.id}">${x.nombre}</a>${x.nombre_confirmado ? "" : h` <span class="apagado" title="Nombre sin confirmar">${ico("circle-help", 14)}</span>`}</td>
+          <td data-label="Debe" class="num">${debe.get(x.id) ? formatoDinero(debe.get(x.id)!) : "—"}</td>
           <td data-label="Celular" class="mono">${celularBonito(x.celular) || "—"}</td>
-          <td data-label="Correo">${x.correo ?? "—"}</td>
-          <td data-label="Es">${x.es_cliente ? insignia("Cliente", "acento") : ""} ${x.es_proveedor ? insignia("Proveedor", "naranja") : ""}${!x.es_cliente && !x.es_proveedor ? h`<span class="apagado">Contacto</span>` : ""}</td>
-          <td data-label="Etiquetas">${chipsEtiquetas(x.etiquetas ?? [])}</td>
+          <td data-label="Correo" class="extra">${x.correo ?? "—"}</td>
+          <td data-label="Es" class="extra">${x.es_cliente ? insignia("Cliente", "acento") : ""} ${x.es_proveedor ? insignia("Proveedor", "naranja") : ""}${!x.es_cliente && !x.es_proveedor ? h`<span class="apagado">Contacto</span>` : ""}</td>
+          <td data-label="Etiquetas" class="extra">${chipsEtiquetas(x.etiquetas ?? [])}</td>
         </tr>`,
-      )}</tbody></table></div>`;
+      )}</tbody></table></div></div>`;
   }
 
   const guardar = h`<details class="tarjeta">
@@ -279,6 +292,12 @@ contactos.post("/contactos/nuevo", async (c) => {
   return html(c, pagina(marco, { titulo: "Nuevo contacto", activo: "contactos", ruta: "/contactos/nuevo", migas: [{ etiqueta: "Contactos", ruta: "/contactos" }, { etiqueta: "Nuevo" }], cuerpo }), 422);
 });
 
+interface Resumen {
+  debe: number; debe_texto: string; vencido: number; vencido_texto: string; facturado_texto: string; total_facturas: number; ultima_factura: string | null;
+  facturas: { id: string; numero: string | null; estado: string; tipo: string; fecha: string; vence: string; total: number; saldo: number; estado_pago: "pagada" | "parcial" | "pendiente" | "vencida" | "na" }[];
+  ultimo_recordatorio: number | null; conversacion: { id: string } | null; igualas_activas: number;
+}
+
 // ── Ficha ────────────────────────────────────────────────────────────────
 async function vecinos(db: D1Database, x: Contacto): Promise<{ anterior?: string; siguiente?: string; pos: number; total: number }> {
   const ant = await uno<{ id: string }>(db, "SELECT id FROM contactos WHERE archivado = ? AND (nombre COLLATE NOCASE < ? COLLATE NOCASE OR (nombre COLLATE NOCASE = ? COLLATE NOCASE AND id < ?)) ORDER BY nombre COLLATE NOCASE DESC, id DESC LIMIT 1", x.archivado, x.nombre, x.nombre, x.id);
@@ -296,13 +315,21 @@ async function ficha(c: C, x: Contacto, errores?: Record<string, string>, valore
   const tareas = notas.filter((n) => n.tipo === "tarea" && !n.hecha).length;
   const v = await vecinos(db, x);
   const puedeBitacora = ["contador", "gerencia", "administrador"].includes(marco.usuario.rol);
+  const conFacturas = moduloEncendido(marco.empresa, "facturacion");
+  const r = conFacturas ? datosDe<Resumen>(await correrAccion(c, "contactos.resumen", { id: x.id })) : null;
+  const factura = ["vendedor", "caja", "gerencia", "administrador"].includes(marco.usuario.rol) && conFacturas && !x.archivado;
+  const deben = r?.facturas.filter((f) => f.estado === "publicada" && f.tipo === "factura" && f.saldo > 0) ?? [];
   const cabeza = h`<div class="ficha-cabeza">
     <div class="acciones">
-      ${x.archivado ? insignia("Archivado", "dim") : ""}
-      ${x.es_cliente ? insignia("Cliente", "acento") : ""}${x.es_proveedor ? insignia("Proveedor", "naranja") : ""}
+      ${factura ? h`<a class="btn btn-primario" href="/facturas/nueva?contacto=${x.id}">${ico("receipt-text", 16)} Facturar</a>` : ""}
+      ${factura && deben.length ? h`<a class="btn" href="${deben.length === 1 ? `/facturas/${deben[0]!.id}#cobrar` : `/facturas?vista=por_cobrar&q=${encodeURIComponent(x.nombre)}`}">${ico("banknote", 16)} Cobrar</a>` : ""}
+      ${factura && r?.vencido ? h`<a class="btn" href="/facturas/recordar?contacto=${x.id}">${ico("bell", 16)} Recordar pago</a>` : ""}
+      ${r?.conversacion && moduloEncendido(marco.empresa, "crm") ? h`<a class="btn" href="/conversaciones/${r.conversacion.id}">${ico("messages-square", 16)} Ver el chat</a>` : ""}
       ${x.celular ? h`<a class="btn" href="https://wa.me/${x.celular}" target="_blank" rel="noopener">${ico("message-circle", 16)} WhatsApp</a>` : ""}
       ${x.correo ? h`<a class="btn" href="mailto:${x.correo}">${ico("mail", 16)} Correo</a>` : ""}
       <form method="post" action="/contactos/${x.id}/archivar"><input type="hidden" name="archivar" value="${x.archivado ? "0" : "1"}"><button class="btn">${ico(x.archivado ? "archive-restore" : "archive", 16)} ${x.archivado ? "Recuperar" : "Archivar"}</button></form>
+      ${x.archivado ? insignia("Archivado", "dim") : ""}
+      ${x.es_cliente ? insignia("Cliente", "acento") : ""}${x.es_proveedor ? insignia("Proveedor", "naranja") : ""}
     </div>
     <div class="paginar" aria-label="Contacto ${v.pos} de ${v.total}">
       <span>${v.pos} / ${v.total}</span>
@@ -318,9 +345,21 @@ async function ficha(c: C, x: Contacto, errores?: Record<string, string>, valore
   const sinBot = h`<section class="tarjeta" aria-labelledby="t-sin-bot"><div class="tarjeta-titulo" id="t-sin-bot">${ico("bot-off", 18)} Bot</div>
     ${interruptorSinBot(`/contactos/${x.id}/sin-bot`, { sin_bot: x.sin_bot === 1, etiquetas: x.etiquetas_sin_bot ?? [] })}
   </section>`;
-  const cuerpo = h`${cabeza}${botones}
-    ${sinBot}
-    ${formContacto({ accionUrl: `/contactos/${x.id}`, v: { ...x, ...(valores ?? {}) }, ...(errores ? { errores } : {}), nuevo: false })}
+  const deUnVistazo = r && (x.es_cliente || r.total_facturas)
+    ? h`<div class="contadores tres">
+        <div class="contador"><span class="que">Debe</span><span class="num">${r.debe_texto}</span><span class="ayuda-texto">${r.vencido ? h`<b class="rojo">${r.vencido_texto} vencido</b>${r.ultimo_recordatorio ? ` · se le recordó ${cuando(r.ultimo_recordatorio)}` : ""}` : r.debe ? "Todavía no vence" : "Está al día"}</span></div>
+        <div class="contador"><span class="que">Facturado este año</span><span class="num">${r.facturado_texto}</span><span class="ayuda-texto">${r.total_facturas} factura${r.total_facturas === 1 ? "" : "s"} en total${r.igualas_activas ? ` · ${r.igualas_activas} iguala${r.igualas_activas === 1 ? "" : "s"} al mes` : ""}</span></div>
+        <div class="contador"><span class="que">Última factura</span><span class="num">${r.ultima_factura ? r.ultima_factura.slice(8, 10) + "/" + r.ultima_factura.slice(5, 7) : "—"}</span><span class="ayuda-texto">${r.ultima_factura ?? "Todavía ninguna"}</span></div>
+      </div>
+      ${r.facturas.length ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("receipt-text", 18)} Facturas <a class="ver-todas" href="/facturas?q=${encodeURIComponent(x.nombre)}">Ver todas</a></div>
+        <ul class="lista-facturas">${r.facturas.map((f) => h`<li><a href="/facturas/${f.id}"><span class="mono">${f.numero ?? "Borrador"}</span> <span class="apagado">${f.fecha}</span></a>${insigniaFactura(f)}<b class="mono">${formatoDinero(f.estado === "publicada" && f.saldo > 0 && f.tipo === "factura" ? f.saldo : f.total)}</b></li>`)}</ul></section>` : ""}`
+    : "";
+  const datos = [["Celular", celularBonito(x.celular)], ["Correo", x.correo], ["RUC o cédula", x.ruc ? `${x.ruc}${x.dv ? ` DV ${x.dv}` : ""}` : ""], ["Dirección", x.direccion], ["Etiquetas", (x.etiquetas ?? []).join(", ")]].filter(([, v]) => v);
+  const cuerpo = h`${cabeza}${deUnVistazo}
+    <details class="tarjeta" id="editar" ${errores ? raw("open") : ""}><summary>${ico("pencil", 16)} Editar sus datos</summary>
+      ${datos.length ? h`<dl class="datos resumen-datos">${datos.map(([k, v]) => h`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>` : ""}
+      ${formContacto({ accionUrl: `/contactos/${x.id}`, v: { ...x, ...(valores ?? {}) }, ...(errores ? { errores } : {}), nuevo: false })}</details>
+    ${sinBot}${botones}
     ${hilo("contacto", x.id, notas, `/contactos/${x.id}`)}`;
   return pagina(marco, { titulo: x.nombre, activo: "contactos", ruta: `/contactos/${x.id}`, migas: [{ etiqueta: "Contactos", ruta: "/contactos" }, { etiqueta: x.nombre }], cuerpo });
 }

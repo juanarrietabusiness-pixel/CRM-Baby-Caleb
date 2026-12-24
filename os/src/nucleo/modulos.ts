@@ -69,6 +69,8 @@ export const MODULOS: readonly Modulo[] = [
       { etiqueta: "Cobros", ruta: "/cobros" },
       { etiqueta: "Notas de crédito", ruta: "/facturas?vista=notas_credito" },
       { etiqueta: "Quién debe", ruta: "/facturas/por-cobrar" },
+      { etiqueta: "Recordar pagos", ruta: "/facturas/recordar" },
+      { etiqueta: "Repetir", ruta: "/facturas/repetir" },
     ],
   },
   {
@@ -105,6 +107,7 @@ export const MODULOS: readonly Modulo[] = [
     id: "contabilidad", nombre: "Contabilidad", icono: "landmark", descripcion: "Se lleva sola: estados, banco y su cuadre, ITBMS y renta del año.",
     fase: 2, disponible: true, porDefecto: true,
     menu: [
+      { etiqueta: "Mi dinero", ruta: "/dinero" },
       { etiqueta: "Resumen", ruta: "/contabilidad" },
       { etiqueta: "Banco", ruta: "/contabilidad/banco" },
       { etiqueta: "Cuadre con el banco", ruta: "/contabilidad/cuadre" },
