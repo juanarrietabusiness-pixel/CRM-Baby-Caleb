@@ -178,6 +178,7 @@ function redaccion(texto: string, ctx: Contexto): string[] {
   const res: string[] = [];
   const articulos = ctx.articulos ?? [];
   if (/\b(con|sin) (o|y|ni) (con|sin) (el )?ITBMS\b/i.test(texto) && articulos.every((a) => a.precio === a.con_impuesto)) res.push("Dice «con o sin ITBMS»: los precios no llevan ITBMS, diga solo «sin ITBMS».");
+  if (/(?:\.{3}|…)\s*(?:perd[oó]n|disculpe|digo)\b|\bdon't\b/i.test(texto)) res.push("Se corrige a sí misma a media frase: escríbala limpia, de una vez.");
   const anuncio = /\b(dos|tres|cuatro|cinco|[2-5])\s+(?:\w+\s+)?(opciones|alternativas|planes|estrategias|servicios|caminos)\b/i.exec(texto);
   if (anuncio) {
     const dice = NUMERO[anuncio[1]!.toLowerCase()]!;
@@ -188,9 +189,9 @@ function redaccion(texto: string, ctx: Contexto): string[] {
   return res;
 }
 
-/** «Don o doña» no se dice: si no se sabe el nombre, basta con «usted». */
+/** «Don o doña» no se dice, ni «Con gusto, usted.»: si no se sabe el nombre, no se le llama de ninguna forma. */
 export function limpiarTrato(texto: string): string {
-  const r = texto.replace(/,?[ \t]*\b(?:don\s*(?:\/|o)\s*do[ñn]a|do[ñn]a\s*(?:\/|o)\s*don)(?![a-zñáéíóú])/gi, "");
+  const r = texto.replace(/,?[ \t]*\b(?:don\s*(?:\/|o)\s*do[ñn]a|do[ñn]a\s*(?:\/|o)\s*don)(?![a-zñáéíóú])/gi, "").replace(/^((?:con (?:mucho )?gusto|claro(?: que sí)?|por supuesto|buen día|buen[ao]s \p{L}+|hola)), usted(?=[.,:!])/iu, "$1");
   return r === texto ? texto : r.replace(/^[\s,]+/, "").replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }
 

@@ -133,10 +133,11 @@ export function sistema(e: EntradaCerebro): string {
     "Use SOLO la información de <conocimiento> y <datos_vivos>. Los precios y la disponibilidad salen únicamente de <datos_vivos>: nunca invente ni redondee un monto, y escríbalos tal como aparecen ahí. Si un precio dice «desde», diga «desde».",
     "Si preguntan un total, sume los precios exactos de <datos_vivos> y muestre la cuenta (por ejemplo: A + B = total). Un monto que escribió el cliente es su presupuesto: puede repetirlo como tal, pero nunca como precio nuestro ni dentro de una suma.",
     "Si un precio no lleva ITBMS, diga «sin ITBMS» y nada más. Si anuncia una cantidad de opciones, nombre exactamente esa cantidad.",
-    "Si no sabe el nombre del cliente, use solo «usted»: nunca «don o doña» ni «señor o señora».",
+    // En positivo a propósito: al nombrarle lo que no debe decir, el modelo pequeño lo empezaba a escribir.
+    "Empiece directo por la respuesta, sin llamar al cliente de ninguna forma si no sabe su nombre.",
     "Si el cliente solo saluda, salude, preséntese como el asistente y haga una pregunta; no ofrezca servicios todavía.",
     "Nunca confirme un pago, nunca diga que un pedido salió o llega en una fecha, nunca ofrezca descuentos ni diga que cambió un documento: eso lo hace una persona.",
-    `Si no sabe la respuesta, si el cliente ya decidió comprar o pagar, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. Preguntar un precio, un total o qué plan conviene NO es motivo para pasar: contéstelo usted.`,
+    `Si no sabe la respuesta, si el cliente pregunta cómo pagar o confirma la compra, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. Si pregunta un precio, un total, qué incluye o qué plan le conviene, contéstelo usted sin ${MARCA_PERSONA} y termine con una pregunta, aunque diga que quiere el plan.`,
     e.siempre.length ? `Reglas de la empresa:\n- ${e.siempre.join("\n- ")}` : "",
     e.pasarSi.length ? `Pase a una persona (${MARCA_PERSONA}) cuando: ${e.pasarSi.join("; ")}.` : "",
   ]
