@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { FichaEncontrada } from "./conocimiento";
 import { palabrasDe, sinTildes } from "./conocimiento";
+import { formatoDinero } from "../nucleo/dinero";
 
 /**
  * El cerebro del bot: recibe la pregunta con lo que el motor ya juntó (fichas
@@ -22,6 +23,8 @@ export interface DatoVivo {
   precio: number;
   con_impuesto: number;
   disponible: boolean;
+  /** El catálogo dice que es un precio «desde» (se cotiza según el alcance). */
+  desde?: boolean;
 }
 
 export interface EntradaCerebro {
@@ -32,6 +35,12 @@ export interface EntradaCerebro {
   pregunta: string;
   fichas: FichaEncontrada[];
   datos: DatoVivo[];
+  /** El resto del catálogo, si es corto: para sumar, comparar y recomendar sin inventar. */
+  catalogo?: DatoVivo[];
+  /** Cómo se presenta el bot cuando el cliente solo saluda. */
+  saludo?: string;
+  /** La respuesta que la guardia no dejó pasar, y por qué. */
+  correccion?: { texto: string; motivos: string[] };
   siempre: string[];
   pasarSi: string[];
 }
@@ -56,9 +65,25 @@ export const MODELOS = [
   ["claude-haiku-5-5", "Claude Haiku 5.5 (el más económico)"],
 ] as const;
 
-export const dinero = (c: number) => `$${(c / 100).toFixed(2)}`;
+export const dinero = (c: number) => formatoDinero(c);
 const PRECIO = /\b(precio|precios|cu[aá]nto|cuesta|cuestan|costo|vale|valen|tarifa|cobran|sale en)\b/i;
-const SALUDO = /^\s*(hola|buen[oa]s?( d[ií]as| tardes| noches)?|saludos|qu[eé] tal)\b[\s!.,]*$/i;
+const SALUDO = /^(hola|holi|hello|hi|buen dia|buenos dias|buenas tardes|buenas noches|buenas|saludos|que tal|como estan?|como esta usted|bendiciones|feliz dia|feliz tarde)( (hola|buen dia|buenos dias|buenas tardes|buenas noches|buenas|saludos|que tal|como estan?|como esta usted|bendiciones))*$/;
+
+/** ¿El mensaje es solo un saludo («Buen día», «Hola, buenas tardes 👋»)? */
+export function esSaludo(pregunta: string): boolean {
+  return SALUDO.test(sinTildes(pregunta).replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim());
+}
+
+export function saludoPorDefecto(empresa: string, trato: "usted" | "tu"): string {
+  return `Soy el asistente de ${empresa || "la empresa"}. ¿En qué ${trato === "usted" ? "le" : "te"} puedo ayudar?`;
+}
+
+/** Devuelve el saludo como lo mandó el cliente y se presenta. Nada de ofrecer servicios todavía. */
+export function responderSaludo(e: Pick<EntradaCerebro, "empresa" | "trato" | "pregunta" | "saludo">): string {
+  const t = sinTildes(e.pregunta);
+  const eco = /buen(os)? dias?/.test(t) ? "¡Buen día!" : /buenas tardes/.test(t) ? "¡Buenas tardes!" : /buenas noches/.test(t) ? "¡Buenas noches!" : "¡Hola!";
+  return `${eco} ${e.saludo?.trim() || saludoPorDefecto(e.empresa, e.trato)}`;
+}
 
 /** ¿El cliente pide algo que, por regla de la empresa, va directo a una persona? */
 export function tocaPersona(pregunta: string, pasarSi: string[]): string | null {
@@ -73,15 +98,14 @@ export function tocaPersona(pregunta: string, pasarSi: string[]): string | null 
 }
 
 function frasePrecio(d: DatoVivo, trato: "usted" | "tu"): string {
+  if (!d.precio) return `${d.nombre}: se cotiza según lo que necesite.`;
   const impuesto = d.con_impuesto !== d.precio ? ` (${dinero(d.con_impuesto)} con ITBMS)` : "";
   const no = d.disponible ? "" : trato === "usted" ? " Por ahora no lo tenemos disponible; si gusta, le aviso cuando vuelva." : " Por ahora no está disponible.";
-  return `${d.nombre}: ${dinero(d.precio)}${impuesto}.${no}`;
+  return `${d.nombre}: ${d.desde ? "desde " : ""}${dinero(d.precio)}${impuesto}.${no}`;
 }
 
 export function pensarSimulado(e: EntradaCerebro): SalidaCerebro {
-  if (SALUDO.test(e.pregunta)) {
-    return { texto: `¡Hola! Gracias por escribir a ${e.empresa}. ¿En qué le puedo ayudar?`, pasar: false, sabia: true };
-  }
+  if (esSaludo(e.pregunta)) return { texto: responderSaludo(e), pasar: false, sabia: true };
   const persona = tocaPersona(e.pregunta, e.pasarSi);
   if (persona) return { texto: "Con gusto. Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: persona, sabia: true };
 
@@ -101,14 +125,18 @@ export function pensarSimulado(e: EntradaCerebro): SalidaCerebro {
 
 const MARCA_PERSONA = "[PERSONA]";
 
-function sistema(e: EntradaCerebro): string {
+export function sistema(e: EntradaCerebro): string {
   const trato = e.trato === "usted" ? "Hable siempre de usted, nunca tutee." : "Tutee con respeto.";
   return [
     `Usted atiende por chat a los clientes de ${e.empresa}. ${e.descripcion}`.trim(),
     `${trato} Responda corto (2 a 4 frases), claro y amable, en español de Panamá, sin markdown.`,
-    "Use SOLO la información de <conocimiento> y <datos_vivos>. Los precios y la disponibilidad salen únicamente de <datos_vivos>: nunca invente ni redondee un monto.",
+    "Use SOLO la información de <conocimiento> y <datos_vivos>. Los precios y la disponibilidad salen únicamente de <datos_vivos>: nunca invente ni redondee un monto, y escríbalos tal como aparecen ahí. Si un precio dice «desde», diga «desde».",
+    "Si preguntan un total, sume los precios exactos de <datos_vivos> y muestre la cuenta (por ejemplo: A + B = total). Un monto que escribió el cliente es su presupuesto: puede repetirlo como tal, pero nunca como precio nuestro ni dentro de una suma.",
+    "Si un precio no lleva ITBMS, diga «sin ITBMS» y nada más. Si anuncia una cantidad de opciones, nombre exactamente esa cantidad.",
+    "Si no sabe el nombre del cliente, use solo «usted»: nunca «don o doña» ni «señor o señora».",
+    "Si el cliente solo saluda, salude, preséntese como el asistente y haga una pregunta; no ofrezca servicios todavía.",
     "Nunca confirme un pago, nunca diga que un pedido salió o llega en una fecha, nunca ofrezca descuentos ni diga que cambió un documento: eso lo hace una persona.",
-    `Si no sabe la respuesta, si el cliente quiere comprar, negociar, pagar o hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve.`,
+    `Si no sabe la respuesta, si el cliente ya decidió comprar o pagar, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. Preguntar un precio, un total o qué plan conviene NO es motivo para pasar: contéstelo usted.`,
     e.siempre.length ? `Reglas de la empresa:\n- ${e.siempre.join("\n- ")}` : "",
     e.pasarSi.length ? `Pase a una persona (${MARCA_PERSONA}) cuando: ${e.pasarSi.join("; ")}.` : "",
   ]
@@ -116,10 +144,16 @@ function sistema(e: EntradaCerebro): string {
     .join("\n\n");
 }
 
-function contexto(e: EntradaCerebro): string {
+export function contexto(e: EntradaCerebro): string {
   const fichas = e.fichas.map((f) => `<ficha titulo="${f.titulo.replace(/"/g, "'")}">\n${f.contenido}\n</ficha>`).join("\n");
-  const datos = e.datos.map((d) => `- ${d.nombre} (${d.tipo}): ${dinero(d.precio)} sin ITBMS, ${dinero(d.con_impuesto)} con ITBMS; ${d.disponible ? "disponible" : "NO disponible"}`).join("\n");
-  return `<conocimiento>\n${fichas || "(no hay fichas sobre esto)"}\n</conocimiento>\n<datos_vivos>\n${datos || "(no se consultó ningún producto)"}\n</datos_vivos>`;
+  const linea = (d: DatoVivo) => {
+    const desde = d.desde ? "desde " : "";
+    const precio = !d.precio ? "se cotiza (no dé un monto)" : d.con_impuesto === d.precio ? `${desde}${dinero(d.precio)} sin ITBMS` : `${desde}${dinero(d.precio)} sin ITBMS, ${dinero(d.con_impuesto)} con ITBMS`;
+    return `- ${d.nombre} (${d.tipo}): ${precio}; ${d.disponible ? "disponible" : "NO disponible"}`;
+  };
+  const datos = e.datos.map(linea).join("\n");
+  const resto = e.catalogo?.length ? `\nResto del catálogo (úselo solo si hace falta para la respuesta):\n${e.catalogo.map(linea).join("\n")}` : "";
+  return `<conocimiento>\n${fichas || "(no hay fichas sobre esto)"}\n</conocimiento>\n<datos_vivos>\n${datos || "(la pregunta no nombra ningún producto)"}${resto}\n</datos_vivos>`;
 }
 
 export async function pensarConClaude(e: EntradaCerebro, cfg: ConfigCerebro): Promise<SalidaCerebro> {
@@ -136,6 +170,10 @@ export async function pensarConClaude(e: EntradaCerebro, cfg: ConfigCerebro): Pr
   const ultimo = mensajes.at(-1);
   if (ultimo?.role === "user") ultimo.content = pregunta;
   else mensajes.push({ role: "user", content: pregunta });
+  if (e.correccion) {
+    mensajes.push({ role: "assistant", content: e.correccion.texto });
+    mensajes.push({ role: "user", content: `[Revisión interna, no es el cliente] Esa respuesta no se puede mandar así:\n- ${e.correccion.motivos.join("\n- ")}\nEscríbala de nuevo completa, corregida, lista para el cliente y sin mencionar esta revisión. Use solo montos de <datos_vivos>.` });
+  }
 
   const conRespaldo = !cfg.modelo.startsWith("claude-haiku");
   const r = await client.beta.messages.create({

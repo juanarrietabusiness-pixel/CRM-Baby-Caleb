@@ -12,8 +12,8 @@ import { frenoPuesto } from "../acciones/sistema";
 import { type Canal, type Entrante, credencialesDe, enviarTexto } from "../canales/conectores";
 import { puenteDe } from "../canales/puente";
 import { buscarFichas, claveDe, palabrasDe, sinTildes } from "./conocimiento";
-import { type ConfigCerebro, type DatoVivo, type EntradaCerebro, MODELO_POR_DEFECTO, type SalidaCerebro, pensar } from "./cerebro";
-import { revisarRespuesta } from "./revisor";
+import { type ConfigCerebro, type DatoVivo, type EntradaCerebro, MODELO_POR_DEFECTO, type SalidaCerebro, esSaludo, pensar, responderSaludo } from "./cerebro";
+import { type Revision, limpiarTrato, revisarRespuesta } from "./revisor";
 
 /**
  * El motor de las conversaciones: lo que pasa cuando un cliente escribe.
@@ -30,6 +30,8 @@ import { revisarRespuesta } from "./revisor";
 export interface AjustesBot {
   trato: "usted" | "tu";
   descripcion: string;
+  /** Cómo se presenta cuando el cliente solo saluda. Vacío: la presentación de siempre. */
+  saludo: string;
   horas_callado: number;
   proveedor: "simulado" | "anthropic";
   modelo: string;
@@ -41,6 +43,7 @@ export function ajustesBot(e: Empresa): AjustesBot {
   return {
     trato: a.trato === "tu" ? "tu" : "usted",
     descripcion: a.descripcion ?? "",
+    saludo: a.saludo ?? "",
     horas_callado: a.horas_callado ?? 12,
     proveedor: a.proveedor === "anthropic" ? "anthropic" : "simulado",
     modelo: a.modelo || MODELO_POR_DEFECTO,
@@ -74,31 +77,52 @@ export interface Conversacion {
   ultimo_en: number | null;
 }
 
+/** Hasta cuántos artículos se le muestran todos al bot. */
+const CATALOGO_CORTO = 40;
+
 /**
  * Datos vivos del catálogo: los artículos que la pregunta nombra (y los que
  * apuntan las fichas). Con Inventario encendido, «disponible» dice si hay en
  * la bodega principal — solo sí o no: al bot nunca le llega cuántos quedan.
+ *
+ * `resto` trae los demás artículos con precio si el catálogo es corto: sin
+ * ellos el bot no puede sumar un plan con la pauta ni recomendar otro plan.
  */
-export async function datosVivos(db: D1Database, pregunta: string, extraIds: string[] = [], conInventario = false): Promise<DatoVivo[]> {
+export async function datosVivos(db: D1Database, pregunta: string, extraIds: string[] = [], conInventario = false): Promise<{ datos: DatoVivo[]; resto: DatoVivo[] }> {
   const q = palabrasDe(pregunta);
   const existencia = conInventario
     ? `CASE WHEN tipo = 'producto' AND lleva_inventario = 1 THEN (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m JOIN bodegas b ON b.id = m.bodega_id WHERE m.articulo_id = articulos.id AND b.principal = 1) > 0 ELSE 1 END`
     : "1";
-  const filas = await todos<{ id: string; nombre: string; tipo: string; precio: number; impuesto: string; activo: number; categoria: string; hay: number }>(
+  const filas = await todos<{ id: string; nombre: string; tipo: string; precio: number; impuesto: string; activo: number; categoria: string; descripcion: string | null; hay: number }>(
     db,
-    `SELECT id, nombre, tipo, precio, impuesto, activo, categoria, ${existencia} AS hay FROM articulos WHERE activo = 1`,
+    `SELECT id, nombre, tipo, precio, impuesto, activo, categoria, descripcion, ${existencia} AS hay FROM articulos WHERE activo = 1`,
   );
+  const texto = sinTildes(pregunta);
   const puntuadas = filas
     .map((a) => {
       const w = new Set(palabrasDe(`${a.nombre} ${a.categoria}`));
       let p = extraIds.includes(a.id) ? 10 : 0;
+      if (texto.includes(sinTildes(a.nombre))) p += 5; // lo nombra completo
       for (const x of q) if (w.has(x) || [...w].some((y) => y.length > 4 && x.length > 4 && y.slice(0, 5) === x.slice(0, 5))) p += 1;
       return { a, p };
     })
     .filter((x) => x.p > 0)
     .sort((x, y) => y.p - x.p)
     .slice(0, 4);
-  return puntuadas.map(({ a }) => ({ articulo_id: a.id, nombre: a.nombre, tipo: a.tipo, precio: a.precio, con_impuesto: a.precio + impuestoDe(a.precio, a.impuesto), disponible: a.activo === 1 && a.hay === 1 }));
+  const vista = (a: (typeof filas)[number]): DatoVivo => ({
+    articulo_id: a.id,
+    nombre: a.nombre,
+    tipo: a.tipo,
+    precio: a.precio,
+    con_impuesto: a.precio + impuestoDe(a.precio, a.impuesto),
+    disponible: a.activo === 1 && a.hay === 1,
+    ...(/\bprecio (es )?desde\b/i.test(a.descripcion ?? "") ? { desde: true } : {}),
+  });
+  const ya = new Set(puntuadas.map(({ a }) => a.id));
+  return {
+    datos: puntuadas.map(({ a }) => vista(a)),
+    resto: filas.length <= CATALOGO_CORTO ? filas.filter((a) => !ya.has(a.id) && a.precio > 0).map(vista) : [],
+  };
 }
 
 /** Reglas duras activas, por tipo. */
@@ -122,12 +146,37 @@ export interface Respuesta extends SalidaCerebro {
  */
 export async function pensarRespuesta(ctx: Pick<Ctx, "env" | "db">, e: Empresa, pregunta: string, historial: { autor: string; texto: string }[] = []): Promise<Respuesta> {
   const a = ajustesBot(e);
-  const [fichas, r] = await Promise.all([buscarFichas(ctx.db, pregunta), reglas(ctx.db)]);
-  const datos = await datosVivos(ctx.db, pregunta, fichas.flatMap((f) => (f.articulo_id ? [f.articulo_id] : [])), moduloEncendido(e, "inventario"));
-  const entrada: EntradaCerebro = { empresa: e.nombre, descripcion: a.descripcion, trato: a.trato, historial, pregunta, fichas, datos, siempre: r.siempre, pasarSi: r.pasar };
-  const salida = await pensar(entrada, await configCerebro(ctx, e));
-  const permitidos = new Set(datos.flatMap((d) => [d.precio, d.con_impuesto]));
-  const rev = revisarRespuesta(salida.texto, { montosPermitidos: permitidos, trato: a.trato, prohibidas: r.nunca });
+  // El primer «Buen día» no lleva IA: se devuelve el saludo y se presenta, sin ofrecer nada.
+  const saluda = esSaludo(pregunta);
+  if (saluda && !historial.some((m) => m.autor !== "cliente")) {
+    return { texto: responderSaludo({ empresa: e.nombre, trato: a.trato, pregunta, saludo: a.saludo }), pasar: false, sabia: true, bloqueada: [], fichas: [] };
+  }
+  const [fichas, r] = await Promise.all([saluda ? [] : buscarFichas(ctx.db, pregunta), reglas(ctx.db)]);
+  const { datos, resto } = saluda ? { datos: [], resto: [] } : await datosVivos(ctx.db, pregunta, fichas.flatMap((f) => (f.articulo_id ? [f.articulo_id] : [])), moduloEncendido(e, "inventario"));
+  const entrada: EntradaCerebro = { empresa: e.nombre, descripcion: a.descripcion, trato: a.trato, historial, pregunta, fichas, datos, catalogo: resto, saludo: a.saludo, siempre: r.siempre, pasarSi: r.pasar };
+  const articulos = [...datos, ...resto].filter((d) => d.precio > 0);
+  const revisar = (texto: string): Revision =>
+    revisarRespuesta(texto, {
+      montosPermitidos: new Set(articulos.flatMap((d) => [d.precio, d.con_impuesto])),
+      articulos,
+      textosCliente: [...historial.filter((m) => m.autor === "cliente").map((m) => m.texto), pregunta],
+      trato: a.trato,
+      prohibidas: r.nunca,
+    });
+  const cfg = await configCerebro(ctx, e);
+  const pensarLimpio = async (x: EntradaCerebro) => {
+    const s = await pensar(x, cfg);
+    return { ...s, texto: limpiarTrato(s.texto) };
+  };
+  let salida = await pensarLimpio(entrada);
+  let rev = revisar(salida.texto);
+  // Una segunda oportunidad con el motivo a la vista. Con el cerebro simulado no: diría lo mismo.
+  if (cfg.proveedor === "anthropic" && (!rev.ok || rev.redaccion.length)) {
+    const otra = await pensarLimpio({ ...entrada, correccion: { texto: salida.texto, motivos: [...rev.motivos, ...rev.redaccion] } });
+    const revOtra = revisar(otra.texto);
+    // Si solo era redacción y la segunda choca con la guardia, vale la primera.
+    if (revOtra.ok || !rev.ok) [salida, rev] = [otra, revOtra];
+  }
   const usadas = fichas.map((f) => ({ id: f.id, titulo: f.titulo }));
   if (rev.ok) return { ...salida, bloqueada: [], fichas: usadas };
   return {
