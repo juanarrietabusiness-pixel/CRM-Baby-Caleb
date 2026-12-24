@@ -11,6 +11,26 @@ import type { Rol } from "../nucleo/roles";
 import { type Canal, NOMBRE_CANAL } from "../canales/conectores";
 import { type Conversacion, ajustesBot, mandar, pensarRespuesta } from "../bot/motor";
 import { firmarEnlace } from "../seguridad/enlaces";
+import { datoVivoEn } from "../bot/conocimiento";
+
+/** Lo que debe el cliente, a la mano mientras se conversa con él. */
+export interface CuentaCliente {
+  saldo: number;
+  saldo_texto: string;
+  facturas: { id: string; numero: string; total: number; saldo: number; saldo_texto: string; vence: string | null }[];
+}
+
+async function cuentaDe(ctx: Ctx, contactoId: string | null): Promise<CuentaCliente> {
+  const filas = contactoId
+    ? await todos<{ id: string; numero: string; total: number; saldo: number; vence: string | null }>(
+        ctx.db,
+        "SELECT id, numero, total, total - pagado - acreditado AS saldo, vence FROM facturas WHERE contacto_id = ? AND estado = 'publicada' AND tipo = 'factura' AND total - pagado - acreditado > 0 ORDER BY fecha, numero LIMIT 50",
+        contactoId,
+      )
+    : [];
+  const saldo = filas.reduce((s, f) => s + f.saldo, 0);
+  return { saldo, saldo_texto: formatoDinero(saldo), facturas: filas.map((f) => ({ ...f, saldo_texto: formatoDinero(f.saldo) })) };
+}
 
 /** Quién trabaja las conversaciones. Caja y Contabilidad no las ven. */
 export const CRM: readonly Rol[] = ["vendedor", "gerencia", "administrador", "agente"];
@@ -124,16 +144,16 @@ export const accionesConversaciones = [
     id: "conversaciones.ver",
     modulo: "crm",
     titulo: "Ver una conversación",
-    descripcion: "Trae la conversación con sus últimos mensajes (cliente, bot, persona y notas del sistema), el contacto, sus oportunidades abiertas y si el contacto está exento del bot (exencion: por su interruptor o por una etiqueta «sin bot»). Al verla en el panel se marca como leída.",
+    descripcion: "Trae la conversación con sus últimos mensajes (cliente, bot, persona y notas del sistema), el contacto, sus oportunidades abiertas y si el contacto está exento del bot (exencion: por su interruptor o por una etiqueta «sin bot»), lo que debe (cuenta) y las preguntas que el bot no supo ahí (sin_respuesta). Un mensaje con foto o comprobante trae archivo_id: sirve para cobros_registrar. Al verla en el panel se marca como leída.",
     roles: CRM,
     escribe: false,
     entrada: z.object({ id: z.string(), mensajes: z.number().int().min(1).max(200).optional() }),
     ejecutar: async (ctx, e) => {
       const c = await verConversacion(ctx, e.id);
-      const [mensajes, contacto, oportunidades, asignada] = await Promise.all([
-        todos<{ id: string; direccion: string; autor: string; quien: string | null; texto: string; adjunto: string | null; envio: string; error: string | null; creado_en: number }>(
+      const [mensajes, contacto, oportunidades, asignada, cuenta, sinRespuesta] = await Promise.all([
+        todos<{ id: string; direccion: string; autor: string; quien: string | null; texto: string; adjunto: string | null; archivo_id: string | null; archivo_mime: string | null; archivo_nombre: string | null; envio: string; error: string | null; creado_en: number }>(
           ctx.db,
-          `SELECT id, direccion, autor, quien, texto, adjunto, envio, error, creado_en FROM (SELECT m.rowid AS orden, m.id, m.direccion, m.autor, u.nombre AS quien, m.texto, m.adjunto, m.envio, m.error, m.creado_en FROM mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id
+          `SELECT id, direccion, autor, quien, texto, adjunto, archivo_id, archivo_mime, archivo_nombre, envio, error, creado_en FROM (SELECT m.rowid AS orden, m.id, m.direccion, m.autor, u.nombre AS quien, m.texto, m.adjunto, m.archivo_id, a.tipo_mime AS archivo_mime, a.nombre AS archivo_nombre, m.envio, m.error, m.creado_en FROM mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id LEFT JOIN archivos a ON a.id = m.archivo_id
            WHERE m.conversacion_id = ? ORDER BY m.creado_en DESC, m.rowid DESC LIMIT ?) ORDER BY creado_en, orden`,
           c.id,
           e.mensajes ?? 80,
@@ -141,10 +161,12 @@ export const accionesConversaciones = [
         c.contacto_id ? uno<{ id: string; nombre: string; celular: string | null; correo: string | null; es_cliente: number }>(ctx.db, "SELECT id, nombre, celular, correo, es_cliente FROM contactos WHERE id = ?", c.contacto_id) : null,
         c.contacto_id ? todos<Oportunidad>(ctx.db, "SELECT * FROM oportunidades WHERE contacto_id = ? AND etapa NOT IN ('ganada', 'perdida') ORDER BY creado_en DESC", c.contacto_id) : [],
         c.asignada_a ? uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM usuarios WHERE id = ?", c.asignada_a) : null,
+        cuentaDe(ctx, c.contacto_id),
+        todos<{ id: string; pregunta: string }>(ctx.db, "SELECT id, pregunta FROM preguntas_sin_respuesta WHERE conversacion_id = ? AND estado = 'pendiente' ORDER BY actualizado_en DESC LIMIT 3", c.id),
       ]);
       if (ctx.canal === "panel" && c.no_leidos && !ctx.mirando) await ctx.db.prepare("UPDATE conversaciones SET no_leidos = 0 WHERE id = ?").bind(c.id).run();
       const exencion = await exencionDelBot(ctx.db, c.contacto_id);
-      return { ...c, canal_texto: NOMBRE_CANAL[c.canal_tipo], asignada: asignada?.nombre ?? null, contacto, oportunidades, mensajes, bot_callado: !!(c.bot_callado_hasta && c.bot_callado_hasta > ctx.ahora), exencion };
+      return { ...c, canal_texto: NOMBRE_CANAL[c.canal_tipo], asignada: asignada?.nombre ?? null, contacto, oportunidades, mensajes, bot_callado: !!(c.bot_callado_hasta && c.bot_callado_hasta > ctx.ahora), exencion, cuenta, sin_respuesta: sinRespuesta };
     },
   }),
   accion({
@@ -290,6 +312,77 @@ export const accionesConversaciones = [
       }
       if (r.envio === "fallido") throw new ErrorUsuario(`No salió: ${r.error ?? "el canal no respondió"}.`, "conflicto");
       return { enlace, envio: r.envio };
+    },
+  }),
+  accion({
+    id: "conversaciones.novedades",
+    modulo: "crm",
+    titulo: "Ver si hay mensajes sin leer",
+    descripcion: "Cuántas conversaciones abiertas tienen mensajes sin leer y cuál es la más reciente. Lo usa el panel para el número de la pestaña, el sonido y los avisos.",
+    roles: CRM,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => {
+      const mias = veTodo(ctx) ? "" : "AND (v.asignada_a IS NULL OR v.asignada_a = ?)";
+      const f = await uno<{ n: number; id: string | null; nombre: string | null; texto: string | null; en: number | null }>(
+        ctx.db,
+        `SELECT COUNT(*) AS n, v.id, COALESCE(c.nombre, v.nombre) AS nombre, v.ultimo_texto AS texto, MAX(v.ultimo_cliente_en) AS en
+           FROM conversaciones v LEFT JOIN contactos c ON c.id = v.contacto_id WHERE v.estado = 'abierta' AND v.no_leidos > 0 ${mias}`,
+        ...(veTodo(ctx) ? [] : [ctx.usuario.id]),
+      );
+      return { sin_leer: f?.n ?? 0, ultima: f?.id ? { id: f.id, nombre: f.nombre ?? "Un cliente", texto: (f.texto ?? "").slice(0, 120), en: f.en ?? 0 } : null };
+    },
+  }),
+  accion({
+    id: "respuestas.listar",
+    modulo: "crm",
+    titulo: "Ver las respuestas rápidas",
+    descripcion: "Los textos guardados para contestar con un toque en el chat. {nombre} se cambia por el nombre del cliente.",
+    roles: CRM,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => ({ filas: await todos<{ id: string; titulo: string; texto: string }>(ctx.db, "SELECT id, titulo, texto FROM respuestas_rapidas ORDER BY titulo COLLATE NOCASE LIMIT 60") }),
+  }),
+  accion({
+    id: "respuestas.guardar",
+    modulo: "crm",
+    titulo: "Guardar una respuesta rápida",
+    descripcion: "Crea o cambia (con id) un texto para contestar con un toque. Puede llevar {nombre}. Sin precios escritos: cambian y el texto se queda viejo.",
+    roles: CRM,
+    escribe: true,
+    entrada: z.object({ id: z.string().optional(), titulo: z.string().trim().min(2, "Póngale un nombre corto.").max(40), texto: z.string().trim().min(2, "Escriba el texto.").max(1500) }),
+    ejecutar: async (ctx, e) => {
+      const m = datoVivoEn(e.texto);
+      if (m) throw new ErrorUsuario(m, "invalido");
+      const otra = await uno<{ id: string }>(ctx.db, "SELECT id FROM respuestas_rapidas WHERE titulo = ? COLLATE NOCASE", e.titulo);
+      if (otra && otra.id !== e.id) throw new ErrorUsuario("Ya hay una respuesta con ese nombre.", "conflicto");
+      if (e.id && !(await uno(ctx.db, "SELECT id FROM respuestas_rapidas WHERE id = ?", e.id))) throw new ErrorUsuario("No encontré esa respuesta.", "no_encontrado");
+      const rid = e.id ?? id("rrp");
+      await ctx.db.batch([
+        e.id
+          ? ctx.db.prepare("UPDATE respuestas_rapidas SET titulo = ?, texto = ?, actualizado_en = ? WHERE id = ?").bind(e.titulo, e.texto, ctx.ahora, rid)
+          : ctx.db.prepare("INSERT INTO respuestas_rapidas (id, titulo, texto, creado_por, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?)").bind(rid, e.titulo, e.texto, ctx.usuario.nombre, ctx.ahora, ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "respuesta_rapida", entidadId: rid, accion: e.id ? "actualizada" : "creada", despues: { titulo: e.titulo } }),
+      ]);
+      return { id: rid };
+    },
+  }),
+  accion({
+    id: "respuestas.borrar",
+    modulo: "crm",
+    titulo: "Borrar una respuesta rápida",
+    descripcion: "Quita un texto de las respuestas rápidas. No cambia lo que ya se mandó.",
+    roles: CRM,
+    escribe: true,
+    entrada: z.object({ id: z.string() }),
+    ejecutar: async (ctx, e) => {
+      const r = await uno<{ titulo: string; texto: string }>(ctx.db, "SELECT titulo, texto FROM respuestas_rapidas WHERE id = ?", e.id);
+      if (!r) throw new ErrorUsuario("No encontré esa respuesta.", "no_encontrado");
+      await ctx.db.batch([
+        ctx.db.prepare("DELETE FROM respuestas_rapidas WHERE id = ?").bind(e.id),
+        sentenciaBitacora(ctx, { entidad: "respuesta_rapida", entidadId: e.id, accion: "borrada", antes: r }),
+      ]);
+      return { id: e.id };
     },
   }),
   accion({

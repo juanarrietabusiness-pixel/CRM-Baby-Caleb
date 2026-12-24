@@ -10,6 +10,7 @@ import { sentenciaBitacora } from "../nucleo/bitacora";
 import { descifrar } from "../seguridad/cripto";
 import { frenoPuesto } from "../acciones/sistema";
 import { type Canal, type Entrante, credencialesDe, enviarTexto } from "../canales/conectores";
+import { CLASES, NOMBRE_ADJUNTO, claseDe, guardarAdjunto } from "../canales/adjuntos";
 import { puenteDe } from "../canales/puente";
 import { buscarFichas, claveDe, palabrasDe, sinTildes } from "./conocimiento";
 import { type ConfigCerebro, type DatoVivo, type EntradaCerebro, MODELO_POR_DEFECTO, type SalidaCerebro, esSaludo, pensar, responderSaludo } from "./cerebro";
@@ -284,6 +285,14 @@ export async function pasarAPersona(ctx: Ctx, conv: Conversacion, motivo: string
 
 const INTERES = /\b(precio|cu[aá]nto|cuesta|comprar|quiero|cotiza|cotizaci[oó]n|pedido|pedir|disponible|tienen|plan|paquete|contratar|servicio)\b/i;
 
+/** La foto o el audio se baja después de contestarle al canal: el bot no espera por eso. */
+async function bajarAdjunto(ctx: Ctx, canal: Canal, m: Entrante, mensajeId: string): Promise<void> {
+  if (!m.archivo) return;
+  const bajando = credencialesDe(canal, ctx.env.OS_MASTER_KEY).then((cred) => guardarAdjunto(ctx, canal, cred, m, mensajeId));
+  if (ctx.despues) ctx.despues(bajando);
+  else await bajando;
+}
+
 /** Lo que pasa cuando llega un mensaje de un cliente. */
 export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: Entrante): Promise<Resultado> {
   // 1. La conversación (una por canal y cliente).
@@ -300,21 +309,25 @@ export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: En
 
   // 2. Lo escribió la empresa desde su teléfono o la app: es una persona; el bot calla.
   if (m.desdeLaEmpresa) {
+    const eid = id("msj");
+    const dicho = m.texto || (m.adjunto ? NOMBRE_ADJUNTO[claseDe(m.adjunto)] : "");
     const r = await ctx.db.batch([
-      ctx.db.prepare("INSERT OR IGNORE INTO mensajes (id, conversacion_id, direccion, autor, texto, externo_id, envio, creado_en) VALUES (?, ?, 'saliente', 'persona', ?, ?, 'enviado', ?)").bind(id("msj"), conv.id, m.texto, m.externo_id ?? null, ctx.ahora),
+      ctx.db.prepare("INSERT OR IGNORE INTO mensajes (id, conversacion_id, direccion, autor, texto, adjunto, externo_id, envio, creado_en) VALUES (?, ?, 'saliente', 'persona', ?, ?, ?, 'enviado', ?)").bind(eid, conv.id, dicho, m.adjunto ?? null, m.externo_id ?? null, ctx.ahora),
     ]);
     if ((r[0]?.meta.changes ?? 0) > 0) {
+      await bajarAdjunto(ctx, canal, m, eid);
       const horas = ajustesBot(e).horas_callado;
-      await ctx.db.prepare("UPDATE conversaciones SET bot_callado_hasta = ?, ultimo_texto = ?, ultimo_en = ?, actualizado_en = ? WHERE id = ?").bind(ctx.ahora + horas * 3600_000, m.texto.slice(0, 200), ctx.ahora, ctx.ahora, conv.id).run();
+      await ctx.db.prepare("UPDATE conversaciones SET bot_callado_hasta = ?, ultimo_texto = ?, ultimo_en = ?, actualizado_en = ? WHERE id = ?").bind(ctx.ahora + horas * 3600_000, dicho.slice(0, 200), ctx.ahora, ctx.ahora, conv.id).run();
     }
     return { conversacion_id: conv.id, calla: "Escribió la empresa desde su teléfono." };
   }
 
   // 3. El mensaje del cliente (si Meta lo reenvía, no se duplica).
-  const texto = m.texto || (m.adjunto ? `[${m.adjunto}]` : "");
+  const texto = m.texto || (m.adjunto ? NOMBRE_ADJUNTO[claseDe(m.adjunto)] : "");
+  const mid = id("msj");
   const ins = await ctx.db
     .prepare("INSERT OR IGNORE INTO mensajes (id, conversacion_id, direccion, autor, texto, adjunto, externo_id, envio, creado_en) VALUES (?, ?, 'entrante', 'cliente', ?, ?, ?, 'recibido', ?)")
-    .bind(id("msj"), conv.id, texto, m.adjunto ?? null, m.externo_id || null, ctx.ahora)
+    .bind(mid, conv.id, texto, m.adjunto ?? null, m.externo_id || null, ctx.ahora)
     .run();
   if (!ins.meta.changes) return { conversacion_id: conv.id, duplicado: true };
   await ctx.db.batch([
@@ -322,6 +335,7 @@ export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: En
     ctx.db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ctx.ahora, canal.id),
   ]);
   conv = { ...conv, ultimo_texto: texto, estado: "abierta" };
+  await bajarAdjunto(ctx, canal, m, mid);
 
   // 4. ¿Le toca al bot?
   const exento = motivoExencion(await exencionDelBot(ctx.db, conv.contacto_id));
@@ -354,7 +368,7 @@ export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: En
     return { conversacion_id: conv.id, calla };
   }
   if (m.adjunto && !m.texto) {
-    const quien = await pasarAPersona(ctx, conv, `Mandó un ${m.adjunto} (una persona tiene que verlo).`, false);
+    const quien = await pasarAPersona(ctx, conv, `Mandó ${CLASES[claseDe(m.adjunto)]} (una persona tiene que verlo).`, false);
     await mandar(ctx, canal, conv, "Gracias, lo recibimos. Una persona del equipo lo revisa y le escribe en breve.", "bot");
     return { conversacion_id: conv.id, paso_a_persona: quien };
   }

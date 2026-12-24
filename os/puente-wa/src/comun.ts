@@ -318,3 +318,22 @@ export function imagenCambio(conLaQueArranco: string | null | undefined, despleg
   if (!conLaQueArranco) return false; // de antes de anotar: no se adivina
   return conLaQueArranco !== desplegada;
 }
+
+/** El mensaje del contenedor, en el formato del OS. `null` si no se puede saber de quién es. */
+export function entranteParaElOs(c: Record<string, unknown>, desdeMi: boolean): Record<string, unknown> | null {
+  const jids = [...(Array.isArray(c.jids) ? c.jids : []), c.de].map((x) => (typeof x === "string" ? x : null));
+  const de = deParaElOs(jids);
+  if (!de) return null;
+  const media = c.media as { clase?: string; mime?: string; base64?: string } | null | undefined;
+  const adjunto = media?.clase ?? (typeof c.tipo === "string" && !c.texto ? c.tipo : undefined);
+  return {
+    de,
+    ...(typeof c.nombre === "string" && c.nombre ? { nombre: c.nombre } : {}),
+    texto: typeof c.texto === "string" ? c.texto : "",
+    ...(typeof c.id === "string" ? { id: c.id } : {}),
+    ...(adjunto ? { adjunto } : {}),
+    // La foto o la nota de voz viaja con el mensaje: el OS la guarda y se ve en el chat.
+    ...(media?.base64 ? { media: { mime: media.mime ?? "", base64: media.base64 } } : {}),
+    ...(desdeMi ? { desdeMi: true } : {}),
+  };
+}

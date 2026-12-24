@@ -42,7 +42,7 @@ import type { DurableObject } from "cloudflare:workers";
 import { Container } from "@cloudflare/containers";
 import {
   bearer,
-  deParaElOs,
+  entranteParaElOs,
   huella,
   imagenCambio,
   jidParaEnviar,
@@ -475,23 +475,6 @@ async function alOs(env: Env, linea: string, mensaje: Record<string, unknown>): 
     .catch(() => undefined);
   const ok = estado >= 200 && estado < 300;
   return json(ok ? 200 : 502, { ok, estadoDelOs: estado });
-}
-
-/** El mensaje del contenedor, en el formato del OS. `null` si no se puede saber de quién es. */
-function entranteParaElOs(c: Record<string, unknown>, desdeMi: boolean): Record<string, unknown> | null {
-  const jids = [...(Array.isArray(c.jids) ? c.jids : []), c.de].map((x) => (typeof x === "string" ? x : null));
-  const de = deParaElOs(jids);
-  if (!de) return null;
-  const media = c.media as { clase?: string } | null | undefined;
-  const adjunto = media?.clase ?? (typeof c.tipo === "string" && !c.texto ? c.tipo : undefined);
-  return {
-    de,
-    ...(typeof c.nombre === "string" && c.nombre ? { nombre: c.nombre } : {}),
-    texto: typeof c.texto === "string" ? c.texto : "",
-    ...(typeof c.id === "string" ? { id: c.id } : {}),
-    ...(adjunto ? { adjunto } : {}),
-    ...(desdeMi ? { desdeMi: true } : {}),
-  };
 }
 
 export default {

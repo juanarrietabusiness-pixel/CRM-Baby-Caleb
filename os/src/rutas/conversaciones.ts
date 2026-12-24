@@ -9,7 +9,13 @@ import { interruptorSinBot } from "../ui/sinbot";
 import type { Exencion } from "../bot/exentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { todos } from "../nucleo/db";
+import { hoyPanama } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
+import { moduloEncendido } from "../nucleo/empresa";
+import { claseDe, soloEtiqueta } from "../canales/adjuntos";
+import { verArchivo } from "../acciones/archivos";
+import { METODOS, NOMBRE_METODO } from "../acciones/facturacion";
+import { type CuentaCliente, verConversacion } from "../acciones/conversaciones";
 import type { TipoCanal } from "../canales/conectores";
 import { NOMBRE_ETAPA, VISTAS_CONVERSACION, type Etapa, type FilaConversacion, type Oportunidad } from "../acciones/conversaciones";
 
@@ -60,37 +66,52 @@ function firma(s: string): string {
 const VIVO = raw(`hx-trigger="every 4s [!document.hidden], vivo" hx-swap="outerHTML" hx-headers='{"X-Vivo":"1"}' data-vivo`);
 
 // ── Bandeja ────────────────────────────────────────────────────────────────
-conversaciones.get("/conversaciones", async (c) => {
+type Vista = (typeof VISTAS_CONVERSACION)[number];
+
+/** La lista de la izquierda (en el teléfono, la pantalla entera). `activa`: la conversación abierta al lado. */
+async function columnaLista(c: C, activa?: string): Promise<{ lista: Html; vista: Vista; parte?: Response }> {
   const q = c.req.query("vista") ?? "abiertas";
-  const vista = (VISTAS_CONVERSACION as readonly string[]).includes(q) ? (q as (typeof VISTAS_CONVERSACION)[number]) : "abiertas";
+  const vista = (VISTAS_CONVERSACION as readonly string[]).includes(q) ? (q as Vista) : "abiertas";
   const texto = c.req.query("q")?.slice(0, 100) || undefined;
   const pag = paginaDe(c);
+  const abierta = activa ?? c.req.query("activa")?.slice(0, 40);
   const d = datosDe<{ filas: FilaConversacion[]; hay_mas: boolean }>(await correrAccion(c, "conversaciones.buscar", { vista, ...(texto ? { texto } : {}), pagina: pag })) ?? { filas: [], hay_mas: false };
+  // La que se está mirando ya se leyó.
+  for (const v of d.filas) if (v.id === abierta) v.no_leidos = 0;
   const base = `/conversaciones?vista=${vista}${texto ? `&q=${encodeURIComponent(texto)}` : ""}`;
   const f = firma(JSON.stringify([d.hay_mas, d.filas.map((v) => [v.id, v.ultimo_en, v.ultimo_texto, v.no_leidos, v.estado, v.atiende, v.asignada_a])]));
-  if (c.req.query("parte") === "lista") return c.req.query("f") === f ? c.body(null, 204) : html(c, bandejaVivo(d, vista, base, pag, f));
-  const bandeja = bandejaVivo(d, vista, base, pag, f);
-  const cuerpo = h`<div class="barra-lista">
-      <a class="btn" href="/conversaciones/probar">${ico("sparkles", 16)} Probar el bot</a>
+  const bandeja = bandejaVivo(d, vista, base, pag, f, abierta);
+  if (c.req.query("parte") === "lista") return { lista: bandeja, vista, parte: c.req.query("f") === f ? c.body(null, 204) : html(c, bandeja) };
+  const lista = h`<section class="chat3-lista" aria-label="Conversaciones">
+    <div class="chat3-filtros">
       <form class="buscar" method="get" action="/conversaciones" role="search">
         <input type="hidden" name="vista" value="${vista}">
         <input name="q" value="${texto ?? ""}" placeholder="Nombre, número o mensaje" aria-label="Buscar conversaciones">
         <button class="btn btn-icono" aria-label="Buscar">${ico("search", 18)}</button>
       </form>
+      <div class="chips chips-fila" role="group" aria-label="Vista">
+        ${(["abiertas", "mias", "sin_asignar", "bot", "cerradas"] as const).map((v) => h`<a class="chip" href="/conversaciones?vista=${v}" aria-current="${vista === v}">${NOMBRE_VISTA[v]}</a>`)}
+      </div>
     </div>
-    <div class="chips" role="group" aria-label="Vista">
-      ${(["abiertas", "mias", "sin_asignar", "bot", "cerradas"] as const).map((v) => h`<a class="chip" href="/conversaciones?vista=${v}" aria-current="${vista === v}">${NOMBRE_VISTA[v]}</a>`)}
-    </div>
-    ${bandeja}`;
-  return html(c, pagina(c.get("marco"), { titulo: "Conversaciones", activo: "crm", ruta: vista === "abiertas" ? "/conversaciones" : `/conversaciones?vista=${vista}`, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: NOMBRE_VISTA[vista] }], cuerpo }));
+    ${bandeja}
+    <div class="chat3-pie"><button type="button" class="btn" data-avisos aria-pressed="false">${ico("bell", 16)} <span>Avisarme aquí</span></button><a class="btn" href="/conversaciones/probar">${ico("sparkles", 16)} Probar el bot</a></div>
+  </section>`;
+  return { lista, vista };
+}
+
+conversaciones.get("/conversaciones", async (c) => {
+  const { lista, vista, parte } = await columnaLista(c);
+  if (parte) return parte;
+  const cuerpo = h`<div class="chat3">${lista}<div class="chat3-centro chat3-nada">${vacio("messages-square", "Escoja una conversación", "Se abre aquí al lado, con los datos y la cuenta del cliente.")}</div></div>`;
+  return html(c, pagina(c.get("marco"), { titulo: "Conversaciones", activo: "crm", ruta: vista === "abiertas" ? "/conversaciones" : `/conversaciones?vista=${vista}`, lleno: true, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: NOMBRE_VISTA[vista] }], cuerpo }));
 });
 
-function bandejaVivo(d: { filas: FilaConversacion[]; hay_mas: boolean }, vista: (typeof VISTAS_CONVERSACION)[number], base: string, pag: number, f: string): Html {
-  return h`<div id="bandeja" hx-get="${base}&p=${pag}&parte=lista&f=${f}" ${VIVO}>${
+function bandejaVivo(d: { filas: FilaConversacion[]; hay_mas: boolean }, vista: Vista, base: string, pag: number, f: string, activa?: string): Html {
+  return h`<div id="bandeja" hx-get="${base}&p=${pag}&parte=lista${activa ? `&activa=${encodeURIComponent(activa)}` : ""}&f=${f}" ${VIVO}>${
       d.filas.length
         ? h`<div class="convs">${d.filas.map((v) => {
             const nombre = v.contacto ?? v.nombre ?? "Sin nombre";
-            return h`<a class="conv" href="/conversaciones/${v.id}">
+            return h`<a class="conv" href="/conversaciones/${v.id}${vista === "abiertas" ? "" : `?vista=${vista}`}" ${v.id === activa ? raw('aria-current="page"') : ""}>
               <span class="avatar" aria-hidden="true">${iniciales(nombre)}</span>
               <span class="conv-cuerpo">
                 <span class="conv-linea"><span class="conv-nombre">${nombre}</span><span class="conv-meta">${cuando(v.ultimo_en)}</span></span>
@@ -104,11 +125,49 @@ function bandejaVivo(d: { filas: FilaConversacion[]; hay_mas: boolean }, vista: 
         : vacio(
             "messages-square",
             vista === "mias" ? "No tiene conversaciones a su cargo" : "No hay conversaciones aquí",
-            "Cuando un cliente escriba por WhatsApp, Instagram o Facebook, aparece aquí. Conecte sus canales en Ajustes › Conexiones, o pruebe el bot con un mensaje simulado.",
-            h`<a class="btn btn-primario" href="/conversaciones/probar">${ico("sparkles", 16)} Probar el bot</a>`,
+            "Cuando un cliente escriba por WhatsApp, Instagram o Facebook, aparece aquí. Conecte sus canales en Ajustes › Conexiones.",
           )
     }</div>`;
 }
+
+// Lo que pregunta el navegador para el número de la pestaña, el sonido y los avisos.
+conversaciones.get("/conversaciones/novedades", async (c) => {
+  const d = datosDe<{ sin_leer: number }>(await correrAccion(c, "conversaciones.novedades", {}));
+  return c.json(d ?? { sin_leer: 0, ultima: null });
+});
+
+// ── Respuestas rápidas ─────────────────────────────────────────────────────
+interface Rapida { id: string; titulo: string; texto: string }
+const rapidasDe = async (c: C) => datosDe<{ filas: Rapida[] }>(await correrAccion(c, "respuestas.listar", {}))?.filas ?? [];
+
+async function pantallaRapidas(c: C, o: { v?: Partial<Rapida>; error?: string } = {}): Promise<Response> {
+  const filas = await rapidasDe(c);
+  const editando = o.v ?? filas.find((r) => r.id === c.req.query("id")) ?? {};
+  const cuerpo = h`<form method="post" action="/conversaciones/respuestas" class="form tarjeta">
+      ${editando.id ? h`<input type="hidden" name="id" value="${editando.id}">` : ""}
+      ${campo({ nombre: "titulo", etiqueta: "Nombre corto (es el botón)", valor: editando.titulo ?? "", requerido: true, placeholder: "p. ej. Horario" })}
+      ${campo({ nombre: "texto", etiqueta: "Lo que se manda", tipo: "textarea", ancho: true, requerido: true, valor: editando.texto ?? "", ayuda: "Escriba {nombre} donde va el nombre del cliente. Al tocar el botón se pone en el mensaje; usted lo revisa y lo envía." })}
+      ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
+      <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${editando.id ? "Guardar cambios" : "Agregar"}</button>${editando.id ? h`<a class="btn" href="/conversaciones/respuestas">Cancelar</a>` : ""}</div>
+    </form>
+    ${filas.length ? h`<div class="pila">${filas.map((r) => h`<section class="tarjeta"><div class="tarjeta-titulo">${r.titulo}</div><p style="white-space:pre-wrap">${r.texto}</p>
+      <div class="acciones" style="margin-top:12px"><a class="btn" href="/conversaciones/respuestas?id=${r.id}">${ico("pencil", 16)} Cambiar</a><form method="post" action="/conversaciones/respuestas/${r.id}/borrar"><button class="btn btn-peligro">${ico("trash-2", 16)} Borrar</button></form></div></section>`)}</div>` : vacio("message-circle", "Todavía no hay respuestas rápidas", "Guarde lo que contesta todos los días: horario, dirección, formas de pago.")}`;
+  return html(c, pagina(c.get("marco"), { titulo: "Respuestas rápidas", activo: "crm", ruta: "/conversaciones/respuestas", migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: "Respuestas rápidas" }], cuerpo }), o.error ? 422 : 200);
+}
+conversaciones.get("/conversaciones/respuestas", (c) => pantallaRapidas(c));
+conversaciones.post("/conversaciones/respuestas", async (c) => {
+  const b = await formulario(c);
+  const v = { ...(txt(b, "id") ? { id: txt(b, "id")! } : {}), titulo: txt(b, "titulo") ?? "", texto: txt(b, "texto") ?? "" };
+  const r = await correrAccion(c, "respuestas.guardar", v);
+  if (!r.ok) return pantallaRapidas(c, { v, error: r.mensaje });
+  avisar(c, "Respuesta rápida guardada.");
+  return ir(c, "/conversaciones/respuestas");
+});
+conversaciones.post("/conversaciones/respuestas/:id/borrar", async (c) => {
+  const r = await correrAccion(c, "respuestas.borrar", { id: c.req.param("id") });
+  avisar(c, r.ok ? "Borrada." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/conversaciones/respuestas");
+});
 
 // ── Probar el bot (sin mandar nada a nadie) ───────────────────────────────
 interface Prueba { respuesta: string; pasaria_a_persona: boolean; motivo: string | null; sabia: boolean; guardia: string[]; fichas: { id: string; titulo: string }[] }
@@ -159,7 +218,7 @@ conversaciones.post("/conversaciones/probar", async (c) => {
 });
 
 // ── Una conversación ───────────────────────────────────────────────────────
-interface Mensaje { id: string; direccion: string; autor: string; quien: string | null; texto: string; adjunto: string | null; envio: string; error: string | null; creado_en: number }
+interface Mensaje { id: string; direccion: string; autor: string; quien: string | null; texto: string; adjunto: string | null; archivo_id: string | null; archivo_mime: string | null; archivo_nombre: string | null; envio: string; error: string | null; creado_en: number }
 interface VistaConversacion {
   id: string;
   nombre: string | null;
@@ -178,50 +237,130 @@ interface VistaConversacion {
   mensajes: Mensaje[];
   bot_callado: boolean;
   exencion: Exencion;
+  cuenta: CuentaCliente;
+  sin_respuesta: { id: string; pregunta: string }[];
 }
 
 const ENVIO: Record<string, string> = { pendiente: "enviando…", enviado: "enviado", simulado: "simulado (no salió)", fallido: "no salió" };
 
-function burbuja(m: Mensaje): Html {
-  if (m.autor === "sistema") return h`<div class="msj msj-sistema"><p>${m.texto}</p><div class="meta" style="justify-content:center">${cuando(m.creado_en)}</div></div>`;
+const cobra = (c: C) => moduloEncendido(c.get("marco").empresa, "facturacion");
+
+/** La foto, el audio o el documento, para verlo u oírlo ahí mismo. */
+function adjuntoDe(cid: string, m: Mensaje, conPago: boolean): Html {
+  const clase = claseDe(m.adjunto);
+  if (!m.archivo_id) return h`<p class="apagado">${ico("paperclip", 14)} ${clase === "imagen" ? "Una foto" : clase === "audio" ? "Una nota de voz" : "Un archivo"} que no se pudo traer. Véala en el teléfono.</p>`;
+  const url = `/conversaciones/${cid}/archivo/${m.archivo_id}`;
+  const mime = m.archivo_mime ?? "";
+  const ver = mime.startsWith("image/")
+    ? h`<a href="${url}" target="_blank" rel="noopener" hx-boost="false"><img class="msj-foto" src="${url}" alt="Foto que mandó ${m.autor === "cliente" ? "el cliente" : "el equipo"}" loading="lazy"></a>`
+    : mime.startsWith("audio/")
+      ? h`<audio class="msj-audio" controls preload="none" src="${url}"></audio>`
+      : mime.startsWith("video/")
+        ? h`<video class="msj-foto" controls preload="metadata" src="${url}"></video>`
+        : h`<a class="msj-doc" href="${url}" hx-boost="false" download>${ico("paperclip", 16)} ${m.archivo_nombre ?? "Archivo"}</a>`;
+  const pago = conPago && m.autor === "cliente" && (mime.startsWith("image/") || mime === "application/pdf");
+  return h`${ver}${pago ? h`<a class="btn msj-pago" href="/conversaciones/${cid}?pago=${m.archivo_id}">${ico("banknote", 16)} Registrar este pago</a>` : ""}`;
+}
+
+function burbuja(cid: string, m: Mensaje, conPago: boolean): Html {
+  if (m.autor === "sistema") return h`<div class="msj msj-sistema" data-msj="${m.id}"><p>${m.texto}</p><div class="meta" style="justify-content:center">${cuando(m.creado_en)}</div></div>`;
   const quien = m.autor === "cliente" ? "" : m.autor === "bot" ? "Bot" : m.quien ?? "Equipo";
-  return h`<div class="msj msj-${m.autor} ${m.envio === "fallido" ? "msj-fallido" : ""}">
-    ${m.texto ? h`<p>${m.texto}</p>` : ""}${m.adjunto ? h`<p class="apagado">${ico("paperclip", 14)} Mandó ${m.adjunto === "image" ? "una foto" : m.adjunto === "audio" ? "una nota de voz" : "un archivo"}</p>` : ""}
+  return h`<div class="msj msj-${m.autor} ${m.envio === "fallido" ? "msj-fallido" : ""}" data-msj="${m.id}">
+    ${m.adjunto ? adjuntoDe(cid, m, conPago) : ""}${m.texto && !(m.adjunto && soloEtiqueta(m.texto)) ? h`<p>${m.texto}</p>` : ""}
     <div class="meta">${quien ? h`<b>${quien}</b>` : ""}<span>${cuando(m.creado_en)}</span>${m.direccion === "saliente" && ENVIO[m.envio] ? h`<span>${ENVIO[m.envio]}</span>` : ""}${m.error ? h`<span style="color:var(--bad)">${m.error}</span>` : ""}</div>
   </div>`;
 }
 
-/** Cabecera (quién la atiende y los botones) y el porqué de pasar a una persona. */
+/** Lo que pide la pantalla del chat sin recargar la página: vuelve solo el chat y su cabecera. */
+const SOLO_CHAT = raw(`hx-target="#chat" hx-swap="outerHTML" hx-sync="#chat:replace" hx-headers='{"X-Chat":"1"}'`);
+const pideSoloChat = (c: C) => c.req.header("x-chat") === "1";
+
+/** Cabecera (quién contesta y los botones) y el porqué de pasar a una persona. */
 function cabezaConv(c: C, v: VistaConversacion, oob = false): Html {
   const yo = c.get("marco").usuario;
   const nombre = v.contacto?.nombre ?? v.nombre ?? v.externo;
-  const atiendeYo = v.asignada_a === yo.id;
-  const estado =
-    v.estado === "cerrada" ? insignia("Cerrada", "dim")
-    : v.atiende === "bot" ? (v.exencion?.exento ? insignia("Sin bot: lo atiende una persona", "dim") : insignia(v.bot_callado ? "Bot callado por un rato" : "La atiende el bot", "info"))
-    : insignia(v.asignada ? `La atiende ${v.asignada}` : "Esperando a una persona", v.asignada ? "naranja" : "warn");
-  const cabeza = h`<div class="ficha-cabeza" id="conv-cabeza"${oob ? raw(' hx-swap-oob="true"') : ""}>
-    <div class="acciones"><span class="avatar" aria-hidden="true">${iniciales(nombre)}</span><div><b>${nombre}</b><div class="conv-meta">${ico(ICONO_CANAL[v.canal_tipo], 14)} ${v.canal_texto}${v.canal_nombre !== v.canal_texto ? ` · ${v.canal_nombre}` : ""}</div></div> ${estado}</div>
-    <div class="acciones">
-      ${v.atiende === "bot" || !atiendeYo ? h`<form method="post" action="/conversaciones/${v.id}/tomar"><button class="btn">${ico("user", 16)} Tomarla yo</button></form>` : ""}
-      ${v.atiende === "persona" ? h`<form method="post" action="/conversaciones/${v.id}/devolver"><button class="btn">${ico("bot", 16)} Devolver al bot</button></form>` : ""}
-      ${v.estado === "abierta" ? h`<form method="post" action="/conversaciones/${v.id}/cerrar"><button class="btn">${ico("check", 16)} Cerrar</button></form>` : ""}
+  const cerrada = v.estado === "cerrada";
+  const bot = !cerrada && v.atiende === "bot" && !v.exencion?.exento;
+  const mia = v.atiende === "persona" && v.asignada_a === yo.id;
+  const deOtra = v.atiende === "persona" && !!v.asignada_a && !mia;
+  const estado = cerrada ? insignia("Cerrada", "dim")
+    : v.exencion?.exento ? insignia("Sin bot: lo atiende una persona", "dim")
+    : bot && v.bot_callado ? insignia("Bot callado por un rato", "info")
+    : v.atiende === "persona" && !v.asignada_a ? insignia("Esperando a una persona", "warn") : "";
+  const cabeza = h`<div class="chat3-cabeza" id="conv-cabeza"${oob ? raw(' hx-swap-oob="true"') : ""}>
+    <a class="btn btn-icono solo-tel" href="/conversaciones" aria-label="Volver a la lista">${ico("chevron-left", 20)}</a>
+    <span class="avatar" aria-hidden="true">${iniciales(nombre)}</span>
+    <div class="chat3-quien"><b>${nombre}</b><div class="conv-meta">${ico(ICONO_CANAL[v.canal_tipo], 14)} ${v.canal_texto}${v.canal_nombre !== v.canal_texto ? ` · ${v.canal_nombre}` : ""} ${estado}</div></div>
+    <div class="quien-contesta" role="group" aria-label="¿Quién contesta?">
+      <form method="post" action="/conversaciones/${v.id}/devolver" hx-post="/conversaciones/${v.id}/devolver" ${SOLO_CHAT}><button data-ocupado="…" aria-pressed="${bot}" ${bot || v.exencion?.exento ? raw("disabled") : ""}>${ico("bot", 16)} Contesta el bot</button></form>
+      <form method="post" action="/conversaciones/${v.id}/tomar" hx-post="/conversaciones/${v.id}/tomar" ${SOLO_CHAT}><button data-ocupado="…" aria-pressed="${mia || deOtra}" ${mia ? raw("disabled") : ""} ${deOtra ? raw(`title="Toque para atenderla usted"`) : ""}>${ico("user", 16)} ${deOtra ? `Contesta ${v.asignada ?? "otra persona"}` : "Contesto yo"}</button></form>
     </div>
+    <button type="button" class="btn btn-icono solo-angosto" data-ver-cliente aria-label="Ver los datos y la cuenta del cliente">${ico("user-round-search", 18)}</button>
+    ${cerrada ? "" : h`<form method="post" action="/conversaciones/${v.id}/cerrar"><button class="btn" data-ocupado="…" title="Cerrar: dar por terminada la conversación" aria-label="Cerrar la conversación">${ico("check", 16)} <span class="d-only">Cerrar</span></button></form>`}
   </div>`;
-  const motivo = h`<div id="conv-motivo" style="display:contents"${oob ? raw(' hx-swap-oob="true"') : ""}>${v.atiende === "persona" && v.motivo_persona ? aviso(h`<b>Por qué pasó a una persona:</b> ${v.motivo_persona}`, "warn") : ""}</div>`;
+  const motivo = h`<div id="conv-motivo" class="chat3-motivo"${oob ? raw(' hx-swap-oob="true"') : ""}>${v.atiende === "persona" && v.motivo_persona && !mia ? aviso(h`<b>Por qué pasó a una persona:</b> ${v.motivo_persona}`, "warn") : ""}</div>`;
   return h`${cabeza}${motivo}`;
 }
 
 const firmaChat = (v: VistaConversacion) =>
-  firma(JSON.stringify([v.estado, v.atiende, v.asignada_a, v.bot_callado, v.exencion?.exento, v.motivo_persona, v.mensajes.map((m) => [m.id, m.envio, m.error])]));
+  firma(JSON.stringify([v.estado, v.atiende, v.asignada_a, v.bot_callado, v.exencion?.exento, v.motivo_persona, v.sin_respuesta.map((q) => q.id), v.mensajes.map((m) => [m.id, m.envio, m.error, m.archivo_id])]));
 
-function chatVivo(v: VistaConversacion): Html {
-  return h`<section aria-label="Mensajes" class="chat" id="chat" hx-get="/conversaciones/${v.id}/vivo?f=${firmaChat(v)}" ${VIVO}>${v.mensajes.length ? v.mensajes.map(burbuja) : h`<p class="ayuda-texto">Aún no hay mensajes.</p>`}</section>`;
+const preguntasDe = (v: VistaConversacion) => v.sin_respuesta.map((q) => q.id).join(".");
+
+function chatVivo(c: C, v: VistaConversacion): Html {
+  const conPago = cobra(c);
+  return h`<section aria-label="Mensajes" class="chat" id="chat" hx-get="/conversaciones/${v.id}/vivo?f=${firmaChat(v)}&q=${preguntasDe(v)}" tabindex="0" data-conv="${v.id}" ${VIVO}>${v.mensajes.length ? v.mensajes.map((m) => burbuja(v.id, m, conPago)) : h`<p class="ayuda-texto">Aún no hay mensajes.</p>`}</section>`;
 }
 
-async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string; borrador?: string } = {}): Promise<Html> {
+/** Cuando el bot no supo: se le enseña ahí mismo, sin salir del chat. */
+function cajaEnsenar(c: C, v: VistaConversacion, o: { oob?: boolean; respuesta?: string; error?: string } = {}): Html {
+  const q = v.sin_respuesta[0];
+  const puede = manda(c) && moduloEncendido(c.get("marco").empresa, "conocimiento");
+  return h`<div id="conv-ensenar"${o.oob ? raw(' hx-swap-oob="true"') : ""}>${
+    q && puede
+      ? h`<details class="ensenar" ${o.error ? raw("open") : ""}><summary>${ico("lightbulb", 16)} <span>El bot no supo: «${q.pregunta.slice(0, 90)}»</span> <b>Enseñarle la respuesta</b></summary>
+          <form method="post" action="/conversaciones/${v.id}/ensenar" class="form">
+            <input type="hidden" name="pregunta_id" value="${q.id}">
+            ${campo({ nombre: "respuesta", etiqueta: "¿Qué debe contestar cuando le pregunten esto?", tipo: "textarea", ancho: true, requerido: true, valor: o.respuesta ?? "", ayuda: "Sin precios: el bot los lee de sus productos y servicios." })}
+            <label class="casilla ancho"><input type="checkbox" name="mandar" value="1" checked> Mandársela también a este cliente ahora</label>
+            ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
+            <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Enseñarle</button></div>
+          </form></details>`
+      : ""
+  }</div>`;
+}
+
+/** «Registrar este pago»: el comprobante al lado de lo que hay que escribir. Queda por validar. */
+function formPago(c: C, v: VistaConversacion, o: { archivo?: string; valores?: Record<string, string>; error?: string }): Html {
+  const x = o.valores ?? {};
+  const m = v.mensajes.find((k) => k.archivo_id && k.archivo_id === o.archivo);
+  if (!v.cuenta.facturas.length) {
+    return h`<section class="tarjeta" id="pago"><div class="tarjeta-titulo">${ico("banknote", 18)} Registrar un pago</div>
+      <p class="ayuda-texto">Este cliente no tiene facturas por cobrar. Haga primero la factura y vuelva a tocar «Registrar este pago».</p>
+      ${v.contacto_id ? h`<a class="btn btn-primario" href="/facturas/nueva?contacto=${v.contacto_id}">${ico("plus", 16)} Nueva factura</a>` : ""}</section>`;
+  }
+  return h`<section class="tarjeta" id="pago"><div class="tarjeta-titulo">${ico("banknote", 18)} Registrar un pago</div>
+    ${m && m.archivo_mime?.startsWith("image/") ? h`<a href="/conversaciones/${v.id}/archivo/${m.archivo_id}" target="_blank" rel="noopener" hx-boost="false"><img class="msj-foto" src="/conversaciones/${v.id}/archivo/${m.archivo_id}" alt="Comprobante"></a>` : ""}
+    <form method="post" action="/conversaciones/${v.id}/pago" class="form una">
+      ${m ? h`<input type="hidden" name="archivo_id" value="${m.archivo_id}">` : ""}
+      ${selector({ nombre: "factura_id", etiqueta: "¿Qué factura pagó?", ancho: true, opciones: v.cuenta.facturas.map((f) => [f.id, `${f.numero} · debe ${f.saldo_texto}`] as [string, string]), valor: x.factura_id ?? v.cuenta.facturas[0]!.id })}
+      ${campo({ nombre: "monto", etiqueta: "¿Cuánto pagó? ($)", inputmode: "decimal", requerido: true, valor: x.monto ?? "", ancho: true, ...(m ? { ayuda: "Lo que dice el comprobante." } : {}) })}
+      ${selector({ nombre: "metodo", etiqueta: "¿Cómo pagó?", ancho: true, opciones: METODOS.map((k) => [k, NOMBRE_METODO[k]] as [string, string]), valor: x.metodo ?? "yappy" })}
+      ${campo({ nombre: "referencia", etiqueta: "Número de referencia", valor: x.referencia ?? "", ancho: true })}
+      ${campo({ nombre: "fecha", etiqueta: "Fecha", tipo: "date", valor: x.fecha ?? hoyPanama(), ancho: true })}
+      ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
+      <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Dejar por validar</button><a class="btn" href="/conversaciones/${v.id}">Cancelar</a></div>
+      <p class="ancho ayuda-texto">La foto no confirma el pago: baja la deuda cuando alguien vea el dinero en el banco y lo valide.</p>
+    </form></section>`;
+}
+
+interface OpcionesFicha { error?: string; borrador?: string; ensenar?: { respuesta: string; error: string }; pago?: { archivo?: string; valores?: Record<string, string>; error?: string } }
+
+async function fichaConversacion(c: C, v: VistaConversacion, o: OpcionesFicha = {}): Promise<Html> {
   const db = c.get("db");
-  const [personas, docs] = await Promise.all([
+  const [{ lista }, rapidas, personas, docs] = await Promise.all([
+    columnaLista(c, v.id),
+    rapidasDe(c),
     manda(c) ? todos<{ id: string; nombre: string }>(db, "SELECT id, nombre FROM usuarios WHERE activo = 1 AND rol IN ('vendedor', 'gerencia', 'administrador') ORDER BY nombre COLLATE NOCASE") : Promise.resolve([]),
     v.contacto_id
       ? todos<{ tipo: string; id: string; numero: string; total: number }>(
@@ -234,48 +373,56 @@ async function fichaConversacion(c: C, v: VistaConversacion, o: { error?: string
         )
       : Promise.resolve([]),
   ]);
-  const chat = h`${chatVivo(v)}
-    <form method="post" action="/conversaciones/${v.id}/responder" class="tarjeta" style="display:flex;flex-direction:column;gap:8px">
-      <label for="f-texto" class="sr-only">Respuesta</label>
-      <div class="redactor"><textarea id="f-texto" name="texto" required maxlength="4000" placeholder="Escriba su respuesta…">${o.borrador ?? ""}</textarea>
+  const primer = (v.contacto?.nombre ?? v.nombre ?? "").split(/\s+/)[0] ?? "";
+  const centro = h`<div class="chat3-centro">
+    ${cabezaConv(c, v)}
+    <div class="chat-caja">${chatVivo(c, v)}<button type="button" class="chat-nuevo" id="chat-nuevo" hidden>Mensaje nuevo ${ico("arrow-down", 16)}</button></div>
+    ${cajaEnsenar(c, v, o.ensenar ?? {})}
+    <form id="f-chat" class="redactor-chat" method="post" action="/conversaciones/${v.id}/responder" hx-post="/conversaciones/${v.id}/responder" ${SOLO_CHAT} data-chat-form>
+      <div class="chips-fila rapidas">${rapidas.map((r) => h`<button type="button" class="chip" data-rapida="${r.texto.replace(/\{nombre\}/gi, primer)}">${r.titulo}</button>`)}<a class="chip" href="/conversaciones/respuestas">${ico(rapidas.length ? "pencil" : "plus", 14)} ${rapidas.length ? "Cambiar" : "Respuestas rápidas"}</a></div>
+      <div class="redactor"><label for="f-texto" class="sr-only">Respuesta</label><textarea id="f-texto" name="texto" rows="1" required maxlength="4000" placeholder="Escriba su respuesta…" enterkeyhint="send">${o.borrador ?? ""}</textarea>
         <button class="btn btn-primario" aria-label="Enviar">${ico("send", 18)}</button></div>
-      <span class="ayuda-texto">Si usted responde, el bot se calla en esta conversación.</span>
+      <span class="ayuda-texto d-only">Enter envía · Mayús + Enter baja de línea. Si usted responde, el bot se calla en esta conversación.</span>
       ${o.error ? aviso(o.error, "bad") : ""}
     </form>
-    <script>document.getElementById('chat')?.scrollTo(0, 1e9)</script>`;
-  const lado = h`<div style="display:flex;flex-direction:column;gap:16px">
-    <section class="tarjeta"><div class="tarjeta-titulo">${ico("user", 18)} Cliente</div>
-      ${v.contacto ? h`<dl class="datos"><div class="ancho"><dt>Nombre</dt><dd><a href="/contactos/${v.contacto.id}">${v.contacto.nombre}</a></dd></div>
+  </div>`;
+  const seccion = (icono: string, titulo: string, dentro: Html) => h`<details class="tarjeta plegable"><summary class="tarjeta-titulo">${ico(icono, 18)} ${titulo}${ico("chevron-down", 14, "chev")}</summary>${dentro}</details>`;
+  const cuenta = v.contacto_id && cobra(c)
+    ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("receipt-text", 18)} Su cuenta</div>
+        ${v.cuenta.saldo > 0
+          ? h`<p class="debe">Debe <b class="mono">${v.cuenta.saldo_texto}</b></p><ul class="lista-simple">${v.cuenta.facturas.slice(0, 5).map((f) => h`<li><a href="/facturas/${f.id}">${f.numero}</a> · debe <span class="mono">${f.saldo_texto}</span></li>`)}</ul>`
+          : h`<p class="ayuda-texto">No debe nada.</p>`}
+        <div class="acciones" style="margin-top:12px">${v.cuenta.saldo > 0 ? h`<a class="btn btn-primario" href="/conversaciones/${v.id}?pago=1">${ico("banknote", 16)} Registrar un pago</a>` : ""}<a class="btn" href="/facturas/nueva?contacto=${v.contacto_id}">${ico("plus", 16)} Nueva factura</a></div></section>`
+    : "";
+  const lado = h`<aside class="chat3-cliente" aria-label="El cliente">
+    <button type="button" class="btn solo-angosto" data-ver-cliente>${ico("chevron-left", 16)} Volver al chat</button>
+    ${o.pago ? formPago(c, v, o.pago) : ""}
+    <section class="tarjeta"><div class="tarjeta-titulo">${ico("user", 18)} ${v.contacto?.nombre ?? v.nombre ?? "Cliente"}</div>
+      ${v.contacto ? h`<dl class="datos una">
         ${v.contacto.celular ? h`<div><dt>Celular</dt><dd class="mono">${v.contacto.celular}</dd></div>` : ""}${v.contacto.correo ? h`<div><dt>Correo</dt><dd>${v.contacto.correo}</dd></div>` : ""}</dl>
+        <div class="acciones" style="margin:10px 0"><a class="btn" href="/contactos/${v.contacto.id}">${ico("user", 16)} Ver ficha</a></div>
         ${interruptorSinBot(`/conversaciones/${v.id}/sin-bot`, v.exencion)}` : h`<p class="ayuda-texto">${v.externo}</p>`}
     </section>
-    ${
-      manda(c) && personas.length
-        ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("users", 18)} Asignar</div>
-          <form method="post" action="/conversaciones/${v.id}/asignar" class="form">${selector({ nombre: "usuario_id", etiqueta: "Vendedora", opciones: personas.map((p) => [p.id, p.nombre] as [string, string]), valor: v.asignada_a, ancho: true })}
-          <div class="ancho"><button class="btn">${ico("check", 16)} Asignar</button></div></form></section>`
-        : ""
-    }
-    ${
-      v.contacto_id
-        ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("send", 18)} Mandar un documento</div>
-          ${docs.length
-            ? h`<form method="post" action="/conversaciones/${v.id}/documento" class="form">
+    ${cuenta}
+    ${v.contacto_id
+      ? seccion("send", "Mandar un documento", h`${docs.length
+            ? h`<form method="post" action="/conversaciones/${v.id}/documento" class="form una">
                 <div class="campo ancho"><label for="f-doc">Cotización o factura</label><select id="f-doc" name="doc">${docs.map((d) => h`<option value="${d.tipo}:${d.id}">${d.tipo === "ven" ? "Cotización" : "Factura"} ${d.numero} · ${formatoDinero(d.total)}</option>`)}</select></div>
                 ${campo({ nombre: "mensaje", etiqueta: "Mensaje (opcional)", ancho: true })}
                 <div class="ancho"><button class="btn">${ico("send", 16)} Mandar por el chat</button></div></form>`
             : h`<p class="ayuda-texto">Este cliente no tiene cotizaciones abiertas ni facturas publicadas.</p>`}
-          <a class="btn" href="/ventas/nueva?contacto=${v.contacto_id}">${ico("plus", 16)} Nueva cotización</a></section>`
-        : ""
-    }
-    <section class="tarjeta"><div class="tarjeta-titulo">${ico("handshake", 18)} Oportunidades</div>
-      ${v.oportunidades.length ? h`<ul class="lista-simple">${v.oportunidades.map((p) => h`<li><a href="/oportunidades/${p.id}">${p.titulo}</a> · ${NOMBRE_ETAPA[p.etapa]}${p.valor ? ` · ${formatoDinero(p.valor)}` : ""}</li>`)}</ul>` : h`<p class="ayuda-texto">Ninguna abierta.</p>`}
-      ${v.contacto_id ? h`<form method="post" action="/oportunidades/nueva" class="form" style="margin-top:12px"><input type="hidden" name="contacto_id" value="${v.contacto_id}"><input type="hidden" name="conversacion_id" value="${v.id}"><input type="hidden" name="volver" value="/conversaciones/${v.id}">
-        ${campo({ nombre: "titulo", etiqueta: "Nueva oportunidad", placeholder: "p. ej. Plan mensual de redes", ancho: true, requerido: true })}${campo({ nombre: "valor", etiqueta: "Valor estimado ($)", inputmode: "decimal" })}
-        <div class="ancho"><button class="btn">${ico("plus", 16)} Abrir oportunidad</button></div></form>` : ""}
-    </section>
-  </div>`;
-  return h`${cabezaConv(c, v)}<div class="rejilla-conv"><div style="display:flex;flex-direction:column;gap:12px;min-width:0">${chat}</div>${lado}</div>`;
+          <a class="btn" style="margin-top:12px" href="/ventas/nueva?contacto=${v.contacto_id}">${ico("plus", 16)} Nueva cotización</a>`)
+      : ""}
+    ${manda(c) && personas.length
+      ? seccion("users", "Asignar", h`<form method="post" action="/conversaciones/${v.id}/asignar" class="form una">${selector({ nombre: "usuario_id", etiqueta: "¿Quién la atiende?", opciones: personas.map((p) => [p.id, p.nombre] as [string, string]), valor: v.asignada_a, ancho: true })}
+          <div class="ancho"><button class="btn">${ico("check", 16)} Asignar</button></div></form>`)
+      : ""}
+    ${seccion("handshake", `Oportunidades${v.oportunidades.length ? ` (${v.oportunidades.length})` : ""}`, h`${v.oportunidades.length ? h`<ul class="lista-simple">${v.oportunidades.map((p) => h`<li><a href="/oportunidades/${p.id}">${p.titulo}</a> · ${NOMBRE_ETAPA[p.etapa]}${p.valor ? ` · ${formatoDinero(p.valor)}` : ""}</li>`)}</ul>` : h`<p class="ayuda-texto">Ninguna abierta.</p>`}
+      ${v.contacto_id ? h`<form method="post" action="/oportunidades/nueva" class="form una" style="margin-top:12px"><input type="hidden" name="contacto_id" value="${v.contacto_id}"><input type="hidden" name="conversacion_id" value="${v.id}"><input type="hidden" name="volver" value="/conversaciones/${v.id}">
+        ${campo({ nombre: "titulo", etiqueta: "Nueva oportunidad", placeholder: "p. ej. Plan mensual de redes", ancho: true, requerido: true })}${campo({ nombre: "valor", etiqueta: "Valor estimado ($)", inputmode: "decimal", ancho: true })}
+        <div class="ancho"><button class="btn">${ico("plus", 16)} Abrir oportunidad</button></div></form>` : ""}`)}
+  </aside>`;
+  return h`<div class="chat3 abierta ${o.pago ? "con-cliente" : ""}">${lista}${centro}${lado}</div>`;
 }
 
 async function verConv(c: C, cid: string): Promise<VistaConversacion | null> {
@@ -284,7 +431,15 @@ async function verConv(c: C, cid: string): Promise<VistaConversacion | null> {
 
 function paginaConv(c: C, v: VistaConversacion, cuerpo: Html, status = 200): Response {
   const nombre = v.contacto?.nombre ?? v.nombre ?? v.externo;
-  return html(c, pagina(c.get("marco"), { titulo: nombre, activo: "crm", ruta: "/conversaciones", migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: nombre }], cuerpo }), status);
+  return html(c, pagina(c.get("marco"), { titulo: nombre, activo: "crm", ruta: "/conversaciones", lleno: true, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: nombre }], cuerpo }), status);
+}
+
+/** Solo el chat y lo que lo rodea, sin recargar la página (ni perder el borrador). */
+async function soloChat(c: C, cid: string, mensaje?: { texto: string; tono: "ok" | "bad" }): Promise<Response> {
+  const v = await verConv(c, cid);
+  if (!v) return c.notFound();
+  if (mensaje) c.header("X-Aviso", encodeURIComponent(`${mensaje.tono}|${mensaje.texto}`));
+  return html(c, h`${chatVivo(c, v)}${cabezaConv(c, v, true)}`);
 }
 
 // En vivo: solo el chat (y la cabecera, fuera de banda) cuando algo cambió.
@@ -292,13 +447,44 @@ conversaciones.get("/conversaciones/:id/vivo", async (c) => {
   const v = await verConv(c, c.req.param("id"));
   if (!v) return c.notFound();
   if (c.req.query("f") === firmaChat(v)) return c.body(null, 204);
-  return html(c, h`${chatVivo(v)}${cabezaConv(c, v, true)}`);
+  return html(c, h`${chatVivo(c, v)}${cabezaConv(c, v, true)}${(c.req.query("q") ?? "") === preguntasDe(v) ? "" : cajaEnsenar(c, v, { oob: true })}`);
+});
+
+/** Lo que mandó el cliente: solo para quien puede ver ESA conversación. Con trozos (Range), que es lo que pide el iPhone para sonar un audio. */
+conversaciones.get("/conversaciones/:id/archivo/:aid{arc_[a-z0-9]+}", async (c) => {
+  const cid = c.req.param("id");
+  if (!["vendedor", "gerencia", "administrador"].includes(rol(c))) return c.notFound();
+  await verConversacion(c.get("ctx"), cid);
+  const db = c.get("db");
+  const [m, a] = await Promise.all([todos(db, "SELECT 1 FROM mensajes WHERE conversacion_id = ? AND archivo_id = ? LIMIT 1", cid, c.req.param("aid")), verArchivo(db, c.req.param("aid"))]);
+  if (!m.length || !a) return c.notFound();
+  const pedido = /^bytes=(\d+)-(\d*)$/.exec(c.req.header("range") ?? "");
+  const desde = pedido ? Number(pedido[1]) : 0;
+  const hasta = pedido ? Math.min(pedido[2] ? Number(pedido[2]) : a.tamano - 1, a.tamano - 1) : a.tamano - 1;
+  if (pedido && (desde >= a.tamano || hasta < desde)) return new Response(null, { status: 416, headers: { "content-range": `bytes */${a.tamano}` } });
+  const obj = await c.get("r2").get(a.clave_r2, pedido ? { range: { offset: desde, length: hasta - desde + 1 } } : {});
+  if (!obj) return c.notFound();
+  const enPantalla = /^(image|audio|video)\//.test(a.tipo_mime);
+  return new Response(obj.body, {
+    status: pedido ? 206 : 200,
+    headers: {
+      "content-type": a.tipo_mime,
+      "content-length": String(hasta - desde + 1),
+      "accept-ranges": "bytes",
+      ...(pedido ? { "content-range": `bytes ${desde}-${hasta}/${a.tamano}` } : {}),
+      "content-disposition": `${enPantalla ? "inline" : "attachment"}; filename="${a.nombre.replace(/[^\w.\- ]+/g, "_")}"`,
+      "cache-control": "private, max-age=86400",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+    },
+  });
 });
 
 conversaciones.get("/conversaciones/:id", async (c) => {
   const v = await verConv(c, c.req.param("id"));
   if (!v) return c.notFound();
-  return paginaConv(c, v, await fichaConversacion(c, v));
+  const pago = c.req.query("pago");
+  return paginaConv(c, v, await fichaConversacion(c, v, pago && cobra(c) ? { pago: { archivo: pago } } : {}));
 });
 
 conversaciones.post("/conversaciones/:id/responder", async (c) => {
@@ -306,6 +492,11 @@ conversaciones.post("/conversaciones/:id/responder", async (c) => {
   const b = await formulario(c);
   const texto = txt(b, "texto") ?? "";
   const r = await correrAccion(c, "conversaciones.responder", { id: cid, texto });
+  if (pideSoloChat(c)) {
+    // «conflicto»: quedó en la conversación marcado «no salió» (o ya se había mandado); se ve en el chat.
+    if (r.ok || r.codigo === "conflicto") return soloChat(c, cid, r.ok ? undefined : { texto: r.mensaje, tono: "bad" });
+    return c.text(r.mensaje, 422);
+  }
   if (r.ok) return ir(c, `/conversaciones/${cid}`);
   const v = await verConv(c, cid);
   if (!v) return c.notFound();
@@ -313,18 +504,51 @@ conversaciones.post("/conversaciones/:id/responder", async (c) => {
 });
 
 const sencillas: [string, string, string][] = [
-  ["tomar", "conversaciones.tomar", "Ahora la atiende usted. El bot no contesta aquí."],
+  ["tomar", "conversaciones.tomar", "Ahora contesta usted. El bot no escribe aquí."],
   ["devolver", "conversaciones.devolver_al_bot", "La conversación vuelve al bot."],
   ["cerrar", "conversaciones.cerrar", "Conversación cerrada."],
 ];
 for (const [ruta, accionId, ok] of sencillas) {
   conversaciones.post(`/conversaciones/:id/${ruta}`, async (c) => {
-    const cid = c.req.param("id");
+    const cid = c.req.param("id")!;
     const r = await correrAccion(c, accionId, { id: cid });
+    if (pideSoloChat(c)) return soloChat(c, cid, { texto: r.ok ? ok : r.mensaje, tono: r.ok ? "ok" : "bad" });
     avisar(c, r.ok ? ok : r.mensaje, r.ok ? "ok" : "bad");
     return ir(c, ruta === "cerrar" && r.ok ? "/conversaciones" : `/conversaciones/${cid}`);
   });
 }
+
+conversaciones.post("/conversaciones/:id/pago", async (c) => {
+  const cid = c.req.param("id");
+  exigirModulo(c.get("marco").empresa, "facturacion");
+  const b = await formulario(c);
+  const v = await verConv(c, cid);
+  if (!v) return c.notFound();
+  const valores = Object.fromEntries(["factura_id", "monto", "metodo", "referencia", "fecha"].map((k) => [k, txt(b, k) ?? ""]));
+  // El comprobante solo puede ser uno de ESTA conversación, y la factura, de ESTE cliente.
+  const archivo = v.mensajes.find((m) => m.archivo_id && m.archivo_id === txt(b, "archivo_id"))?.archivo_id ?? undefined;
+  const otra = async (error: string) => paginaConv(c, v, await fichaConversacion(c, v, { pago: { ...(archivo ? { archivo } : {}), valores, error } }), 422);
+  if (!v.cuenta.facturas.some((f) => f.id === valores.factura_id)) return otra("Escoja una factura de este cliente.");
+  const r = await correrAccion(c, "cobros.registrar", { factura_id: valores.factura_id, monto: valores.monto, metodo: valores.metodo, ...(valores.referencia ? { referencia: valores.referencia } : {}), ...(valores.fecha ? { fecha: valores.fecha } : {}), ...(archivo ? { archivo_id: archivo } : {}), solo_proponer: true });
+  if (!r.ok) return otra(r.mensaje);
+  avisar(c, "Pago anotado. Queda por validar en Cobros: baja la deuda cuando alguien vea el dinero.");
+  return ir(c, `/conversaciones/${cid}`);
+});
+
+conversaciones.post("/conversaciones/:id/ensenar", async (c) => {
+  const cid = c.req.param("id");
+  const b = await formulario(c);
+  const respuesta = txt(b, "respuesta") ?? "";
+  const r = await correrAccion(c, "preguntas.ensenar", { id: txt(b, "pregunta_id") ?? "", respuesta });
+  if (!r.ok) {
+    const v = await verConv(c, cid);
+    if (!v) return c.notFound();
+    return paginaConv(c, v, await fichaConversacion(c, v, { ensenar: { respuesta, error: r.mensaje } }), 422);
+  }
+  const m = marcado(b, "mandar") ? await correrAccion(c, "conversaciones.responder", { id: cid, texto: respuesta }) : null;
+  avisar(c, m && !m.ok ? `El bot ya lo sabe, pero al cliente no le llegó: ${m.mensaje}` : m ? "El bot ya lo sabe, y al cliente se le mandó." : "El bot ya lo sabe.", m && !m.ok ? "bad" : "ok");
+  return ir(c, `/conversaciones/${cid}`);
+});
 
 conversaciones.post("/conversaciones/:id/sin-bot", async (c) => {
   const cid = c.req.param("id");

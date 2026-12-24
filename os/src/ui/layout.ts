@@ -23,6 +23,8 @@ export interface Pagina {
   /** Ruta actual con su ?query, para marcar el submenú. */
   ruta: string;
   migas?: Miga[];
+  /** La pantalla ocupa todo el alto y cada columna se desliza por su lado (el chat). */
+  lleno?: boolean;
   cuerpo: Html;
 }
 
@@ -76,7 +78,7 @@ function navApps(marco: Marco, p: Pagina, movil: boolean): Html {
       return h`<a class="app-enlace" href="${destino}" ${activa ? raw('aria-current="page"') : ""}>${ico(m.icono, 18)}<span>${m.nombre}</span></a>`;
     }
     return h`<details class="app-grupo ${activa ? "activa" : ""}" ${activa || movil ? raw("open") : ""} data-app="${m.id}">
-      <summary>${ico(m.icono, 18)}<span>${m.nombre}</span>${ico("chevron-down", 14, "chev")}</summary>
+      <summary>${ico(m.icono, 18)}<span>${m.nombre}</span>${m.id === "crm" ? h`<b class="burbuja-n" data-sin-leer hidden></b>` : ""}${ico("chevron-down", 14, "chev")}</summary>
       <div class="submenu">${menu.map((e) => h`<a href="${e.ruta}" ${enlaceActual(p.ruta, e.ruta) ? raw('aria-current="page"') : ""}>${e.etiqueta}</a>`)}</div>
     </details>`;
   })}`;
@@ -87,13 +89,16 @@ export function pagina(marco: Marco, p: Pagina): Html {
   const acento = /^#[0-9a-f]{6}$/i.test(e.color_acento) ? e.color_acento : "#1E90FF";
   const tieneContactos = e.encendidos.some((m) => m.id === "contactos");
   const migas = p.migas ?? [];
+  const conChat = e.encendidos.some((m) => m.id === "crm") && ["vendedor", "gerencia", "administrador"].includes(marco.usuario.rol);
   return h`<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>${p.titulo} · ${e.nombre || "Juancito Ads OS"}</title>
 <meta name="theme-color" content="#050D1F">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icono-180.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -103,7 +108,8 @@ export function pagina(marco: Marco, p: Pagina): Html {
 <script src="/os.js" defer></script>
 <style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))}}</style>
 </head>
-<body hx-boost="true">
+<body hx-boost="true"${conChat ? raw(' data-chat') : ""}>
+<div class="sin-conexion" id="sin-conexion" role="status" hidden>${ico("wifi-off", 16)} Sin conexión, reintentando…</div>
 <div class="progreso" aria-hidden="true"></div>
 <a class="saltar" href="#contenido">Saltar al contenido</a>
 <div class="app">
@@ -130,12 +136,13 @@ export function pagina(marco: Marco, p: Pagina): Html {
           <div class="tarjeta" style="position:absolute;right:0;top:46px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:2px">
             <div style="padding:8px 10px"><b>${marco.usuario.nombre}</b><div class="ayuda-texto">${NOMBRE_ROL[marco.usuario.rol]}</div></div>
             <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 16)} Mi cuenta y llaves</a>
+            <button type="button" class="app-enlace" data-instalar hidden style="width:100%;background:none;border:0">${ico("monitor-down", 16)} Instalar como aplicación</button>
             <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 16)} Cerrar sesión</button></form>
           </div>
         </details>
       </div>
     </header>
-    <main class="contenido" id="contenido" tabindex="-1">
+    <main class="contenido${p.lleno ? " lleno" : ""}" id="contenido" tabindex="-1">
       ${marco.aviso ? h`<div class="aviso ${marco.aviso.tipo === "ok" ? "aviso-ok" : "aviso-bad"}" role="status">${ico(marco.aviso.tipo === "ok" ? "circle-check" : "triangle-alert", 18)}<span>${marco.aviso.texto}</span></div>` : ""}
       ${p.cuerpo}
     </main>
@@ -161,6 +168,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
   <h2>Cuenta</h2>
   <div class="ayuda-texto" style="padding:4px 10px">${marco.usuario.nombre} · ${NOMBRE_ROL[marco.usuario.rol]}</div>
   <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 18)}<span>Mi cuenta y llaves</span></a>
+  <button type="button" class="app-enlace" data-instalar hidden style="width:100%;background:none;border:0">${ico("monitor-down", 18)}<span>Instalar como aplicación</span></button>
   <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 18)}<span>Cerrar sesión</span></button></form>
 </div>
 

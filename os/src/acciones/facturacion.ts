@@ -651,6 +651,7 @@ export const accionesCobros = [
       metodo: z.enum(METODOS),
       referencia: z.string().trim().max(80).optional().describe("Número de la transferencia, Yappy o cheque."),
       fecha: FECHA.optional().describe("Cuándo pagó. Por defecto, hoy."),
+      archivo_id: z.string().optional().describe("La foto o el PDF del comprobante (de archivos_subir, o el archivo_id de un mensaje de conversaciones_ver)."),
       solo_proponer: z.boolean().optional().describe("Caja/Gerencia: true para dejarlo propuesto en vez de validarlo ya."),
     }),
     ejecutar: async (ctx, e, emp) => {
@@ -663,16 +664,17 @@ export const accionesCobros = [
       if (monto > saldo) throw new ErrorUsuario(`El cobro (${formatoDinero(monto)}) pasa del saldo de la factura (${formatoDinero(saldo)}).`);
       const fecha = e.fecha ?? hoyPanama(ctx.ahora);
       exigirPeriodoAbierto(emp, fecha);
+      if (e.archivo_id && !(await uno(ctx.db, "SELECT id FROM archivos WHERE id = ?", e.archivo_id))) throw new ErrorUsuario("No encontré ese comprobante. Súbalo de nuevo.", "invalido");
       const kid = id("cob");
       const validarYa = ctx.canal === "panel" && VALIDAN.includes(ctx.usuario.rol) && !e.solo_proponer;
       const cliente = (await uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM contactos WHERE id = ?", f.contacto_id))?.nombre ?? "";
       const hecho = await ctx.db.batch([
         ctx.db
           .prepare(
-            `INSERT INTO cobros (id, factura_id, contacto_id, monto, metodo, referencia, fecha, estado, propuesto_por, quien_propuso, canal, creado_en, actualizado_en)
-             SELECT ?, id, ?, ?, ?, ?, ?, 'propuesto', ?, ?, ?, ?, ? FROM facturas WHERE id = ? AND estado = 'publicada' AND total - pagado - acreditado >= ?`,
+            `INSERT INTO cobros (id, factura_id, contacto_id, monto, metodo, referencia, fecha, archivo_id, estado, propuesto_por, quien_propuso, canal, creado_en, actualizado_en)
+             SELECT ?, id, ?, ?, ?, ?, ?, ?, 'propuesto', ?, ?, ?, ?, ? FROM facturas WHERE id = ? AND estado = 'publicada' AND total - pagado - acreditado >= ?`,
           )
-          .bind(kid, f.contacto_id, monto, e.metodo, e.referencia ?? "", fecha, ctx.usuario.id, ctx.usuario.nombre, ctx.canal, ctx.ahora, ctx.ahora, f.id, monto),
+          .bind(kid, f.contacto_id, monto, e.metodo, e.referencia ?? "", fecha, e.archivo_id ?? null, ctx.usuario.id, ctx.usuario.nombre, ctx.canal, ctx.ahora, ctx.ahora, f.id, monto),
         sentenciaBitacoraSiCambio(ctx, { entidad: "cobro", entidadId: kid, accion: "propuesto", despues: { factura: f.numero, monto, metodo: e.metodo, referencia: e.referencia ?? "" } }),
         ...(validarYa
           ? [

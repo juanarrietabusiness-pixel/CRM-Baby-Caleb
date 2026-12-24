@@ -152,6 +152,22 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+// La ficha de la aplicación instalable: con el nombre y el color de la empresa.
+app.get("/manifest.webmanifest", async (c) => {
+  const e = await leerEmpresa(c.get("db"));
+  const nombre = e.nombre || "Juancito Ads OS";
+  c.header("Cache-Control", "private, max-age=3600");
+  return c.body(
+    JSON.stringify({
+      name: nombre, short_name: nombre.slice(0, 20), id: "/", start_url: "/", scope: "/", display: "standalone", lang: "es", background_color: "#050D1F", theme_color: "#050D1F",
+      icons: [{ src: "/icono-192.png", sizes: "192x192", type: "image/png" }, { src: "/icono-512.png", sizes: "512x512", type: "image/png" }, { src: "/icono-lleno.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
+      shortcuts: [{ name: "Conversaciones", url: "/conversaciones" }, { name: "Nueva factura", url: "/facturas/nueva" }],
+    }),
+    200,
+    { "content-type": "application/manifest+json; charset=utf-8" },
+  );
+});
+
 app.route("/", acceso);
 // La pantalla de «Permitir» mira la sesión ella misma (y si no hay, manda a entrar y vuelve).
 app.route("/", oauthPermiso);

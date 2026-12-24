@@ -45,15 +45,26 @@
         if (!ocupar(form, ev && ev.submitter)) { e.preventDefault(); return; }
       }
       escribioEn = Date.now();
+      if (form && form.hasAttribute("data-chat-form")) mandarEnChat(form);
     }
     if (d.target === document.body) document.documentElement.classList.add("cargando");
   });
   document.addEventListener("htmx:afterRequest", function (e) {
     var d = e.detail;
-    if (esEscritura(d)) { escribioEn = Date.now(); soltar(d.elt.closest && d.elt.closest("form")); }
+    if (esEscritura(d)) {
+      var form = d.elt.closest && d.elt.closest("form");
+      escribioEn = Date.now(); soltar(form);
+      if (form && form.hasAttribute("data-chat-form") && d.xhr.status !== 200) devolverAlRedactor(form, d.xhr.status === 422 ? d.xhr.responseText : "");
+      var av = d.xhr.getResponseHeader && d.xhr.getResponseHeader("X-Aviso");
+      if (av) { av = decodeURIComponent(av).split("|"); decir(av.slice(1).join("|"), av[0]); }
+    }
+    if (d.xhr.status) conexion(true);
     document.documentElement.classList.remove("cargando");
   });
-  document.addEventListener("htmx:sendError", function () {
+  document.addEventListener("htmx:sendError", function (e) {
+    conexion(false);
+    // Lo que se refresca solo no estaba guardando nada: basta la franja de arriba.
+    if (!esEscritura(e.detail)) return;
     decir("No hay conexión. No se guardó: revise su internet y vuelva a tocar el botón.", "bad");
   });
   // Los formularios que no pasan por htmx (subir archivos): el mismo bloqueo.
@@ -270,28 +281,158 @@
   document.addEventListener("DOMContentLoaded", alCargar);
   document.addEventListener("htmx:load", function () { document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); });
 
+  // ── Sin conexión: se dice, y se sigue intentando solo ──
+  function conexion(hay) { var f = $("#sin-conexion"); if (f) f.hidden = hay; }
+  window.addEventListener("offline", function () { conexion(false); });
+  window.addEventListener("online", function () { conexion(true); document.querySelectorAll("[data-vivo]").forEach(function (el) { htmx.trigger(el, "vivo"); }); });
+
   // ── En vivo (bandeja y chat abierto): se refrescan solos sin perder el lugar ──
-  var chatAbajo = true, chatPos = 0, chatNuevo = false;
-  function chatEnCaja(t) { return t.scrollHeight > t.clientHeight + 2; }
+  var chatAbajo = true, chatPos = 0, chatNuevo = false, chatUltimo = "", chatDe = "", listaPos = 0;
+  function ultimoMensaje(t) { var u = t.querySelectorAll("[data-msj]"); return u.length ? u[u.length - 1].dataset.msj : ""; }
+  function alFinal() { var t = $("#chat"), b = $("#chat-nuevo"); if (t) t.scrollTop = t.scrollHeight; if (b) b.hidden = true; chatAbajo = true; }
+  /** Al abrir una conversación: abajo del todo, y la lista donde iba. */
+  function abrirChat() {
+    var l = $("#bandeja"); if (l && !l.dataset.puesta) { l.dataset.puesta = "1"; if (listaPos) l.scrollTop = listaPos; }
+    var t = $("#chat"); if (!t) { chatDe = ""; return; }
+    if (chatNuevo || (chatDe === t.dataset.conv && t.dataset.puesto)) return;
+    t.dataset.puesto = "1"; chatDe = t.dataset.conv; chatUltimo = ultimoMensaje(t); alFinal(); crecer($("#f-texto"));
+  }
+  document.addEventListener("scroll", function (e) {
+    var t = e.target; if (!t || !t.id) return;
+    if (t.id === "bandeja") listaPos = t.scrollTop;
+    if (t.id !== "chat") return;
+    chatAbajo = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+    if (chatAbajo) { var b = $("#chat-nuevo"); if (b) b.hidden = true; }
+  }, true);
+  // Una foto que termina de cargar empuja el chat: si estaba abajo, sigue abajo.
+  document.addEventListener("load", function (e) { if (chatAbajo && e.target.closest && e.target.closest("#chat")) alFinal(); }, true);
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest("#chat-nuevo")) return alFinal();
+    if (t.closest("[data-ver-cliente]")) { var g = $(".chat3"); if (g) g.classList.toggle("con-cliente"); return; }
+    var r = t.closest("[data-rapida]");
+    if (r) {
+      var x = $("#f-texto"); if (!x) return;
+      x.value = (x.value.trim() ? x.value.replace(/\s*$/, " ") : "") + r.dataset.rapida; crecer(x); x.focus();
+    }
+  });
+
+  // ── Escribir en el chat: Enter envía y el mensaje se ve de una vez ──
+  function crecer(x) { if (!x) return; x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight + 2, 180) + "px"; }
+  document.addEventListener("input", function (e) { if (e.target && e.target.id === "f-texto") crecer(e.target); });
+  document.addEventListener("keydown", function (e) {
+    var x = e.target; if (!x || x.id !== "f-texto" || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    // En el teléfono, Enter baja de línea y se envía con el botón, como en WhatsApp.
+    if (!window.matchMedia("(pointer: fine)").matches) return;
+    e.preventDefault(); if (x.value.trim()) x.form.requestSubmit();
+  });
+  var enviando = "";
+  function mandarEnChat(f) {
+    var x = f.querySelector("textarea"), t = $("#chat"); if (!x || !t) return;
+    enviando = x.value;
+    var d = document.createElement("div"); d.className = "msj msj-persona msj-saliendo";
+    var p = document.createElement("p"); p.textContent = enviando.trim();
+    var m = document.createElement("div"); m.className = "meta"; m.textContent = "enviando…";
+    d.appendChild(p); d.appendChild(m); t.appendChild(d);
+    x.value = ""; crecer(x); alFinal();
+  }
+  function devolverAlRedactor(f, porque) {
+    document.querySelectorAll(".msj-saliendo").forEach(function (m) { m.remove(); });
+    var x = f.querySelector("textarea"); if (x) { x.value = enviando + (x.value ? "\n" + x.value : ""); crecer(x); }
+    if (porque) decir(porque, "bad");
+  }
+
+  // ── Mensajes sin leer: número en la pestaña, sonido y aviso ──
+  var titulo = "", sinLeer = 0, vistoEn = null, relojNov = null;
+  function guardado(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) {} return null; }
+  function pintarSinLeer() {
+    var limpio = document.title.replace(/^\(\d+\) /, "");
+    if (limpio !== titulo) titulo = limpio;
+    document.title = (sinLeer ? "(" + sinLeer + ") " : "") + titulo;
+    document.querySelectorAll("[data-sin-leer]").forEach(function (b) { b.hidden = !sinLeer; b.textContent = sinLeer || ""; b.setAttribute("aria-label", sinLeer + " sin leer"); });
+    if (navigator.setAppBadge) { (sinLeer ? navigator.setAppBadge(sinLeer) : navigator.clearAppBadge()).catch(function () {}); }
+  }
+  var audio = null;
+  function sonar() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+      [[880, 0], [1175, 0.13]].forEach(function (n) {
+        var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + n[1];
+        o.frequency.value = n[0]; o.type = "sine"; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+        o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.26);
+      });
+    } catch (_) {}
+  }
+  function avisarNuevo(u) {
+    var aqui = !document.hidden && $("#chat") && $("#chat").dataset.conv === u.id;
+    if (aqui || guardado("os-avisos") !== "1") return;
+    sonar();
+    if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+    var o = { body: u.texto, tag: "conv-" + u.id, icon: "/icono-192.png", data: { url: "/conversaciones/" + u.id } };
+    if (navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { return r.showNotification(u.nombre, o); }).catch(function () {});
+  }
+  function novedades() {
+    clearTimeout(relojNov); if (!document.body || !document.body.hasAttribute("data-chat")) return;
+    relojNov = setTimeout(novedades, document.hidden ? 30000 : 15000);
+    fetch("/conversaciones/novedades", { credentials: "same-origin", redirect: "manual", headers: { "X-Vivo": "1", accept: "application/json" } })
+      .then(function (r) { if (!r.ok || (r.headers.get("content-type") || "").indexOf("json") < 0) throw 0; return r.json(); })
+      .then(function (d) {
+        sinLeer = d.sin_leer || 0; pintarSinLeer();
+        var en = d.ultima ? d.ultima.en : 0, antes = Number(guardado("os-ultimo-mensaje") || 0);
+        if (en > antes) guardado("os-ultimo-mensaje", String(en));
+        if (vistoEn !== null && en > vistoEn && en > antes) avisarNuevo(d.ultima);
+        vistoEn = Math.max(vistoEn || 0, en);
+      }).catch(function () {});
+  }
+  function pintarAvisos() {
+    var si = guardado("os-avisos") === "1";
+    document.querySelectorAll("[data-avisos]").forEach(function (b) { b.setAttribute("aria-pressed", si); var s = b.querySelector("span"); if (s) s.textContent = si ? "Avisos encendidos" : "Avisarme aquí"; });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-avisos]"); if (!b) return;
+    var si = guardado("os-avisos") !== "1"; guardado("os-avisos", si ? "1" : "0"); pintarAvisos();
+    if (!si) return decir("Avisos apagados en este equipo.");
+    sonar();
+    if (!("Notification" in window)) return decir("Le va a sonar cuando escriban. Este navegador no muestra avisos.");
+    Notification.requestPermission().then(function (p) {
+      decir(p === "granted" ? "Listo: suena y sale un aviso cuando alguien escriba." : "Le va a sonar, pero el navegador no dejó mostrar avisos. Puede permitirlos en el candado, junto a la dirección.");
+    });
+  });
+
+  // ── Instalar como aplicación ──
+  var instalar = null;
+  function pintarInstalar() { document.querySelectorAll("[data-instalar]").forEach(function (b) { b.hidden = !instalar; }); }
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); instalar = e; pintarInstalar(); });
+  window.addEventListener("appinstalled", function () { instalar = null; pintarInstalar(); });
+  document.addEventListener("click", function (e) {
+    if (!instalar || !e.target.closest || !e.target.closest("[data-instalar]")) return;
+    instalar.prompt(); instalar = null; pintarInstalar();
+  });
+  if ("serviceWorker" in navigator) window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () {}); });
+
+  function pintarChat() { abrirChat(); pintarAvisos(); pintarInstalar(); pintarSinLeer(); }
+  document.addEventListener("DOMContentLoaded", function () { pintarChat(); novedades(); });
+  document.addEventListener("htmx:load", pintarChat);
   document.addEventListener("htmx:beforeSwap", function (e) {
     var t = e.detail.target;
     if (!t || t.id !== "chat" || !e.detail.shouldSwap) return;
-    var doc = document.documentElement;
-    chatAbajo = chatEnCaja(t)
-      ? t.scrollHeight - t.scrollTop - t.clientHeight < 80
-      : window.innerHeight + window.scrollY >= doc.scrollHeight - 160;
-    chatPos = t.scrollTop; chatNuevo = true;
+    chatAbajo = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+    chatPos = t.scrollTop; chatNuevo = true; chatUltimo = ultimoMensaje(t);
   });
   document.addEventListener("htmx:afterSettle", function () {
     if (!chatNuevo) return; chatNuevo = false;
     var t = $("#chat"); if (!t) return;
-    if (chatEnCaja(t)) t.scrollTop = chatAbajo ? t.scrollHeight : chatPos;
-    else if (chatAbajo) window.scrollTo(0, document.documentElement.scrollHeight);
+    t.dataset.puesto = "1";
+    if (chatAbajo) return alFinal();
+    t.scrollTop = chatPos;
+    var b = $("#chat-nuevo"); if (b && ultimoMensaje(t) !== chatUltimo) b.hidden = false;
   });
   // Al volver a la pestaña no espera al próximo turno.
   document.addEventListener("visibilitychange", function () {
     if (document.hidden || !window.htmx) return;
     document.querySelectorAll("[data-vivo]").forEach(function (el) { htmx.trigger(el, "vivo"); });
+    novedades();
   });
 
   // htmx: los 422 (formulario con errores) y 4xx/5xx también se muestran.
@@ -299,7 +440,7 @@
     var s = e.detail.xhr && e.detail.xhr.status;
     // Lo que se refresca solo nunca pinta un error encima de lo que ya se ve.
     var elt = e.detail.elt || (e.detail.requestConfig && e.detail.requestConfig.elt);
-    if (elt && elt.hasAttribute && elt.hasAttribute("data-vivo")) { if (s !== 200) e.detail.shouldSwap = false; return; }
+    if (elt && elt.hasAttribute && (elt.hasAttribute("data-vivo") || (e.detail.target && e.detail.target.id === "chat"))) { if (s !== 200) e.detail.shouldSwap = false; return; }
     if (s === 422 || s === 400 || s === 401 || s === 403 || s === 404 || s === 409 || s === 423 || s >= 500) {
       e.detail.shouldSwap = true; e.detail.isError = false;
     }

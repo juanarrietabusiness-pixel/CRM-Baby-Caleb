@@ -200,6 +200,8 @@ inicio.get("/archivos/:id{arc_[a-z0-9]+}", async (c) => {
   if (rol === "vendedor") return c.notFound();
   const a = await verArchivo(c.get("db"), c.req.param("id"));
   if (!a) return c.notFound();
+  // Lo que mandó un cliente por chat solo lo ve quien atiende el chat, o quien valida el cobro al que se unió.
+  if (a.entidad === "mensaje" && !["gerencia", "administrador"].includes(rol) && !(await uno(c.get("db"), "SELECT 1 AS si FROM cobros WHERE archivo_id = ?", a.id))) return c.notFound();
   const obj = await c.get("r2").get(a.clave_r2);
   if (!obj) return c.notFound();
   const nombre = a.nombre.replace(/[^\w.\- ]+/g, "_");

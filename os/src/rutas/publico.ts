@@ -115,7 +115,8 @@ async function recibir(ctx: Ctx, canal: Canal, entrantes: Entrante[]): Promise<v
 publico.post("/interno/wa", async (c) => {
   if (!claveDelPuenteValida(c.env, c.req.header("authorization"))) return c.text("clave", 401);
   const cuerpo = await c.req.text();
-  if (cuerpo.length > 512_000) return c.text("demasiado grande", 413);
+  // Trae la foto o la nota de voz adentro, en base64 (el puente ya las limita a 12 MB).
+  if (cuerpo.length > 18_000_000) return c.text("demasiado grande", 413);
   let datos: { linea?: unknown; mensajes?: unknown };
   try {
     datos = JSON.parse(cuerpo) as { linea?: unknown; mensajes?: unknown };

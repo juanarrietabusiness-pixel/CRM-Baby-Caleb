@@ -4,7 +4,9 @@ import { recursosDe } from "../plataforma/tenencia";
 import { SISTEMA, type Ctx } from "../nucleo/contexto";
 import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { ejecutarAccion } from "../acciones/ejecutar";
-import { despacharAvisosTelegram } from "../acciones/conexiones";
+import { despacharAvisosTelegram, renovarTelegram } from "../acciones/conexiones";
+import type { Canal } from "../canales/conectores";
+import { todos } from "../nucleo/db";
 import { asentarPendientes } from "../contabilidad/motor";
 import { enviarEventosMeta } from "../web/meta";
 import { enviarTandasCampanas } from "../acciones/marketing";
@@ -43,6 +45,7 @@ export async function tareasDelBot(env: Env, reg: EmpresaRegistrada, ahora: numb
     const n = await acreditarPuntos(ctx, e).catch((err) => (console.warn(`puntos ${reg.slug}: ${String(err)}`), 0));
     if (n) console.log(`puntos ${reg.slug}: ${n} movimiento(s)`);
   }
+  for (const k of await todos<Canal>(db, "SELECT * FROM canales WHERE tipo = 'telegram' AND modo = 'real' AND activo = 1")) await renovarTelegram(ctx, k).catch(() => undefined);
   await despacharAvisosTelegram(ctx);
 }
 

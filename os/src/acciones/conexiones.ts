@@ -31,6 +31,15 @@ import { puenteDe } from "../canales/puente";
 
 const MANDAN = ["gerencia", "administrador"] as const;
 
+/** Vuelve a decirle a Telegram adónde y QUÉ mandar (mensajes y botones). Sirve para los bots conectados antes de que hubiera botones. */
+export async function renovarTelegram(ctx: Ctx, k: Canal): Promise<void> {
+  if (k.tipo !== "telegram" || k.modo !== "real" || !k.activo || !ctx.origen?.startsWith("https://")) return;
+  const cred = await credencialesDe(k, ctx.env.OS_MASTER_KEY);
+  if (!cred.token) return;
+  const w = await registrarWebhookTelegram(cred.token, `${ctx.origen}/w/${ctx.empresa.slug}/${k.secreto}`);
+  if (!w.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(w.detalle.slice(0, 300), k.id).run();
+}
+
 /** La vista de un canal: nunca devuelve credenciales, solo qué campos están puestos. */
 async function vistaCanal(ctx: Ctx, k: Canal) {
   const cred = await credencialesDe(k, ctx.env.OS_MASTER_KEY);
@@ -290,6 +299,7 @@ export const accionesConexiones = [
       const k = await verCanal(ctx, e.id);
       const r = await probarCanal(k, await credencialesDe(k, ctx.env.OS_MASTER_KEY), puenteDe(ctx.env, ctx.empresa.slug));
       await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.ok ? null : r.detalle.slice(0, 300), k.id).run();
+      if (r.ok) await renovarTelegram(ctx, k);
       return r;
     },
   }),

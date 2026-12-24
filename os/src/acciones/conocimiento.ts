@@ -338,6 +338,33 @@ export const accionesConocimiento = [
     },
   }),
 
+  accion({
+    id: "preguntas.ensenar",
+    modulo: "conocimiento",
+    titulo: "Enseñarle al bot la respuesta",
+    descripcion: "De una pregunta que el bot no supo (id de preguntas_listar): escribe la respuesta, crea la ficha y marca la pregunta como resuelta, en un solo paso. Hecho por Gerencia en el panel, el bot la usa enseguida; por MCP o el agente la ficha queda en borrador. Sin precios: esos los lee de los productos.",
+    roles: ESCRIBEN,
+    escribe: true,
+    sinRepetir: 15,
+    entrada: z.object({ id: z.string(), respuesta: z.string().trim().min(10, "Escriba la respuesta (al menos una frase).").max(3000), pregunta: z.string().trim().min(3).max(160).optional().describe("Para corregir cómo quedó escrita la pregunta.") }),
+    ejecutar: async (ctx, e) => {
+      const q = await uno<{ id: string; pregunta: string; estado: string }>(ctx.db, "SELECT id, pregunta, estado FROM preguntas_sin_respuesta WHERE id = ?", e.id);
+      if (!q) throw new ErrorUsuario("No encontré esa pregunta.", "no_encontrado");
+      if (q.estado !== "pendiente") throw new ErrorUsuario("Esa pregunta ya se contestó.", "conflicto");
+      const titulo = (e.pregunta ?? q.pregunta).slice(0, 160);
+      exigirSinDatosVivos(titulo, e.respuesta);
+      const publica = ctx.canal === "panel" && MANDAN.includes(ctx.usuario.rol);
+      const f = { id: id("fic"), version: 1, titulo, contenido: e.respuesta, estado: publica ? ("publicada" as const) : ("borrador" as const) };
+      await ctx.db.batch([
+        ctx.db.prepare("INSERT INTO fichas (id, tipo, titulo, contenido, palabras, estado, version, creado_por, actualizado_por, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)").bind(f.id, "pregunta", titulo, e.respuesta, q.pregunta.slice(0, 500), f.estado, ctx.usuario.nombre, ctx.usuario.nombre, ctx.ahora, ctx.ahora),
+        sentenciaVersion(ctx, f),
+        ctx.db.prepare("UPDATE preguntas_sin_respuesta SET estado = 'resuelta', ficha_id = ?, resuelta_por = ?, actualizado_en = ? WHERE id = ?").bind(f.id, ctx.usuario.nombre, ctx.ahora, q.id),
+        sentenciaBitacora(ctx, { entidad: "ficha", entidadId: f.id, accion: "creada", despues: { titulo, estado: f.estado, de_pregunta: q.id } }),
+      ]);
+      return { ficha_id: f.id, estado: f.estado };
+    },
+  }),
+
   // ── Banco de pruebas ──
   accion({
     id: "banco.listar",

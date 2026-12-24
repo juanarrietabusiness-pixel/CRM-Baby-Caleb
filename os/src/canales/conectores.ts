@@ -170,7 +170,7 @@ export async function registrarWebhookTelegram(tokenBot: string, url: string): P
     const r = await fetch(`https://api.telegram.org/bot${tokenBot}/setWebhook`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url, allowed_updates: ["message"], drop_pending_updates: true }),
+      body: JSON.stringify({ url, allowed_updates: ["message", "callback_query"] }),
     });
     const d = (await r.json().catch(() => ({}))) as { ok?: boolean; description?: string };
     return d.ok ? { ok: true, detalle: "Telegram ya manda los mensajes aquí." } : { ok: false, detalle: d.description ?? `Telegram respondió ${r.status}` };
@@ -200,6 +200,8 @@ export interface Entrante {
   texto: string;
   externo_id?: string;
   adjunto?: string;
+  /** Dónde está el archivo: ya viene adentro (QR), o hay que ir a buscarlo (Meta). */
+  archivo?: ({ mime: string; base64: string } | { url: string } | { media_id: string }) & { nombre?: string };
   /** Lo escribió la propia empresa desde el teléfono o la app (eco). */
   desdeLaEmpresa?: boolean;
 }
@@ -216,14 +218,15 @@ export function leerMeta(cuerpo: unknown): Entrante[] {
       for (const m of (v.messages as Record<string, unknown>[] | undefined) ?? []) {
         const de = String(m.from ?? "");
         const tipo = String(m.type ?? "");
-        const texto = tipo === "text" ? String((m.text as { body?: string } | undefined)?.body ?? "") : tipo === "button" ? String((m.button as { text?: string } | undefined)?.text ?? "") : tipo === "interactive" ? String(((m.interactive as Record<string, { title?: string }> | undefined)?.button_reply ?? (m.interactive as Record<string, { title?: string }> | undefined)?.list_reply)?.title ?? "") : "";
+        const media = m[tipo] as { id?: string; caption?: string; filename?: string } | undefined;
+        const texto = media?.caption ? String(media.caption) : tipo === "text" ? String((m.text as { body?: string } | undefined)?.body ?? "") : tipo === "button" ? String((m.button as { text?: string } | undefined)?.text ?? "") : tipo === "interactive" ? String(((m.interactive as Record<string, { title?: string }> | undefined)?.button_reply ?? (m.interactive as Record<string, { title?: string }> | undefined)?.list_reply)?.title ?? "") : "";
         if (!de) continue;
-        res.push({ externo: de, nombre: nombres.get(de) || undefined, texto, externo_id: String(m.id ?? ""), ...(tipo !== "text" && !texto ? { adjunto: tipo } : {}) } as Entrante);
+        res.push({ externo: de, nombre: nombres.get(de) || undefined, texto, externo_id: String(m.id ?? ""), ...(tipo !== "text" && (!texto || media?.id) ? { adjunto: tipo } : {}), ...(media?.id ? { archivo: { media_id: String(media.id), ...(media.filename ? { nombre: String(media.filename) } : {}) } } : {}) } as Entrante);
       }
     }
     // Messenger / Instagram
     for (const m of (entry.messaging as Record<string, unknown>[] | undefined) ?? []) {
-      const msg = m.message as { mid?: string; text?: string; is_echo?: boolean; attachments?: { type?: string }[] } | undefined;
+      const msg = m.message as { mid?: string; text?: string; is_echo?: boolean; attachments?: { type?: string; payload?: { url?: string } }[] } | undefined;
       if (!msg) continue;
       const sender = (m.sender as { id?: string } | undefined)?.id ?? "";
       const recipient = (m.recipient as { id?: string } | undefined)?.id ?? "";
@@ -231,7 +234,8 @@ export function leerMeta(cuerpo: unknown): Entrante[] {
       const externo = eco ? recipient : sender;
       if (!externo) continue;
       const adjunto = msg.attachments?.[0]?.type;
-      res.push({ externo, texto: msg.text ?? "", ...(msg.mid ? { externo_id: msg.mid } : {}), ...(adjunto ? { adjunto } : {}), ...(eco ? { desdeLaEmpresa: true } : {}) });
+      const url = msg.attachments?.[0]?.payload?.url;
+      res.push({ externo, texto: msg.text ?? "", ...(msg.mid ? { externo_id: msg.mid } : {}), ...(adjunto ? { adjunto } : {}), ...(url && URL.canParse(url) ? { archivo: { url } } : {}), ...(eco ? { desdeLaEmpresa: true } : {}) });
     }
   }
   return res.filter((m) => m.texto || m.adjunto);
@@ -252,11 +256,11 @@ export function externoDeWhatsapp(de: string): string {
 export function leerPuenteQr(cuerpo: unknown): Entrante[] {
   const lista = Array.isArray(cuerpo) ? cuerpo : [cuerpo];
   return lista.flatMap((x) => {
-    const m = x as { de?: string; nombre?: string; texto?: string; id?: string; desdeMi?: boolean; adjunto?: string };
+    const m = x as { de?: string; nombre?: string; texto?: string; id?: string; desdeMi?: boolean; adjunto?: string; media?: { mime?: string; base64?: string } };
     if (!m?.de || (!m.texto && !m.adjunto)) return [];
     const externo = externoDeWhatsapp(m.de);
     if (!externo || externo === "lid:") return [];
-    return [{ externo, texto: String(m.texto ?? ""), ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.id ? { externo_id: m.id } : {}), ...(m.adjunto ? { adjunto: m.adjunto } : {}), ...(m.desdeMi ? { desdeLaEmpresa: true } : {}) }];
+    return [{ externo, texto: String(m.texto ?? ""), ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.id ? { externo_id: m.id } : {}), ...(m.adjunto ? { adjunto: m.adjunto } : {}), ...(m.media?.base64 ? { archivo: { mime: String(m.media.mime ?? ""), base64: m.media.base64 } } : {}), ...(m.desdeMi ? { desdeLaEmpresa: true } : {}) }];
   });
 }
 
