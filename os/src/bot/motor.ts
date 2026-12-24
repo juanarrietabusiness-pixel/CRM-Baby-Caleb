@@ -173,7 +173,9 @@ export async function pensarRespuesta(ctx: Pick<Ctx, "env" | "db">, e: Empresa, 
   let rev = revisar(salida.texto);
   // Una segunda oportunidad con el motivo a la vista. Con el cerebro simulado no: diría lo mismo.
   if (cfg.proveedor === "anthropic" && (!rev.ok || rev.redaccion.length)) {
-    const otra = await pensarLimpio({ ...entrada, correccion: { texto: salida.texto, motivos: [...rev.motivos, ...rev.redaccion] } });
+    const nueva = await pensarLimpio({ ...entrada, correccion: { texto: salida.texto, motivos: [...rev.motivos, ...rev.redaccion] } });
+    // Si ya había pedido una persona, corregir la redacción no lo deshace.
+    const otra = salida.pasar && !nueva.pasar ? { ...nueva, pasar: true, ...(salida.motivo ? { motivo: salida.motivo } : {}) } : nueva;
     const revOtra = revisar(otra.texto);
     // Si solo era redacción y la segunda choca con la guardia, vale la primera.
     if (revOtra.ok || !rev.ok) [salida, rev] = [otra, revOtra];

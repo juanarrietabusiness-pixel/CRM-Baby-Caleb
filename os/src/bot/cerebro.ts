@@ -124,6 +124,17 @@ export function pensarSimulado(e: EntradaCerebro): SalidaCerebro {
 }
 
 const MARCA_PERSONA = "[PERSONA]";
+const MARCA = /[ \t]*[*_`]*\[\s*(?:pasar?\s+a\s+(?:una\s+)?)?persona\s*\][*_`]*:?[ \t]*/gi;
+
+/**
+ * La marca es para el sistema, no para el cliente. Se le pide al principio, pero
+ * el modelo a veces la escribe a mitad del texto: donde esté, se quita y pasa.
+ */
+export function separarMarca(texto: string): { texto: string; pasar: boolean } {
+  const limpio = texto.replace(MARCA, " ");
+  if (limpio === texto) return { texto, pasar: false };
+  return { texto: limpio.replace(/ +([.,;:!?])/g, "$1").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim(), pasar: true };
+}
 
 export function sistema(e: EntradaCerebro): string {
   const trato = e.trato === "usted" ? "Hable siempre de usted, nunca tutee." : "Tutee con respeto.";
@@ -137,7 +148,7 @@ export function sistema(e: EntradaCerebro): string {
     "Empiece directo por la respuesta, sin llamar al cliente de ninguna forma si no sabe su nombre.",
     "Si el cliente solo saluda, salude, preséntese como el asistente y haga una pregunta; no ofrezca servicios todavía.",
     "Nunca confirme un pago, nunca diga que un pedido salió o llega en una fecha, nunca ofrezca descuentos ni diga que cambió un documento: eso lo hace una persona.",
-    `Si no sabe la respuesta, si el cliente pregunta cómo pagar o confirma la compra, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. Si pregunta un precio, un total, qué incluye o qué plan le conviene, contéstelo usted sin ${MARCA_PERSONA} y termine con una pregunta, aunque diga que quiere el plan.`,
+    `Si no sabe la respuesta, si el cliente pregunta cómo pagar o confirma la compra, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. ${MARCA_PERSONA} va solo al principio, nunca dentro del texto. Si pregunta un precio, un total, qué incluye o qué plan le conviene, contéstelo usted sin ${MARCA_PERSONA} y termine con una pregunta, aunque diga que quiere el plan.`,
     e.siempre.length ? `Reglas de la empresa:\n- ${e.siempre.join("\n- ")}` : "",
     e.pasarSi.length ? `Pase a una persona (${MARCA_PERSONA}) cuando: ${e.pasarSi.join("; ")}.` : "",
   ]
@@ -188,8 +199,12 @@ export async function pensarConClaude(e: EntradaCerebro, cfg: ConfigCerebro): Pr
   if (r.stop_reason === "refusal") return { texto: "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA no quiso responder.", sabia: false };
   const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
   if (!texto) return { texto: "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA no devolvió texto.", sabia: false };
-  if (texto.startsWith(MARCA_PERSONA)) {
-    return { texto: texto.slice(MARCA_PERSONA.length).trim() || "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA pidió pasar a una persona.", sabia: e.fichas.length > 0 };
+  const pase = separarMarca(texto);
+  if (pase.pasar) {
+    const aviso = e.trato === "usted" ? "Una persona del equipo le escribe en breve." : "Una persona del equipo te escribe en breve.";
+    // Si la escribió a mitad del texto, puede no haberle dicho al cliente que lo pasa.
+    const avisado = /\b(una persona|del equipo|le escribe|te escribe)\b/i.test(pase.texto);
+    return { texto: pase.texto === "" ? "Le paso con una persona del equipo, que le escribe en breve." : avisado ? pase.texto : `${pase.texto} ${aviso}`, pasar: true, motivo: "La IA pidió pasar a una persona.", sabia: e.fichas.length > 0 };
   }
   return { texto, pasar: false, sabia: true };
 }
