@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aCentavos, impuestoDe } from "./dinero";
+import { TASA_IMPUESTO, aCentavos, impuestoDe } from "./dinero";
 import { id, todos } from "./db";
 import { ErrorUsuario } from "./errores";
 
@@ -84,8 +84,14 @@ export const LINEA_ENTRADA = z.object({
   precio: dineroEntrada.optional().describe("Precio unitario SIN ITBMS, en dólares. Por defecto, el del artículo."),
   descuento: porcentajeBp.optional().describe("Descuento en % (10 = 10 %)."),
   impuesto: z.enum(IMPUESTOS).optional(),
+  precio_con_itbms: z.boolean().optional().describe("true: el precio que se escribió YA trae el ITBMS adentro; el sistema lo separa."),
 });
 export type LineaEntrada = z.infer<typeof LINEA_ENTRADA>;
+
+/** De un precio con el ITBMS adentro, la base (redondeada al centavo). */
+export function sinItbms(precio: number, impuesto: Impuesto): number {
+  return Math.round((precio * 10_000) / (10_000 + (TASA_IMPUESTO[impuesto] ?? 0)));
+}
 
 export function calcularLinea(cantidad: number, precio: number, descuentoBp: number, impuesto: Impuesto) {
   const bruto = Math.round((cantidad * precio) / 1000);
@@ -135,11 +141,13 @@ export async function resolverLineas(db: D1Database, documentoId: string, entrad
     if (a && !a.activo) throw new ErrorUsuario(`Línea ${i + 1}: «${a.nombre}» está archivado.`);
     const descripcion = (l.descripcion?.trim() || (a ? a.nombre + (a.descripcion ? ` — ${a.descripcion}` : "") : "")).slice(0, 500);
     if (!descripcion) throw new ErrorUsuario(`Línea ${i + 1}: escriba qué se vende o escoja un producto o servicio.`);
-    const precio = l.precio ?? a?.precio;
-    if (precio === undefined) throw new ErrorUsuario(`Línea ${i + 1}: falta el precio.`);
+    const impuesto = l.impuesto ?? a?.impuesto ?? "itbms7";
+    const escrito = l.precio ?? a?.precio;
+    if (escrito === undefined) throw new ErrorUsuario(`Línea ${i + 1}: falta el precio.`);
+    // El precio del catálogo va siempre sin ITBMS: solo se separa el que se escribió.
+    const precio = l.precio_con_itbms && l.precio !== undefined ? sinItbms(l.precio, impuesto) : escrito;
     const cantidad = l.cantidad ?? 1000;
     const descuento_bp = l.descuento ?? 0;
-    const impuesto = l.impuesto ?? a?.impuesto ?? "itbms7";
     const c = calcularLinea(cantidad, precio, descuento_bp, impuesto);
     return {
       id: id("lin"),

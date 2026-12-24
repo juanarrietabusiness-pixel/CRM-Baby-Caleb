@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, textoError, txt, valores } from "./comun";
+import { marcado, avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, textoError, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
@@ -176,6 +176,8 @@ function ajustesDeApp(id: string, e: Empresa): Html {
         ${campo({ nombre: "dias_credito", etiqueta: "Días para pagar (por defecto)", valor: String(a.dias_credito), inputmode: "numeric" })}
         ${campo({ nombre: "datos_pago", etiqueta: "Cómo le pagan (sale en cada factura)", valor: a.datos_pago, tipo: "textarea", ancho: true, placeholder: "Banco, tipo y número de cuenta, a nombre de…, Yappy…" })}
         ${campo({ nombre: "pie", etiqueta: "Pie de la factura", valor: a.pie, tipo: "textarea", ancho: true })}
+        <div class="ancho">${interruptor({ nombre: "recordar", marcado: a.recordar, etiqueta: "Prepararme cada mañana los recordatorios de lo vencido (no sale nada sin su aprobación)" })}</div>
+        ${campo({ nombre: "recordar_cada", etiqueta: "Volver a recordarle al mismo cliente cada (días)", valor: String(a.recordar_cada), inputmode: "numeric" })}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
       <p class="ayuda-texto">Sin CUFE de la DGI, cada documento sale como <b>comprobante</b>, con su número sin huecos. <a href="/ajustes/factura-electronica">Factura electrónica (Factura Fácil o The Factory HKA)</a>.</p>
@@ -193,7 +195,7 @@ ajustes.post("/ajustes/ventas", async (c) => {
 
 ajustes.post("/ajustes/facturacion", async (c) => {
   const b = await formulario(c);
-  const r = await correrAccion(c, "facturacion.ajustes", { dias_credito: Number(txt(b, "dias_credito")), datos_pago: txt(b, "datos_pago") ?? "", pie: txt(b, "pie") ?? "" });
+  const r = await correrAccion(c, "facturacion.ajustes", { dias_credito: Number(txt(b, "dias_credito")), datos_pago: txt(b, "datos_pago") ?? "", pie: txt(b, "pie") ?? "", recordar: marcado(b, "recordar"), ...(Number(txt(b, "recordar_cada")) ? { recordar_cada: Number(txt(b, "recordar_cada")) } : {}) });
   avisar(c, r.ok ? "Ajustes de facturación guardados." : r.mensaje, r.ok ? "ok" : "bad");
   return ir(c, "/ajustes?app=facturacion");
 });

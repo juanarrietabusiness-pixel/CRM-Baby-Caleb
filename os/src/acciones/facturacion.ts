@@ -95,9 +95,9 @@ export const NOMBRE_METODO: Record<Metodo, string> = {
 
 /** Quienes validan un cobro (regla 6). */
 export const VALIDAN: readonly Rol[] = ["caja", "gerencia", "administrador"];
-const CREAN: readonly Rol[] = ["vendedor", "caja", "gerencia", "administrador", "agente"];
-const PUBLICAN: readonly Rol[] = ["caja", "gerencia", "administrador", "agente"];
-const VEN: readonly Rol[] = ["vendedor", "caja", "contador", "gerencia", "administrador", "agente"];
+export const CREAN: readonly Rol[] = ["vendedor", "caja", "gerencia", "administrador", "agente"];
+export const PUBLICAN: readonly Rol[] = ["caja", "gerencia", "administrador", "agente"];
+export const VEN: readonly Rol[] = ["vendedor", "caja", "contador", "gerencia", "administrador", "agente"];
 
 /** Lo que falta por cobrar de una factura. */
 export const saldoDe = (f: Pick<Factura, "total" | "pagado" | "acreditado">) => f.total - f.pagado - f.acreditado;
@@ -116,13 +116,13 @@ export async function verFactura(db: D1Database, fid: string): Promise<Factura |
   return uno<Factura>(db, "SELECT * FROM facturas WHERE id = ?", fid);
 }
 
-async function exigirFactura(ctx: Ctx, fid: string): Promise<Factura> {
+export async function exigirFactura(ctx: Ctx, fid: string): Promise<Factura> {
   const f = await verFactura(ctx.db, fid);
   if (!f) throw new ErrorUsuario("No encontré esa factura.", "no_encontrado");
   return f;
 }
 
-async function exigirCliente(ctx: Ctx, cid: string): Promise<Contacto> {
+export async function exigirCliente(ctx: Ctx, cid: string): Promise<Contacto> {
   const c = await verContacto(ctx.db, cid);
   if (!c) throw new ErrorUsuario("No encontré ese contacto.", "no_encontrado");
   if (c.archivado) throw new ErrorUsuario(`${c.nombre} está archivado. Recupérelo antes de facturarle.`);
@@ -165,9 +165,18 @@ export const FILTRO_FACTURAS = z.object({
   contacto_id: z.string().optional(),
   texto: z.string().trim().max(100).optional().describe("Número de factura o nombre del cliente."),
   periodo: z.string().regex(/^\d{4}-\d{2}$/).optional().describe("Mes de la fecha de la factura (AAAA-MM)."),
+  orden: z.enum(["recientes", "fecha", "-fecha", "vence", "-vence", "cliente", "-cliente", "total", "-total", "saldo", "-saldo", "numero", "-numero"]).optional()
+    .describe("Por qué columna ordenar; con guion adelante, de mayor a menor. Por defecto, borradores primero y lo más reciente arriba."),
   pagina: z.number().int().min(1).optional(),
   por_pagina: z.number().int().min(1).max(200).optional(),
 });
+
+const COLUMNA_ORDEN: Record<string, string> = { fecha: "f.fecha", vence: "f.vence", cliente: "c.nombre COLLATE NOCASE", total: "f.total", saldo: "f.total - f.pagado - f.acreditado", numero: "f.numero" };
+function ordenDe(o: string | undefined): string {
+  const col = COLUMNA_ORDEN[(o ?? "").replace("-", "")];
+  if (!col) return "CASE WHEN f.numero IS NULL THEN 0 ELSE 1 END, f.fecha DESC, f.numero DESC";
+  return `${col}${o!.startsWith("-") ? " DESC" : ""}, f.fecha DESC, f.id`;
+}
 
 export async function buscarFacturas(db: D1Database, f: z.infer<typeof FILTRO_FACTURAS>) {
   const cond: string[] = [];
@@ -197,7 +206,7 @@ export async function buscarFacturas(db: D1Database, f: z.infer<typeof FILTRO_FA
   const filas = await todos<Factura & { cliente: string }>(
     db,
     `SELECT f.*, c.nombre AS cliente FROM facturas f JOIN contactos c ON c.id = f.contacto_id ${where}
-     ORDER BY CASE WHEN f.numero IS NULL THEN 0 ELSE 1 END, f.fecha DESC, f.numero DESC LIMIT ? OFFSET ?`,
+     ORDER BY ${ordenDe(f.orden)} LIMIT ? OFFSET ?`,
     ...p,
     porPagina,
     (pagina - 1) * porPagina,
@@ -265,7 +274,7 @@ function sentenciasPublicar(ctx: Ctx, fid: string, serie: "factura" | "nota_cred
   ];
 }
 
-async function publicarFactura(ctx: Ctx, emp: Empresa, fid: string) {
+export async function publicarFactura(ctx: Ctx, emp: Empresa, fid: string) {
   const f = await exigirFactura(ctx, fid);
   if (f.estado !== "borrador") throw new ErrorUsuario(`Esa factura ya está ${f.estado}${f.numero ? ` (${f.numero})` : ""}.`, "conflicto");
   if (f.total <= 0) throw new ErrorUsuario("Una factura en cero no se publica. Revise las líneas.");
@@ -299,7 +308,7 @@ const ENTRADA_BORRADOR = z.object({
   nota: z.string().trim().max(1000).optional(),
 });
 
-function diasCreditoDe(emp: Empresa): number {
+export function diasCreditoDe(emp: Empresa): number {
   const d = Number((emp.ajustes.facturacion as { dias_credito?: number } | undefined)?.dias_credito);
   return Number.isInteger(d) && d >= 0 && d <= 120 ? d : 15;
 }
@@ -407,6 +416,10 @@ export const accionesFacturacion = [
     sensible: true,
     entrada: z.object({ id: z.string().min(3) }),
     resumen: resumenFactura,
+    resumenCon: async (ctx, e) => {
+      const f = await uno<{ total: number; nombre: string }>(ctx.db, "SELECT f.total, c.nombre FROM facturas f JOIN contactos c ON c.id = f.contacto_id WHERE f.id = ?", e.id);
+      return f ? `Publicar la factura de ${f.nombre} por ${formatoDinero(f.total)}` : resumenFactura(e);
+    },
     ejecutar: async (ctx, e, emp) => {
       const f = await publicarFactura(ctx, emp, e.id);
       await (await import("./fe")).emitirSiAutomatico(ctx, emp, f.id);
@@ -711,6 +724,29 @@ export const accionesCobros = [
     ejecutar: async (ctx, e, emp) => {
       const k = await validarCobro(ctx, emp, e.id);
       return { ...k, monto_texto: formatoDinero(k.monto) };
+    },
+  }),
+  accion({
+    id: "cobros.validar_lote",
+    modulo: "facturacion",
+    titulo: "Validar varios cobros",
+    descripcion: "Una persona de Caja, Gerencia o Administración confirma de una vez que el dinero de varios cobros llegó. Cada uno recibe su recibo. Solo desde el panel: ni MCP ni el agente validan cobros.",
+    roles: VALIDAN,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ ids: z.array(z.string().min(3)).min(1).max(100) }),
+    ejecutar: async (ctx, e, emp) => {
+      const validados: { id: string; numero: string | null; monto: number }[] = [];
+      const fallidos: { id: string; motivo: string }[] = [];
+      for (const cid of e.ids) {
+        try {
+          const k = await validarCobro({ ...ctx, ahora: Date.now() }, emp, cid);
+          validados.push({ id: k.id, numero: k.numero, monto: k.monto });
+        } catch (err) {
+          fallidos.push({ id: cid, motivo: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return { validados, fallidos };
     },
   }),
   accion({

@@ -10,6 +10,7 @@ import { todos } from "../nucleo/db";
 import { asentarPendientes } from "../contabilidad/motor";
 import { enviarEventosMeta } from "../web/meta";
 import { enviarTandasCampanas } from "../acciones/marketing";
+import { proponerRecordatorios } from "../acciones/facturar";
 import { acreditarPuntos } from "../acciones/socios";
 
 /** El cron de cada hora (UTC): de 8 a. m. a 6 p. m. en Panamá (13–23 UTC). Debe coincidir con wrangler.toml. */
@@ -60,6 +61,10 @@ export async function tareasDeCadaHora(env: Env, reg: EmpresaRegistrada, ahora: 
   const host = reg.hosts[0];
   const ctx: Ctx = { env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora, ...(host ? { origen: `https://${host}` } : {}) };
   const r = await enviarTandasCampanas(ctx, e);
+  // La primera pasada del día (8:41 a. m. en Panamá): los recordatorios de lo vencido, listos para que una persona los apruebe.
+  if (new Date(ahora).getUTCHours() === 13 && moduloEncendido(e, "facturacion")) {
+    await proponerRecordatorios(ctx, e).catch((err) => console.warn(`recordatorios ${reg.slug}: ${String(err)}`));
+  }
   await despacharAvisosTelegram(ctx);
   return r;
 }

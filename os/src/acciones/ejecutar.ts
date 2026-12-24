@@ -103,7 +103,7 @@ export async function ejecutarAccion(
     const id = nuevoId("cnf");
     // Se guarda lo que se PIDIÓ, no lo ya transformado: al aprobarse vuelve a
     // pasar por la validación, y un monto ya en centavos se leería como dólares.
-    const resumen = a.resumen ? a.resumen(p.data) : a.titulo;
+    const resumen = (a.resumenCon ? await a.resumenCon(ctx, p.data).catch(() => null) : null) ?? (a.resumen ? a.resumen(p.data) : a.titulo);
     await ctx.db
       .prepare(
         `INSERT INTO acciones_por_confirmar (id, accion, argumentos, resumen, pedida_por, quien, canal, creada_en, vence_en)

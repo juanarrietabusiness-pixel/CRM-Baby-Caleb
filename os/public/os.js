@@ -238,9 +238,9 @@
       if (!plantilla || !filas) return;
       var n = filas.children.length + 1000;
       var div = document.createElement("div");
-      div.innerHTML = plantilla.innerHTML.replace(/-999"/g, "-" + n + '"');
+      div.innerHTML = plantilla.innerHTML.replace(/-999(["-])/g, "-" + n + "$1");
       var nueva = div.firstElementChild; filas.appendChild(nueva);
-      var sel = nueva.querySelector("select"); if (sel) sel.focus();
+      var sel = nueva.querySelector("select,input:not([type=hidden])"); if (sel) sel.focus();
       return;
     }
     var quitar = t.closest("[data-quitar]");
@@ -258,6 +258,168 @@
     var desc = fila.querySelector("input[data-desc]"); var precio = fila.querySelector("input[data-precio]");
     if (desc && !desc.value && op.dataset.desc) desc.value = op.dataset.desc;
     if (precio && op.dataset.precio) precio.placeholder = op.dataset.precio;
+  });
+
+  // ── Buscador que se abre al escribir (cliente, producto) ──
+  // Las opciones las pinta el servidor; aquí solo se piden, se recorren y se escogen.
+  var comboReloj, comboPide;
+  function cajaDe(t) { return t && t.closest ? t.closest("[data-combo]") : null; }
+  function entrada(c) { return $("input[role=combobox]", c); }
+  function cerrarCombo(c) {
+    clearTimeout(comboReloj); if (comboPide) { comboPide.abort(); comboPide = null; }
+    var l = $("[role=listbox]", c); l.hidden = true; l.innerHTML = ""; entrada(c).setAttribute("aria-expanded", "false"); entrada(c).removeAttribute("aria-activedescendant");
+  }
+  function pedirCombo(c) {
+    var i = entrada(c), l = $("[role=listbox]", c), f = i.form;
+    var u = c.dataset.combo + "?q=" + encodeURIComponent(i.value.trim());
+    if (c.dataset.con && f && f.elements[c.dataset.con]) u += "&" + c.dataset.con + "=" + encodeURIComponent(f.elements[c.dataset.con].value);
+    if (comboPide) comboPide.abort();
+    var pide = comboPide = new AbortController();
+    fetch(u, { credentials: "same-origin", headers: { "HX-Request": "true" }, signal: pide.signal })
+      .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+      .then(function (t) {
+        if (pide !== comboPide || document.activeElement !== i) return;
+        l.innerHTML = t; var hay = l.children.length > 0; l.hidden = !hay; i.setAttribute("aria-expanded", String(hay));
+        l.querySelectorAll("[role=option]").forEach(function (o, n) { o.id = l.id + "-" + n; o.tabIndex = -1; });
+        if (i.value.trim()) marcarOpcion(c, 0);
+      }).catch(function () {});
+  }
+  function marcarOpcion(c, n) {
+    var os = c.querySelectorAll("[role=option]"); if (!os.length) return;
+    n = (n + os.length) % os.length;
+    os.forEach(function (o, k) { o.setAttribute("aria-selected", String(k === n)); });
+    os[n].scrollIntoView({ block: "nearest" }); entrada(c).setAttribute("aria-activedescendant", os[n].id);
+  }
+  function camposNuevo(f, si) {
+    var d = f && $("[data-nuevo-campos]", f), e = f && $("[data-es-nuevo]", f);
+    if (d) d.hidden = !si; if (e) e.value = si ? "1" : "";
+  }
+  function escogerOpcion(c, o) {
+    var i = entrada(c), f = i.form, esNuevo = o.hasAttribute("data-nuevo");
+    i.value = o.dataset.texto || ""; $("[data-escogido]", c).value = o.dataset.id || "";
+    cerrarCombo(c);
+    if (c.dataset.combo.indexOf("clientes") > 0) {
+      camposNuevo(f, esNuevo);
+      var sig = esNuevo ? $("[data-nuevo-campos] input", f) : $("input[name=l_descripcion]", f);
+      if (sig) sig.focus();
+    }
+    var fila = c.closest("[data-linea]");
+    if (fila) {
+      var p = $("[data-monto]", fila);
+      p.dataset.sin = o.dataset.sin || ""; p.dataset.mas = o.dataset.mas || ""; ponerPrecio(p);
+      var q = $("input[name=l_cantidad]", fila); if (q && !q.value) q.value = "1";
+      var im = $("[data-impuesto]", fila), ex = $("[data-exento]", fila); if (im) im.value = ""; if (ex) ex.remove();
+      p.focus(); p.select();
+    }
+    previa(f);
+  }
+  function modoItbms(f) { var r = f && $("input[name=itbms]:checked", f); return r ? r.value : "mas"; }
+  function ponerPrecio(p) { var v = modoItbms(p.form) === "incluido" ? p.dataset.mas : p.dataset.sin; if (v) p.value = v; }
+  document.addEventListener("focusin", function (e) { var c = cajaDe(e.target); if (c && e.target === entrada(c) && !$("[data-escogido]", c).value) { clearTimeout(comboReloj); pedirCombo(c); } });
+  document.addEventListener("focusout", function (e) { var c = cajaDe(e.target); if (c) setTimeout(function () { if (!c.contains(document.activeElement)) cerrarCombo(c); }, 120); });
+  document.addEventListener("mousedown", function (e) { if (e.target.closest && e.target.closest("[data-combo] [role=option]")) e.preventDefault(); });
+  document.addEventListener("click", function (e) { var o = e.target.closest && e.target.closest("[data-combo] [role=option]"); if (o) escogerOpcion(cajaDe(o), o); });
+  document.addEventListener("input", function (e) {
+    var t = e.target, c = cajaDe(t);
+    if (c && t === entrada(c)) {
+      $("[data-escogido]", c).value = "";
+      if (c.dataset.combo.indexOf("clientes") > 0) camposNuevo(t.form, false);
+      clearTimeout(comboReloj); comboReloj = setTimeout(function () { pedirCombo(c); }, 120);
+    }
+    if (t && t.hasAttribute && t.hasAttribute("data-monto")) { t.dataset.sin = ""; t.dataset.mas = ""; }
+    if (t && t.form) previa(t.form);
+  });
+  document.addEventListener("keydown", function (e) {
+    var c = cajaDe(e.target); if (!c || e.target !== entrada(c)) return;
+    var l = $("[role=listbox]", c), os = Array.prototype.slice.call(c.querySelectorAll("[role=option]"));
+    var en = os.findIndex(function (o) { return o.getAttribute("aria-selected") === "true"; });
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (l.hidden) pedirCombo(c); else marcarOpcion(c, en < 0 ? (e.key === "ArrowDown" ? 0 : -1) : en + (e.key === "ArrowDown" ? 1 : -1)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (!l.hidden && en >= 0) escogerOpcion(c, os[en]); }
+    else if (e.key === "Escape" && !l.hidden) { e.preventDefault(); e.stopPropagation(); cerrarCombo(c); }
+  });
+
+  // ── La factura se dibuja mientras se escribe (las cuentas, en el servidor) ──
+  var previaReloj, previaPide;
+  function previa(f) {
+    if (!f || !f.dataset || !f.dataset.previa) return;
+    clearTimeout(previaReloj);
+    previaReloj = setTimeout(function () {
+      if (previaPide) previaPide.abort();
+      var pide = previaPide = new AbortController();
+      fetch(f.dataset.previa, { method: "POST", body: new URLSearchParams(new FormData(f)), credentials: "same-origin", headers: { "HX-Request": "true" }, signal: pide.signal })
+        .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+        .then(function (t) {
+          var d = $("[data-previa-doc]"); if (pide !== previaPide || !d) return;
+          d.innerHTML = t; var n = $("[data-total]", d);
+          document.querySelectorAll("[data-total-rapido]").forEach(function (x) { if (n) x.textContent = n.dataset.total; });
+        }).catch(function () {});
+    }, 220);
+  }
+  document.addEventListener("change", function (e) {
+    var t = e.target; if (!t || !t.form || !t.form.dataset || !t.form.dataset.previa) return;
+    if (t.name === "itbms") t.form.querySelectorAll("[data-monto]").forEach(ponerPrecio);
+    previa(t.form);
+  });
+  document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-quitar]"); if (b) previa($("form[data-previa]")); });
+
+  // ── Subir un archivo: se arrastra, se pega o se escoge, y dice cuál es ──
+  document.addEventListener("change", function (e) {
+    var z = e.target.closest && e.target.closest("[data-zona]"); if (!z || e.target.type !== "file") return;
+    var a = e.target.files && e.target.files[0]; if (a) { $("[data-zona-nombre]", z).textContent = a.name; z.classList.add("lista"); }
+  });
+  ["dragenter", "dragover", "dragleave", "drop"].forEach(function (k) {
+    document.addEventListener(k, function (e) {
+      var z = e.target.closest && e.target.closest("[data-zona]"); if (!z) return;
+      z.classList.toggle("encima", k === "dragenter" || k === "dragover");
+    });
+  });
+  document.addEventListener("paste", function (e) {
+    var z = $("[data-zona] input[type=file]"), a = e.clipboardData && e.clipboardData.files;
+    if (!z || !a || !a.length) return;
+    e.preventDefault(); z.files = a; z.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  // ── Pantalla ancha: la lista a la izquierda y lo escogido a la derecha ──
+  var ladoPide;
+  function cerrarLado(l) {
+    if (ladoPide) { ladoPide.abort(); ladoPide = null; }
+    var p = $(".lado", l); if (p) p.remove(); l.classList.remove("abierta");
+    l.querySelectorAll("tr[aria-selected]").forEach(function (x) { x.removeAttribute("aria-selected"); });
+  }
+  function abrirLado(l, tr, url) {
+    var p = $(".lado", l);
+    if (!p) { p = document.createElement("aside"); p.className = "lado"; p.setAttribute("aria-label", "Lo que escogió"); l.appendChild(p); }
+    l.classList.add("abierta"); l.querySelectorAll("tr[aria-selected]").forEach(function (x) { x.removeAttribute("aria-selected"); });
+    tr.setAttribute("aria-selected", "true"); p.setAttribute("aria-busy", "true");
+    if (ladoPide) ladoPide.abort(); var pide = ladoPide = new AbortController();
+    fetch(url, { credentials: "same-origin", headers: { "HX-Request": "true" }, signal: pide.signal })
+      .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+      .then(function (t) {
+        if (pide !== ladoPide) return;
+        var d = new DOMParser().parseFromString(t, "text/html"), c = d.querySelector("#contenido"); if (!c) throw 0;
+        p.innerHTML = '<div class="lado-barra"><a class="btn" data-lado-completa>Abrir completa</a><button type="button" class="btn" data-lado-cerrar>Cerrar</button></div>';
+        $("[data-lado-completa]", p).href = url;
+        var cuerpo = document.createElement("div"); cuerpo.className = "lado-cuerpo"; cuerpo.innerHTML = c.innerHTML;
+        cuerpo.querySelectorAll("[id=varias],[id=pie-varias]").forEach(function (x) { x.removeAttribute("id"); });
+        p.appendChild(cuerpo); p.removeAttribute("aria-busy"); p.scrollTop = 0; if (window.htmx) htmx.process(p);
+      }).catch(function (x) { if (!x || x.name !== "AbortError") location.href = url; });
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target; if (!t.closest) return;
+    if (t.closest("[data-lado-cerrar]")) { cerrarLado(t.closest("[data-lado]")); return; }
+    var l = t.closest("[data-lado]"), tr = l && t.closest("tbody tr");
+    if (!tr || t.closest(".lado") || e.ctrlKey || e.metaKey || e.shiftKey || e.button || !window.matchMedia("(min-width: 1200px)").matches) return;
+    if (t.closest("input,label,button,form,select")) return;
+    var a = tr.querySelector("a.fila-enlace"); if (!a || (t.closest("a") && t.closest("a") !== a)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (tr.getAttribute("aria-selected") === "true") cerrarLado(l); else abrirLado(l, tr, a.href);
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    var l = $("[data-lado].abierta"); if (!l || e.target.closest("input,textarea,select,dialog")) return;
+    if (e.key === "Escape") { cerrarLado(l); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    var tr = $("tr[aria-selected]", l), s = tr && (e.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling), a = s && s.querySelector("a.fila-enlace");
+    if (a) { e.preventDefault(); s.scrollIntoView({ block: "nearest" }); abrirLado(l, s, a.href); }
   });
 
   // ── QR de la verificación en dos pasos (lo dibuja aquí, sin mandar el secreto a nadie) ──

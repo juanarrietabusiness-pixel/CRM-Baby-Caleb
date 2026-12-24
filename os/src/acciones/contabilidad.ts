@@ -7,13 +7,13 @@ import { hoyPanama, id as nuevoId, todos, uno } from "../nucleo/db";
 import { ErrorUsuario } from "../nucleo/errores";
 import { aCentavos, formatoDinero } from "../nucleo/dinero";
 import { sentenciaBitacora } from "../nucleo/bitacora";
-import { FECHA } from "../nucleo/lineas";
+import { FECHA, sumarDias } from "../nucleo/lineas";
 import { sha256 } from "../seguridad/cripto";
 import type { Rol } from "../nucleo/roles";
 import { CUENTA, NOMBRE_ORIGEN, cuentaDeDinero, type Cuenta } from "../contabilidad/plan";
 import { asentarPendientes, candidatosDe, conciliarSolo, huellaDe, sentenciasAsiento, sentenciasReverso, type Partida } from "../contabilidad/motor";
 import { balanceGeneral, comprobacion, cuadreBanco, estadoResultados, itbmsMes, rentaAnio, saldos, ultimoDia, type Contribuyente } from "../contabilidad/reportes";
-import { leerExtracto } from "../contabilidad/extracto";
+import { leerExtracto, leerMonto, type Lectura } from "../contabilidad/extracto";
 import { CATEGORIAS_GASTO } from "./gastos";
 
 /** Quienes ven los libros. */
@@ -21,7 +21,7 @@ const VEN: readonly Rol[] = ["contador", "gerencia", "administrador", "agente"];
 /** Quienes escriben asientos a mano o pagan impuestos. */
 const ASIENTAN: readonly Rol[] = ["contador", "gerencia", "administrador", "agente"];
 /** Quienes trabajan el banco (cargar el extracto y conciliar). */
-const BANCO: readonly Rol[] = ["caja", "contador", "gerencia", "administrador", "agente"];
+export const BANCO: readonly Rol[] = ["caja", "contador", "gerencia", "administrador", "agente"];
 
 const MES = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Escriba el mes como AAAA-MM.");
 const ANIO = z.string().regex(/^\d{4}$/, "Escriba el año como AAAA.");
@@ -77,7 +77,7 @@ async function verAsiento(db: D1Database, aid: string) {
   const lineas = await todos<Partida & { id: string; nombre: string; contacto: string | null; conciliado: string | null }>(
     db,
     `SELECT l.id, l.cuenta, c.nombre, l.debe, l.haber, l.contacto_id, k.nombre AS contacto, l.detalle,
-            (SELECT b.id FROM banco_movimientos b WHERE b.linea_id = l.id) AS conciliado
+            COALESCE((SELECT b.id FROM banco_movimientos b WHERE b.linea_id = l.id), (SELECT b.movimiento_id FROM banco_lineas b WHERE b.linea_id = l.id)) AS conciliado
      FROM asiento_lineas l JOIN cuentas c ON c.codigo = l.cuenta LEFT JOIN contactos k ON k.id = l.contacto_id
      WHERE l.asiento_id = ? ORDER BY l.orden`,
     a.id,
@@ -111,7 +111,7 @@ async function exigirCuentas(db: D1Database, codigos: string[]) {
 }
 
 // ── Movimientos del banco ──────────────────────────────────────────────────
-interface Movimiento {
+export interface Movimiento {
   id: string;
   fecha: string;
   descripcion: string;
@@ -124,13 +124,25 @@ interface Movimiento {
   importacion_id: string;
 }
 
-async function exigirMovimiento(db: D1Database, mid: string): Promise<Movimiento> {
+function filasEscritas(filas: { fecha: string; descripcion: string; referencia?: string | undefined; monto: number | string }[]): Lectura {
+  const errores: string[] = [];
+  const ok: Lectura["filas"] = [];
+  filas.forEach((f, i) => {
+    const monto = leerMonto(String(f.monto));
+    if (!monto) errores.push(`Fila ${i + 1}: escriba el monto como 150.00 (o -20.00 si salió).`);
+    else ok.push({ fecha: f.fecha, descripcion: f.descripcion, referencia: f.referencia ?? "", monto });
+  });
+  if (errores.length) throw new ErrorUsuario(errores[0]!);
+  return { filas: ok, errores };
+}
+
+export async function exigirMovimiento(db: D1Database, mid: string): Promise<Movimiento> {
   const m = await uno<Movimiento>(db, "SELECT * FROM banco_movimientos WHERE id = ?", mid);
   if (!m) throw new ErrorUsuario("No encontré ese movimiento del banco.", "no_encontrado");
   return m;
 }
 
-async function movimientoCompleto(db: D1Database, m: Movimiento) {
+export async function movimientoCompleto(db: D1Database, m: Movimiento) {
   const asiento = m.linea_id
     ? await uno<{ id: string; numero: string; concepto: string; origen_tipo: string; origen_id: string }>(
         db,
@@ -357,12 +369,24 @@ export const accionesContabilidad = [
     modulo: "contabilidad",
     titulo: "Cargar el extracto del banco",
     descripcion:
-      "Carga el extracto del banco en CSV (el texto del archivo que se descarga de la banca en línea): fecha, descripción, referencia y monto (o débito y crédito). Lo que ya estaba no se repite. Después concilia solo cada movimiento que tenga una sola pareja en los libros.",
+      "Carga el extracto del banco en CSV (el texto del archivo que se descarga de la banca en línea): fecha, descripción, referencia y monto (o débito y crédito). Lo que ya estaba no se repite. Después concilia solo cada movimiento que tenga una sola pareja en los libros. También acepta los movimientos ya leídos (filas), p. ej. los que devuelve banco.leer_archivo de una foto o un PDF, después de que una persona los revise.",
     roles: BANCO,
     escribe: true,
-    entrada: z.object({ nombre: z.string().trim().max(120).optional(), csv: z.string().min(10).max(600_000) }),
+    entrada: z
+      .object({
+        nombre: z.string().trim().max(120).optional(),
+        csv: z.string().min(10).max(600_000).optional(),
+        filas: z
+          .array(z.object({ fecha: FECHA, descripcion: z.string().trim().min(1).max(300), referencia: z.string().trim().max(80).optional(), monto: z.union([z.number(), z.string()]).describe("En dólares, con signo: 150.00 entró, -20.00 salió.") }))
+          .min(1)
+          .max(2000)
+          .optional(),
+        origen: z.enum(["archivo", "ia"]).optional().describe("ia = lo leyó una IA de una foto, PDF o aviso y una persona lo revisó. Por defecto, archivo."),
+      })
+      .refine((x) => !!x.csv !== !!x.filas, "Mande el CSV o las filas (uno de los dos)."),
     ejecutar: async (ctx, e) => {
-      const lectura = leerExtracto(e.csv);
+      const lectura = e.csv ? leerExtracto(e.csv) : filasEscritas(e.filas!);
+      const origen = e.origen ?? "archivo";
       if (!lectura.filas.length) throw new ErrorUsuario(lectura.errores[0] ?? "El archivo no trae movimientos.");
       const imp = nuevoId("imp");
       // La huella de cada fila: lo mismo dos veces en el mismo extracto son dos movimientos (k = 0, 1…).
@@ -379,7 +403,26 @@ export const accionesContabilidad = [
         const parte = filas.slice(i, i + 90).map((x) => x.huella);
         for (const r of await todos<{ huella: string }>(ctx.db, `SELECT huella FROM banco_movimientos WHERE huella IN (${parte.map(() => "?").join(",")})`, ...parte)) ya.add(r.huella);
       }
-      const nuevas = filas.filter((x) => !ya.has(x.huella));
+      let nuevas = filas.filter((x) => !ya.has(x.huella));
+      // El mismo movimiento puede haber entrado antes por la otra puerta (la foto del aviso y luego el Excel del
+      // banco), con otra descripción: mismo monto y fechas a dos días o menos, una sola vez cada uno.
+      if (nuevas.length) {
+        const fs = nuevas.map((x) => x.fila.fecha).sort();
+        const otros = await todos<{ id: string; fecha: string; monto: number }>(
+          ctx.db,
+          "SELECT m.id, m.fecha, m.monto FROM banco_movimientos m JOIN banco_importaciones i ON i.id = m.importacion_id WHERE i.origen <> ? AND m.fecha >= ? AND m.fecha <= ?",
+          origen,
+          sumarDias(fs[0]!, -2),
+          sumarDias(fs[fs.length - 1]!, 2),
+        );
+        if (otros.length) {
+          nuevas = nuevas.filter(({ fila }) => {
+            const i = otros.findIndex((o) => o.monto === fila.monto && Math.abs(Date.parse(o.fecha) - Date.parse(fila.fecha)) <= 2 * 86_400_000);
+            if (i >= 0) otros.splice(i, 1);
+            return i < 0;
+          });
+        }
+      }
       const st: D1PreparedStatement[] = nuevas.map((x) =>
         ctx.db
           .prepare("INSERT OR IGNORE INTO banco_movimientos (id, fecha, descripcion, referencia, monto, huella, importacion_id, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -387,8 +430,8 @@ export const accionesContabilidad = [
       );
       st.push(
         ctx.db
-          .prepare("INSERT INTO banco_importaciones (id, nombre, filas, nuevas, repetidas, creada_por, quien, creada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(imp, e.nombre ?? "Extracto", filas.length, nuevas.length, filas.length - nuevas.length, ctx.usuario.id, ctx.usuario.nombre, ctx.ahora),
+          .prepare("INSERT INTO banco_importaciones (id, nombre, filas, nuevas, repetidas, creada_por, quien, creada_en, origen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(imp, e.nombre ?? "Extracto", filas.length, nuevas.length, filas.length - nuevas.length, ctx.usuario.id, ctx.usuario.nombre, ctx.ahora, origen),
         sentenciaBitacora(ctx, { entidad: "banco", entidadId: imp, accion: "extracto_cargado", despues: { filas: filas.length, nuevas: nuevas.length } }),
       );
       for (let i = 0; i < st.length; i += 80) await ctx.db.batch(st.slice(i, i + 80));
@@ -452,7 +495,7 @@ export const accionesContabilidad = [
     ejecutar: async (ctx, e) => {
       const m = await exigirMovimiento(ctx.db, e.id);
       if (m.estado !== "pendiente") throw new ErrorUsuario(m.estado === "conciliado" ? "Ese movimiento ya está conciliado." : "Ese movimiento está ignorado.", "conflicto");
-      const ocupada = await uno<{ id: string }>(ctx.db, "SELECT id FROM banco_movimientos WHERE linea_id = ?", e.linea_id);
+      const ocupada = await uno<{ id: string }>(ctx.db, "SELECT id FROM banco_movimientos WHERE linea_id = ?1 UNION SELECT movimiento_id FROM banco_lineas WHERE linea_id = ?1", e.linea_id);
       if (ocupada) throw new ErrorUsuario("Esa partida ya está conciliada con otro movimiento.", "conflicto");
       try {
         await ctx.db.batch([
@@ -487,6 +530,7 @@ export const accionesContabilidad = [
       }
       st.push(
         ctx.db.prepare("UPDATE banco_movimientos SET estado = 'pendiente', linea_id = NULL, conciliado_por = NULL, quien = NULL, conciliado_en = NULL, motivo = NULL WHERE id = ?").bind(m.id),
+        ctx.db.prepare("DELETE FROM banco_lineas WHERE movimiento_id = ?").bind(m.id),
         sentenciaBitacora(ctx, { entidad: "banco", entidadId: m.id, accion: "desconciliado", motivo: e.motivo }),
       );
       await ctx.db.batch(st);

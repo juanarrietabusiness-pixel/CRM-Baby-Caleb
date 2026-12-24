@@ -4,6 +4,8 @@ import { accionesArticulos } from "./articulos";
 import { accionesEmpresa } from "./empresa";
 import { accionesMarca } from "./marca";
 import { accionesFacturacion, accionesCobros } from "./facturacion";
+import { accionesFacturar } from "./facturar";
+import { accionesDinero } from "./dinero";
 import { accionesIgualas, accionesVentas } from "./ventas";
 import { accionesGastos } from "./gastos";
 import { accionesSistema } from "./sistema";
@@ -38,6 +40,8 @@ export const CATALOGO: readonly Accion[] = [
   ...accionesIgualas,
   ...accionesFacturacion,
   ...accionesCobros,
+  ...accionesFacturar,
+  ...accionesDinero,
   ...accionesGastos,
   ...accionesSistema,
   ...accionesArchivos,

@@ -2,9 +2,10 @@ import { z } from "zod";
 import { accion } from "./registro";
 import { MANDAN_Y_AGENTE, OPERAN, PERSONAS, TODOS } from "../nucleo/roles";
 import { exencionDelBot } from "../bot/exentos";
-import { correr, id, jsonSeguro, todos, uno } from "../nucleo/db";
+import { correr, hoyPanama, id, jsonSeguro, todos, uno } from "../nucleo/db";
 import { anotar, diferencias, sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
+import { formatoDinero } from "../nucleo/dinero";
 import { correoValido, normalizarCelular, celularBonito } from "../nucleo/formatos";
 import type { Ctx } from "../nucleo/contexto";
 
@@ -57,7 +58,7 @@ export const FILTRO_CONTACTOS = z.object({
   etiqueta: z.string().trim().max(40).optional(),
   pagina: z.number().int().min(1).max(10_000).optional(),
   por_pagina: z.number().int().min(1).max(200).optional(),
-  orden: z.enum(["nombre", "recientes"]).optional(),
+  orden: z.enum(["nombre", "-nombre", "recientes", "debe", "-debe"]).optional().describe("-debe = primero quien más debe."),
 });
 export type FiltroContactos = z.infer<typeof FILTRO_CONTACTOS>;
 
@@ -150,7 +151,8 @@ export async function buscarContactos(db: D1Database, f: FiltroContactos) {
   const { where, params } = condicionesContactos(f);
   const porPagina = f.por_pagina ?? 50;
   const pagina = f.pagina ?? 1;
-  const orden = f.orden === "recientes" ? "c.creado_en DESC" : "c.nombre COLLATE NOCASE";
+  const debe = "(SELECT COALESCE(SUM(f.total - f.pagado - f.acreditado), 0) FROM facturas f WHERE f.contacto_id = c.id AND f.estado = 'publicada' AND f.tipo = 'factura')";
+  const orden = f.orden === "recientes" ? "c.creado_en DESC" : f.orden === "-nombre" ? "c.nombre COLLATE NOCASE DESC" : f.orden === "debe" ? `${debe}, c.nombre COLLATE NOCASE` : f.orden === "-debe" ? `${debe} DESC, c.nombre COLLATE NOCASE` : "c.nombre COLLATE NOCASE";
   const total = (await uno<{ n: number }>(db, `SELECT COUNT(*) AS n FROM contactos c ${where}`, ...params))?.n ?? 0;
   const filas = await todos<Contacto & { etiquetas_txt: string | null }>(
     db,
@@ -223,6 +225,54 @@ export const accionesContactos = [
     escribe: false,
     entrada: z.object({ id: z.string().min(3) }),
     ejecutar: (ctx, e) => exigirContacto(ctx, e.id),
+  }),
+  accion({
+    id: "contactos.resumen",
+    modulo: "contactos",
+    titulo: "El cliente de un vistazo",
+    descripcion: "Lo que importa de un cliente: cuánto debe (y cuánto está vencido), cuánto se le ha facturado este año, su última factura, sus facturas recientes, cuándo se le recordó un pago y su conversación.",
+    roles: TODOS,
+    escribe: false,
+    entrada: z.object({ id: z.string().min(3) }),
+    ejecutar: async (ctx, e) => {
+      const c = await exigirContacto(ctx, e.id);
+      const hoy = hoyPanama(ctx.ahora);
+      const [t, fs, rec, conv, ig] = await ctx.db.batch<Record<string, unknown>>([
+        ctx.db
+          .prepare(
+            `SELECT COALESCE(SUM(total - pagado - acreditado), 0) AS debe, COALESCE(SUM(CASE WHEN vence < ?1 THEN total - pagado - acreditado END), 0) AS vencido,
+                    COALESCE(SUM(CASE WHEN fecha >= ?2 THEN total - acreditado END), 0) AS facturado, COUNT(*) AS n, MAX(fecha) AS ultima
+               FROM facturas WHERE contacto_id = ?3 AND estado = 'publicada' AND tipo = 'factura'`,
+          )
+          .bind(hoy, `${hoy.slice(0, 4)}-01-01`, c.id),
+        ctx.db
+          .prepare(
+            `SELECT id, numero, estado, tipo, fecha, vence, total, total - pagado - acreditado AS saldo,
+                    CASE WHEN estado <> 'publicada' OR tipo <> 'factura' THEN 'na' WHEN total - pagado - acreditado <= 0 THEN 'pagada' WHEN vence < ? THEN 'vencida' WHEN pagado > 0 THEN 'parcial' ELSE 'pendiente' END AS estado_pago
+               FROM facturas WHERE contacto_id = ? AND estado IN ('borrador', 'publicada')
+              ORDER BY CASE WHEN estado = 'publicada' AND tipo = 'factura' AND total - pagado - acreditado > 0 THEN 0 ELSE 1 END, fecha DESC, numero DESC LIMIT 8`,
+          )
+          .bind(hoy, c.id),
+        ctx.db.prepare("SELECT MAX(creado_en) AS en FROM recordatorios WHERE contacto_id = ?").bind(c.id),
+        ctx.db.prepare("SELECT v.id, v.ultimo_en FROM conversaciones v JOIN canales k ON k.id = v.canal_id WHERE v.contacto_id = ? AND k.tipo <> 'telegram' ORDER BY COALESCE(v.ultimo_en, 0) DESC LIMIT 1").bind(c.id),
+        ctx.db.prepare("SELECT COUNT(*) AS n FROM igualas WHERE contacto_id = ? AND estado = 'activa'").bind(c.id),
+      ]);
+      const x = t!.results[0]!;
+      const n = (v: unknown) => Number(v ?? 0);
+      return {
+        id: c.id,
+        nombre: c.nombre,
+        debe: n(x.debe), debe_texto: formatoDinero(n(x.debe)),
+        vencido: n(x.vencido), vencido_texto: formatoDinero(n(x.vencido)),
+        facturado_este_anio: n(x.facturado), facturado_texto: formatoDinero(n(x.facturado)),
+        total_facturas: n(x.n),
+        ultima_factura: (x.ultima as string | null) ?? null,
+        facturas: fs!.results as unknown as { id: string; numero: string | null; estado: string; tipo: string; fecha: string; vence: string; total: number; saldo: number; estado_pago: "pagada" | "parcial" | "pendiente" | "vencida" | "na" }[],
+        ultimo_recordatorio: (rec!.results[0]?.en as number | null) ?? null,
+        conversacion: (conv!.results[0] as { id: string; ultimo_en: number | null } | undefined) ?? null,
+        igualas_activas: n(ig!.results[0]?.n),
+      };
+    },
   }),
   accion({
     id: "contactos.crear",

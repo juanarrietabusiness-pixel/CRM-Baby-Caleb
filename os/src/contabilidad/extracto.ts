@@ -60,6 +60,8 @@ function columna(cab: string[], tipo: keyof typeof NOMBRES): number {
 
 export function leerFecha(t: string): string | null {
   const s = t.trim();
+  // Excel guarda las fechas como un número de días (36526 = 1-ene-2000).
+  if (/^\d{5}(\.\d+)?$/.test(s) && +s >= 36526 && +s < 73051) return new Date(Math.round((Math.floor(+s) - 25569) * 86_400_000)).toISOString().slice(0, 10);
   let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(s);
   if (m) return armar(+m[1]!, +m[2]!, +m[3]!);
   m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/.exec(s);
@@ -103,14 +105,21 @@ export function leerMonto(t: string): number | null {
 
 export function leerExtracto(texto: string): Lectura {
   const lineas = texto.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
-  const errores: string[] = [];
   if (lineas.length < 2) return { filas: [], errores: ["El archivo no tiene filas: tiene que traer una línea de títulos y los movimientos."] };
-  // La fila de títulos es la primera que tiene una columna de fecha.
-  let iCab = lineas.findIndex((l) => /fecha|date/i.test(l));
-  if (iCab < 0) iCab = 0;
-  const cabTexto = lineas[iCab]!;
+  const cabTexto = lineas.find((l) => /fecha|date/i.test(l) && /[;\t,]/.test(l)) ?? lineas[0]!;
   const sep = [";", "\t", ","].map((s) => [s, separar(cabTexto, s).length] as const).sort((a, b) => b[1] - a[1])[0]![0];
-  const cab = separar(cabTexto, sep);
+  return leerTabla(lineas.map((l) => separar(l, sep)));
+}
+
+/** Lo mismo, con las filas ya separadas en celdas (de un CSV, un Excel o una tabla HTML). */
+export function leerTabla(tabla: string[][]): Lectura {
+  const errores: string[] = [];
+  // La fila de títulos es la primera que tiene una columna de fecha y una de monto; si no, la primera con fecha.
+  const conFecha = (f: string[]) => columna(f, "fecha") >= 0;
+  let iCab = tabla.findIndex((f) => conFecha(f) && (["monto", "debito", "credito"] as const).some((k) => columna(f, k) >= 0));
+  if (iCab < 0) iCab = tabla.findIndex(conFecha);
+  if (iCab < 0) iCab = 0;
+  const cab = tabla[iCab] ?? [];
   const iF = columna(cab, "fecha");
   const iD = columna(cab, "descripcion");
   const iR = columna(cab, "referencia");
@@ -120,8 +129,8 @@ export function leerExtracto(texto: string): Lectura {
   if (iF < 0) return { filas: [], errores: ["No encontré la columna de la fecha."] };
   if (iM < 0 && iDeb < 0 && iCre < 0) return { filas: [], errores: ["No encontré la columna del monto (o las de débito y crédito)."] };
   const filas: FilaExtracto[] = [];
-  for (let n = iCab + 1; n < lineas.length; n++) {
-    const c = separar(lineas[n]!, sep);
+  for (let n = iCab + 1; n < tabla.length; n++) {
+    const c = tabla[n]!;
     const fecha = leerFecha(c[iF] ?? "");
     if (!fecha) {
       if ((c[iF] ?? "").trim()) errores.push(`Fila ${n + 1}: la fecha «${c[iF]}» no se entiende.`);

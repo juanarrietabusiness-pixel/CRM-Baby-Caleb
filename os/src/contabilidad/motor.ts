@@ -144,7 +144,11 @@ export async function sentenciasReverso(ctx: Pick<Ctx, "db" | "usuario" | "ahora
     ...r.sentencias,
     ctx.db.prepare("UPDATE asientos SET revertido = 1 WHERE id = ? AND revertido = 0").bind(u.id),
     ctx.db
-      .prepare("UPDATE banco_movimientos SET estado = 'pendiente', linea_id = NULL, conciliado_por = NULL, quien = NULL, conciliado_en = NULL WHERE linea_id IN (SELECT id FROM asiento_lineas WHERE asiento_id = ?)")
+      .prepare("UPDATE banco_movimientos SET estado = 'pendiente', linea_id = NULL, conciliado_por = NULL, quien = NULL, conciliado_en = NULL WHERE linea_id IN (SELECT id FROM asiento_lineas WHERE asiento_id = ?1) OR id IN (SELECT movimiento_id FROM banco_lineas WHERE linea_id IN (SELECT id FROM asiento_lineas WHERE asiento_id = ?1))")
+      .bind(u.id),
+    // Un depósito que pagaba varias facturas: si se cae una, se sueltan todas sus partidas.
+    ctx.db
+      .prepare("DELETE FROM banco_lineas WHERE movimiento_id IN (SELECT movimiento_id FROM banco_lineas WHERE linea_id IN (SELECT id FROM asiento_lineas WHERE asiento_id = ?))")
       .bind(u.id),
   ];
 }
@@ -576,6 +580,7 @@ export async function candidatosDe(db: D1Database, m: { fecha: string; monto: nu
        AND ${m.monto > 0 ? "l.debe" : "l.haber"} = ?
        AND abs(julianday(l.fecha) - julianday(?)) <= ?
        AND NOT EXISTS (SELECT 1 FROM banco_movimientos b WHERE b.linea_id = l.id)
+       AND NOT EXISTS (SELECT 1 FROM banco_lineas b WHERE b.linea_id = l.id)
      ORDER BY abs(julianday(l.fecha) - julianday(?)), l.fecha
      LIMIT 20`,
     monto,

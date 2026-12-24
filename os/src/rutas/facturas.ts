@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
+import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina, paginaSuelta } from "../ui/layout";
-import { aviso, campo, insignia, paginador, selector, vacio } from "../ui/componentes";
+import { aviso, campo, columnaOrden, insignia, paginador, selector, vacio } from "../ui/componentes";
 import { editorLineas, lineasAForm, lineasDelForm, selectorContacto, tablaLineas, totales, type ArticuloOpcion, type LineaForm } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { hoyPanama, todos } from "../nucleo/db";
@@ -11,6 +11,7 @@ import { formatoDinero } from "../nucleo/dinero";
 import { METODOS, NOMBRE_METODO, VALIDAN, type Cobro, type EstadoPago, type FacturaCompleta } from "../acciones/facturacion";
 import { ajustesFacturacion } from "../acciones/sistema";
 import { docFactura } from "../ui/impreso";
+import { whatsappFactura } from "../acciones/facturar";
 import { ajustesFe } from "../fe/pac";
 import { jsonSeguro } from "../nucleo/db";
 
@@ -63,6 +64,7 @@ const VISTAS: [string, string][] = [
 ];
 
 type FilaFactura = FacturaCompleta & { cliente: string };
+const ORDENES = ["fecha", "vence", "cliente", "total", "saldo", "numero"].flatMap((k) => [k, `-${k}`]);
 
 facturas.get("/facturas", async (c) => {
   const marco = c.get("marco");
@@ -70,12 +72,16 @@ facturas.get("/facturas", async (c) => {
   const vista = VISTAS.some(([k]) => k === vq) ? vq : "todas";
   const texto = c.req.query("q")?.slice(0, 100) || undefined;
   const pag = paginaDe(c);
+  const orden = ORDENES.includes(c.req.query("orden") ?? "") ? c.req.query("orden")! : "";
   const d = datosDe<{ total: number; saldo_total: number; filas: FilaFactura[] }>(
-    await correrAccion(c, "facturas.buscar", { vista, ...(texto ? { texto } : {}), pagina: pag, por_pagina: 50 }),
+    await correrAccion(c, "facturas.buscar", { vista, ...(texto ? { texto } : {}), ...(orden ? { orden } : {}), pagina: pag, por_pagina: 50 }),
   ) ?? { total: 0, saldo_total: 0, filas: [] };
-  const base = (v: string) => `/facturas?vista=${v}${texto ? `&q=${encodeURIComponent(texto)}` : ""}`;
+  const base = (v: string, o = orden) => `/facturas?vista=${v}${texto ? `&q=${encodeURIComponent(texto)}` : ""}${o ? `&orden=${o}` : ""}`;
+  const th = (k: string, t: string, clase = "") => columnaOrden(k, t, orden, (o) => base(vista, o), clase);
+  const marcar = creaFacturas(c) && d.filas.length > 0;
   const barra = h`<div class="barra-lista">
-    ${creaFacturas(c) ? h`<a class="btn btn-primario" href="/facturas/nueva">${ico("plus", 16)} Nueva factura</a>` : ""}
+    ${creaFacturas(c) ? h`<a class="btn btn-primario" href="/facturas/nueva">${ico("plus", 16)} Nueva factura</a>
+      <a class="btn" href="/facturas/repetir">${ico("copy", 16)} Repetir las del mes pasado</a>` : ""}
     <form class="buscar" method="get" action="/facturas" role="search">
       <input type="hidden" name="vista" value="${vista}">
       <input name="q" value="${texto ?? ""}" placeholder="Número de factura o cliente" aria-label="Buscar facturas">
@@ -83,21 +89,29 @@ facturas.get("/facturas", async (c) => {
     </form>
   </div>
   <div class="chips" role="group" aria-label="Vista">${VISTAS.map(([k, t]) => h`<a class="chip" href="${base(k)}" aria-current="${vista === k}">${t}</a>`)}</div>
-  ${d.saldo_total > 0 ? h`<p class="ayuda-texto">Por cobrar en esta vista: <b class="mono">${formatoDinero(d.saldo_total)}</b></p>` : ""}`;
+  ${d.saldo_total > 0 ? h`<p class="ayuda-texto">Por cobrar en esta vista: <b class="mono">${formatoDinero(d.saldo_total)}</b>${vista === "vencidas" && creaFacturas(c) ? h` · <a href="/facturas/recordar">Recordarles a todos</a>` : ""}</p>` : ""}
+  ${marcar ? h`<form method="post" action="/facturas/varias" id="varias" class="tarjeta barra-varias barra-aparece" data-marcar>
+      <span><b data-marcadas>0</b> marcadas</span>
+      <div class="acciones">
+        ${publica(c) && (vista === "todas" || vista === "borradores") ? h`<button class="btn" name="hacer" value="publicar" data-confirmar="¿Publicar las {n} marcadas? Cada una recibe su número y ya no se cambia." data-ocupado="Publicando…">${ico("check", 16)} Publicar</button>` : ""}
+        ${vista !== "borradores" ? h`<button class="btn" name="hacer" value="enviar" data-confirmar="¿Mandarles su factura a los {n} marcados?" data-ocupado="Enviando…">${ico("send", 16)} Enviar</button>
+        <button class="btn" name="hacer" value="recordar" data-con-marcadas data-ocupado="Un momento…">${ico("bell", 16)} Recordar pago</button>` : ""}
+      </div></form>` : ""}`;
   const lista = d.filas.length
-    ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Vence</th><th class="num">Total</th><th class="num">Saldo</th><th>Estado</th></tr></thead>
+    ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+        <thead><tr>${marcar ? h`<th class="marca"><input type="checkbox" form="varias" data-marcar-todas aria-label="Marcar todas"></th>` : ""}${th("numero", "Número")}${th("cliente", "Cliente")}${th("fecha", "Fecha", "extra")}${th("vence", "Vence", "extra")}${th("total", "Total", "num extra")}${th("saldo", "Saldo", "num")}<th>Estado</th></tr></thead>
         <tbody>${d.filas.map(
           (f) => h`<tr>
+            ${marcar ? h`<td class="marca" data-label=""><label class="check"><input type="checkbox" name="ids" value="${f.id}" form="varias" aria-label="Marcar ${f.numero ?? "el borrador"} de ${f.cliente}"></label></td>` : ""}
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/facturas/${f.id}">${f.numero ?? "Borrador"}</a></td>
             <td data-label="">${f.cliente}${f.periodo ? h` <span class="apagado" style="font-size:12px">· iguala ${f.periodo}</span>` : ""}</td>
-            <td data-label="Fecha">${f.fecha}</td>
-            <td data-label="Vence">${f.tipo === "factura" ? f.vence : "—"}</td>
-            <td data-label="Total" class="num">${formatoDinero(f.total)}</td>
+            <td data-label="Fecha" class="extra">${f.fecha}</td>
+            <td data-label="Vence" class="extra">${f.tipo === "factura" ? f.vence : "—"}</td>
+            <td data-label="Total" class="num extra">${formatoDinero(f.total)}</td>
             <td data-label="Saldo" class="num">${f.estado === "publicada" && f.tipo === "factura" ? formatoDinero(f.saldo) : "—"}</td>
             <td data-label="Estado">${insigniaFactura(f)}</td>
           </tr>`,
-        )}</tbody></table></div>`
+        )}</tbody></table></div></div>`
     : vacio("receipt-text", texto || vista !== "todas" ? "Nada en esta vista" : "Todavía no hay facturas", texto || vista !== "todas" ? "Pruebe otra vista o quite la búsqueda." : "Cree una factura, factúrela desde una venta o genere las igualas del mes.", creaFacturas(c) ? h`<a class="btn btn-primario" href="/facturas/nueva">${ico("plus", 16)} Nueva factura</a>` : undefined);
   const cuerpo = h`${barra}${lista}${paginador({ total: d.total, pagina: pag, porPagina: 50, base: base(vista) })}`;
   return html(c, pagina(marco, { titulo: "Facturas", activo: "facturacion", ruta: vista === "todas" ? "/facturas" : `/facturas?vista=${vista}`, migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: VISTAS.find(([k]) => k === vista)![1] }], cuerpo }));
@@ -127,12 +141,6 @@ function errDe(r: { ok: false; mensaje: string; campos?: Record<string, string> 
   return c;
 }
 
-facturas.get("/facturas/nueva", async (c) => {
-  if (!creaFacturas(c)) return c.redirect("/facturas", 302);
-  const cuerpo = await formFactura(c, { url: "/facturas/nueva", v: { contacto_id: c.req.query("contacto") ?? "", lineas: [] }, nuevo: true });
-  return html(c, pagina(c.get("marco"), { titulo: "Nueva factura", activo: "facturacion", ruta: "/facturas/nueva", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Nueva" }], cuerpo }));
-});
-
 function entradaFactura(b: Awaited<ReturnType<typeof formulario>>) {
   const { entrada, form } = lineasDelForm(b);
   const dias = Number(txt(b, "dias_credito"));
@@ -146,18 +154,6 @@ function entradaFactura(b: Awaited<ReturnType<typeof formulario>>) {
   return { args, v: { contacto_id: args.contacto_id, fecha: txt(b, "fecha"), dias_credito: txt(b, "dias_credito"), nota: txt(b, "nota"), lineas: form } };
 }
 
-facturas.post("/facturas/nueva", async (c) => {
-  const { args, v } = entradaFactura(await formulario(c));
-  const r = await correrAccion(c, "facturas.crear_borrador", args);
-  const d = datosDe<{ id: string }>(r);
-  if (d) {
-    avisar(c, "Borrador guardado. Revíselo y publíquelo cuando esté listo.");
-    return ir(c, `/facturas/${d.id}`);
-  }
-  const cuerpo = await formFactura(c, { url: "/facturas/nueva", v, errores: r.ok ? {} : errDe(r), nuevo: true });
-  return html(c, pagina(c.get("marco"), { titulo: "Nueva factura", activo: "facturacion", ruta: "/facturas/nueva", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Nueva" }], cuerpo }), 422);
-});
-
 async function fichaFactura(c: C, f: FacturaCompleta, errores?: Record<string, string>): Promise<Html> {
   const marco = c.get("marco");
   const esNC = f.tipo === "nota_credito";
@@ -167,9 +163,19 @@ async function fichaFactura(c: C, f: FacturaCompleta, errores?: Record<string, s
     <div class="acciones">
       ${f.estado === "publicada" && !f.cufe && ajustesFe(marco.empresa.ajustes.fe).proveedor !== "ninguno" && ["caja", "gerencia", "administrador"].includes(rol(c)) ? h`<form method="post" action="/facturas/${f.id}/fe"><button class="btn">${ico("send", 16)} Enviar a la DGI</button></form>` : ""}
       ${f.estado !== "borrador" ? h`<a class="btn" href="/facturas/${f.id}/imprimir" target="_blank" rel="noopener" data-hx-boost="false">${ico("printer", 16)} Imprimir / PDF</a>` : ""}
+      ${f.estado === "publicada" && !esNC && creaFacturas(c) ? h`<a class="btn" href="/facturas/nueva?repetir=${f.id}">${ico("copy", 16)} Repetir</a>
+        ${f.saldo > 0 && f.vence < hoyPanama() ? h`<a class="btn" href="/facturas/recordar?ids=${f.id}">${ico("bell", 16)} Recordar pago</a>` : ""}
+        <form method="post" action="/facturas/${f.id}/enviar"><button class="btn btn-primario" data-ocupado="Enviando…">${ico("send", 16)} Enviar al cliente</button></form>` : ""}
       ${f.estado === "borrador" && publica(c) ? h`<form method="post" action="/facturas/${f.id}/publicar"><button class="btn btn-primario">${ico("send", 16)} Publicar</button></form>` : ""}
     </div>
   </div>`;
+  const listo = c.req.method === "GET" && f.estado === "publicada" && !esNC ? c.req.query("listo") : undefined;
+  const wa = listo && f.contacto ? await whatsappFactura(c.get("ctx"), f, f.contacto) : null;
+  const banda = listo
+    ? h`<section class="tarjeta listo"><div>${ico("circle-check", 28)}<div><b>${f.numero} por ${formatoDinero(f.total)}</b><span class="ayuda-texto">${listo === "enviada" ? `Ya le llegó a ${f.contacto?.nombre ?? "su cliente"}.` : wa ? "Falta mandársela: toque el botón y envíe el mensaje." : "Su cliente no tiene celular guardado: póngaselo en su ficha o imprímala."}</span></div></div>
+        <div class="acciones">${wa && listo !== "enviada" ? h`<a class="btn btn-primario" href="${wa}" target="_blank" rel="noopener">${ico("message-circle", 16)} Enviar por WhatsApp</a>` : ""}
+          <a class="btn" href="/facturas/nueva">${ico("plus", 16)} Hacer otra</a></div></section>`
+    : "";
   const datos = h`<section class="tarjeta"><dl class="datos">
     <div><dt>Cliente</dt><dd>${f.contacto ? h`<a href="/contactos/${f.contacto.id}">${f.contacto.nombre}</a>` : "—"}</dd></div>
     <div><dt>Fecha</dt><dd>${f.fecha}</dd></div>
@@ -235,7 +241,7 @@ async function fichaFactura(c: C, f: FacturaCompleta, errores?: Record<string, s
           ${errores?._ ? aviso(errores._, "bad") : ""}
         </details>`
       : "";
-  return pagina(marco, { titulo, activo: "facturacion", ruta: `/facturas/${f.id}`, migas: [{ etiqueta: "Facturas", ruta: "/facturas" }, { etiqueta: titulo }], cuerpo: h`${cabeza}${datos}${resumen}${formCobro}${cobros}${ncs}${correcciones}` });
+  return pagina(marco, { titulo, activo: "facturacion", ruta: `/facturas/${f.id}`, migas: [{ etiqueta: "Facturas", ruta: "/facturas" }, { etiqueta: titulo }], cuerpo: h`${banda}${cabeza}${datos}${resumen}${formCobro}${cobros}${ncs}${correcciones}` });
 }
 
 async function verFicha(c: C, fid: string): Promise<FacturaCompleta | null> {
@@ -249,14 +255,16 @@ facturas.get("/facturas/por-cobrar", async (c) => {
         <div class="contador"><span class="etiqueta">Por cobrar</span><b>${formatoDinero(d.total)}</b></div>
         <div class="contador"><span class="etiqueta">Vencido</span><b style="color:${d.vencido ? "var(--bad)" : "inherit"}">${formatoDinero(d.vencido)}</b></div>
       </div>
+      ${d.vencido && creaFacturas(c) ? h`<div class="acciones"><a class="btn btn-primario" href="/facturas/recordar">${ico("bell", 16)} Recordarles a los atrasados</a></div>` : ""}
       <div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th>Cliente</th><th class="num">Facturas</th><th class="num">Debe</th><th class="num">Vencido</th><th>Desde</th></tr></thead>
+        <thead><tr><th>Cliente</th><th class="num">Facturas</th><th class="num">Debe</th><th class="num">Vencido</th><th>Desde</th><th></th></tr></thead>
         <tbody>${d.clientes.map((x) => h`<tr>
-          <td data-label=""><a class="fila-enlace" href="/facturas?vista=por_cobrar&q=${encodeURIComponent(x.cliente)}">${x.cliente}</a></td>
+          <td data-label=""><a class="fila-enlace" href="/contactos/${x.contacto_id}">${x.cliente}</a></td>
           <td data-label="Facturas" class="num">${x.facturas}</td>
           <td data-label="Debe" class="num">${formatoDinero(x.saldo)}</td>
           <td data-label="Vencido" class="num">${x.vencido ? formatoDinero(x.vencido) : "—"}</td>
-          <td data-label="Desde">${x.mas_vieja}</td></tr>`)}</tbody></table></div>`
+          <td data-label="Desde">${x.mas_vieja}</td>
+          <td data-label="">${x.vencido && creaFacturas(c) ? h`<a class="btn" href="/facturas/recordar?contacto=${x.contacto_id}">${ico("bell", 16)} Recordar</a>` : ""}</td></tr>`)}</tbody></table></div>`
     : vacio("party-popper", "Nadie le debe", "Cuando publique facturas sin cobrar, aquí sale quién debe y cuánto.");
   return html(c, pagina(c.get("marco"), { titulo: "Quién debe", activo: "facturacion", ruta: "/facturas/por-cobrar", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Quién debe" }], cuerpo }));
 });
@@ -366,7 +374,7 @@ function listaCobros(c: C, filas: FilaCobro[], conFactura = true): Html {
     <thead><tr><th>Recibo</th>${conFactura ? h`<th>Factura</th><th>Cliente</th>` : ""}<th>Fecha</th><th>Método</th><th class="num">Monto</th><th>Estado</th><th>Quién</th><th></th></tr></thead>
     <tbody>${filas.map(
       (k) => h`<tr>
-        <td data-label="Recibo" class="mono">${k.numero ?? "—"}</td>
+        <td data-label="Recibo" class="mono">${k.estado === "propuesto" && puede && conFactura ? h`<label class="check"><input type="checkbox" name="ids" value="${k.id}" form="varias" aria-label="Marcar el cobro de ${k.cliente}"> ${k.numero ?? ""}</label>` : k.numero ?? "—"}</td>
         ${conFactura ? h`<td data-label="Factura" class="mono"><a class="fila-enlace" href="/facturas/${k.factura_id}">${k.factura_numero ?? ""}</a></td><td data-label="">${k.cliente}</td>` : ""}
         <td data-label="Fecha">${k.fecha}</td>
         <td data-label="Método">${NOMBRE_METODO[k.metodo]}${k.referencia ? h` <span class="apagado mono">${k.referencia}</span>` : ""}${k.archivo_id && rol(c) !== "vendedor" ? h` <a href="/archivos/${k.archivo_id}" target="_blank" rel="noopener" hx-boost="false">Ver comprobante</a>` : ""}</td>
@@ -397,6 +405,9 @@ facturas.get("/cobros", async (c) => {
   const d = datosDe<{ filas: FilaCobro[] }>(await correrAccion(c, "cobros.buscar", { ...(estado ? { estado } : {}), pagina: paginaDe(c) })) ?? { filas: [] };
   const cuerpo = h`<div class="chips" role="group" aria-label="Estado">${ESTADOS_COBRO.map(([k, t]) => h`<a class="chip" href="/cobros${k ? `?estado=${k}` : "?estado="}" aria-current="${estado === k}">${t}</a>`)}</div>
     ${estado === "propuesto" ? h`<p class="ayuda-texto">Lo que registran el vendedor, el bot o el agente espera aquí. Valide solo cuando el dinero ya esté en la cuenta${valida(c) ? "" : " (lo hace Caja, Gerencia o Administración)"}.</p>` : ""}
+    ${estado === "propuesto" && valida(c) && d.filas.length > 1 ? h`<form method="post" action="/cobros/validar" id="varias" class="tarjeta barra-varias" data-marcar>
+      <label class="check"><input type="checkbox" data-marcar-todas> <span>Todos</span></label>
+      <div class="acciones"><button class="btn btn-primario" data-confirmar="¿Ya vio en la cuenta el dinero de los {n} marcados?" data-ocupado="Validando…">${ico("check", 16)} Validar <span data-marcadas>0</span></button></div></form>` : ""}
     ${d.filas.length ? listaCobros(c, d.filas) : vacio("banknote", estado === "propuesto" ? "No hay cobros por validar" : "Nada en esta vista", estado === "propuesto" ? "Cuando alguien registre un pago, le aparece aquí." : undefined)}`;
   return html(c, pagina(c.get("marco"), { titulo: "Cobros", activo: "facturacion", ruta: "/cobros", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Cobros" }], cuerpo }));
 });
@@ -411,6 +422,14 @@ async function accionCobro(c: C, accion: string, conMotivo: boolean, ok: string)
   return ir(c, vuelta && new URL(vuelta).host === new URL(c.req.url).host ? new URL(vuelta).pathname + new URL(vuelta).search : "/cobros");
 }
 
+facturas.post("/cobros/validar", async (c) => {
+  const ids = valores(await formulario(c), "ids").filter(Boolean);
+  const r = await correrAccion(c, "cobros.validar_lote", { ids });
+  const d = datosDe<{ validados: unknown[]; fallidos: { motivo: string }[] }>(r);
+  if (d) avisar(c, `${d.validados.length} cobro${d.validados.length === 1 ? "" : "s"} validado${d.validados.length === 1 ? "" : "s"}.${d.fallidos.length ? ` ${d.fallidos.length} no: ${d.fallidos[0]!.motivo}` : ""}`, d.fallidos.length ? "bad" : "ok");
+  else avisar(c, r.ok ? "Quedó por confirmar." : r.mensaje, "bad");
+  return ir(c, "/cobros");
+});
 facturas.post("/cobros/:id/validar", (c) => accionCobro(c, "cobros.validar", false, "Cobro validado. Ya bajó el saldo de la factura."));
 facturas.post("/cobros/:id/rechazar", (c) => accionCobro(c, "cobros.rechazar", true, "Cobro rechazado. La factura sigue debiendo."));
 facturas.post("/cobros/:id/anular", (c) => accionCobro(c, "cobros.anular", true, "Cobro anulado. La factura vuelve a deber."));

@@ -54,6 +54,8 @@ export interface Accion<E extends z.ZodType = z.ZodType, S = unknown> {
   entrada: E;
   /** Una línea para la lista de "por confirmar": qué se va a hacer. */
   resumen?: (entrada: z.infer<E>) => string;
+  /** Lo mismo, pero leyendo la base: para que quien aprueba vea el nombre y el monto, no un código. */
+  resumenCon?: (ctx: Ctx, entrada: z.infer<E>) => Promise<string>;
   ejecutar: (ctx: Ctx, entrada: z.infer<E>, empresa: Empresa) => Promise<S>;
 }
 
