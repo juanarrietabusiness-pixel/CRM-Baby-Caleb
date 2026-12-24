@@ -95,6 +95,9 @@ describe("la redacción", () => {
     expect(limpiarTrato("Buen día, don o doña. ¿Qué vende?")).toBe("Buen día. ¿Qué vende?");
     expect(limpiarTrato("Don o doña, con gusto le explico.")).toBe("Con gusto le explico.");
     expect(limpiarTrato("Con gusto, don/doña.")).toBe("Con gusto.");
+    expect(limpiarTrato("Con gusto, usted. Ventas Rápidas cuesta $250.00.")).toBe("Con gusto. Ventas Rápidas cuesta $250.00.");
+    expect(limpiarTrato("La pauta la paga usted, directo a Meta.")).toBe("La pauta la paga usted, directo a Meta.");
+    expect(revisarRespuesta("Con gusto le ayudo, don't... perdón, le comento.", ctx()).redaccion).toHaveLength(1);
     expect(limpiarTrato("Don Omar le atiende.")).toBe("Don Omar le atiende.");
   });
   it("marca «con o sin ITBMS» y anunciar más opciones de las que nombra, sin frenar", () => {
