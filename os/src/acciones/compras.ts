@@ -179,6 +179,7 @@ export const accionesCompras = [
       "Crea una orden de compra (OC-00001) en borrador. Cada línea: producto, cantidad y costo unitario SIN ITBMS. Una línea sin producto (flete, aduana) se reparte en el costo de lo que llega. Nada entra al inventario hasta recibirla.",
     roles: COMPRAN,
     escribe: true,
+    sinRepetir: 20,
     entrada: z.object(ENTRADA_COMPRA),
     ejecutar: async (ctx, e) => {
       await exigirProveedor(ctx, e.proveedor_id);

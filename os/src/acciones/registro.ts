@@ -41,6 +41,14 @@ export interface Accion<E extends z.ZodType = z.ZodType, S = unknown> {
   soloPanel?: boolean;
   /** Con `soloPanel`: también lo puede hacer una persona desde su Telegram vinculado (los botones de aprobar). */
   tambienTelegram?: boolean;
+  /**
+   * Doble toque: si la misma persona manda lo mismo, con los mismos datos,
+   * dentro de estos segundos, la segunda vez no se hace. Para lo que crea algo
+   * nuevo cada vez (un cobro, un gasto, un mensaje).
+   */
+  sinRepetir?: number;
+  /** true/false: si al terminar hay que pasar los asientos. Por defecto lo dice el módulo. */
+  asienta?: boolean;
   /** Modo de la empresa en el que tiene sentido. */
   disponibleSi?: (e: Empresa) => boolean;
   entrada: E;

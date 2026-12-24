@@ -164,6 +164,7 @@ export const accionesVentas = [
       "Crea una cotización (VEN-00001) para un cliente con sus líneas. Precios SIN ITBMS; el ITBMS se suma solo. Un descuento por encima del tope del vendedor (Ajustes, 10 % por defecto) lo pone Gerencia.",
     roles: VENDEN,
     escribe: true,
+    sinRepetir: 20,
     entrada: z.object({
       contacto_id: z.string().min(3),
       lineas: z.array(LINEA_ENTRADA).min(1).max(200),
@@ -371,6 +372,7 @@ export const accionesIgualas = [
     descripcion: "Le pone a un cliente un servicio que se le cobra cada mes (o cada trimestre/año, según el servicio). El precio va SIN ITBMS; si no se da, se usa el del servicio. inicio = primer mes que se cobra (AAAA-MM).",
     roles: ["gerencia", "administrador", "agente"],
     escribe: true,
+    sinRepetir: 20,
     aprobacion: "igualas",
     resumen: (e) => `Crear una iguala para ${e.contacto_id}${e.precio !== undefined ? ` a ${formatoDinero(e.precio)} al mes` : ""} desde ${e.inicio}`,
     entrada: z.object({

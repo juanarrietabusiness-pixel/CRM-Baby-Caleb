@@ -269,6 +269,7 @@ export const accionesContabilidad = [
       "Un asiento escrito a mano (saldo inicial del banco, aporte de capital, préstamo, depreciación…). Tiene que cuadrar: la suma del debe igual a la del haber. Lo de facturas, cobros y gastos NO se asienta a mano: el sistema lo hace solo. Sensible.",
     roles: ASIENTAN,
     escribe: true,
+    sinRepetir: 60,
     sensible: true,
     entrada: z.object({
       fecha: FECHA.optional(),
@@ -517,6 +518,7 @@ export const accionesContabilidad = [
     descripcion: "Una salida del banco que no estaba en los libros (comisión, cargo, pago con tarjeta): registra el gasto pagado por transferencia con esa fecha y monto, y lo deja conciliado.",
     roles: ["caja", "contador", "gerencia", "administrador", "agente"],
     escribe: true,
+    sinRepetir: 60,
     aprobacion: "gastos",
     resumen: (e) => `Registrar como gasto el movimiento del banco ${e.id}${e.descripcion ? ` («${e.descripcion}»)` : ""}`,
     entrada: z.object({
@@ -643,6 +645,7 @@ export const accionesContabilidad = [
     descripcion: "Registra que se pagó a la DGI el ITBMS de un mes: cruza el débito con el crédito y saca la diferencia del banco (o de la caja). Solo si hay ITBMS por pagar. Sensible.",
     roles: ASIENTAN,
     escribe: true,
+    sinRepetir: 60,
     sensible: true,
     entrada: z.object({ mes: MES, fecha: FECHA.optional(), metodo: z.enum(["transferencia", "ach", "tarjeta", "cheque", "efectivo"]).optional() }),
     resumen: (e) => `Registrar el pago del ITBMS de ${e.mes}`,

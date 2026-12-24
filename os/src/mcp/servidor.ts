@@ -84,7 +84,7 @@ function resumenArgs(a: unknown): unknown {
  * `metadatos`: la ficha OAuth (RFC 9728) que el 401 le señala a Claude para que
  * ofrezca entrar con la pantalla del sistema. Solo en el dominio propio.
  */
-export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRegistrada | null, metadatos?: string): Promise<Response> {
+export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRegistrada | null, metadatos?: string, despues?: Ctx["despues"]): Promise<Response> {
   const ahora = Date.now();
   const quien = await identificar(req, env, empresaHost, ahora);
   if (!quien) {
@@ -117,6 +117,7 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
     canal: quien.usuario.rol === "agente" ? "agente" : "mcp",
     ahora,
     origen: new URL(req.url).origin,
+    ...(despues ? { despues } : {}),
   };
 
   switch (m.method) {
@@ -160,6 +161,7 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
       const a = buscarAccion(idAccion);
       if (!a) return json(err(m.id, ERR.metodo, `No existe la herramienta ${p.name}.`));
       const emp = await leerEmpresa(ctx.db);
+      ctx.leida = emp;
       if (!accionesPara(ctx, emp).some((x) => x.id === a.id)) {
         await anotar(ctx, { entidad: "mcp", accion: `negada:${p.name}`, despues: { args: resumenArgs(p.arguments) } });
         return json(ok(m.id, { content: [texto("No puede usar esta herramienta: su rol no lo permite, el módulo está apagado o solo se hace desde el panel.")], isError: true }));

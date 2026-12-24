@@ -158,6 +158,7 @@ export const accionesConocimiento = [
     descripcion: "Crea una ficha en borrador (el bot no la usa hasta publicarla). NUNCA lleva precios ni existencias: esos datos los lee el bot de sus tablas; una ficha con un monto se rechaza.",
     roles: ESCRIBEN,
     escribe: true,
+    sinRepetir: 10,
     entrada: z.object({ ...FICHA_ENTRADA, publicar: z.boolean().optional().describe("Solo una persona en el panel publica al crear.") }),
     ejecutar: async (ctx, e) => {
       exigirSinDatosVivos(e.titulo, e.contenido, e.palabras ?? "");

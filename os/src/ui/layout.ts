@@ -104,6 +104,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
 <style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))}}</style>
 </head>
 <body hx-boost="true">
+<div class="progreso" aria-hidden="true"></div>
 <a class="saltar" href="#contenido">Saltar al contenido</a>
 <div class="app">
   <aside class="lateral d-only" aria-label="Aplicaciones">

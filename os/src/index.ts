@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "./env";
 import type { App } from "./rutas/comun";
-import { COOKIE_AVISO, esSegura, html, leerAviso } from "./rutas/comun";
+import { COOKIE_AVISO, despuesDe, esSegura, html, leerAviso } from "./rutas/comun";
 import { acceso } from "./rutas/acceso";
 import { inicio } from "./rutas/inicio";
 import { contactos } from "./rutas/contactos";
@@ -33,7 +33,7 @@ import { servidorMcp } from "./mcp/servidor";
 import { oauthPermiso, oauthPublico, urlMetadatosRecurso } from "./rutas/oauth";
 import { leerEmpresa } from "./nucleo/empresa";
 import { ErrorUsuario } from "./nucleo/errores";
-import { COOKIE_SESION, cookieBorrar, leerSesion } from "./seguridad/sesiones";
+import { COOKIE_SESION, cookieBorrar, leerSesion, type Sesion } from "./seguridad/sesiones";
 import { h, ico } from "./ui/html";
 import { pagina, paginaSuelta } from "./ui/layout";
 import { aviso } from "./ui/componentes";
@@ -50,20 +50,63 @@ app.use("*", async (c, next) => {
   if (esSegura(c)) c.header("Strict-Transport-Security", "max-age=31536000");
 });
 
+/** La sesión ya comprobada, para la página que se pinta en el mismo viaje del botón. */
+const HEREDADA = new WeakMap<Request, Sesion>();
+
+/**
+ * Un solo viaje por botón. Antes: el botón contestaba «vaya a tal página» y el
+ * navegador volvía a pedirla. Ahora, si el panel lo pide (X-Directo), aquí
+ * mismo se pinta esa página y va en la respuesta. Si algo no cuadra (otra
+ * redirección, un error), se deja el HX-Location de siempre.
+ */
+app.use("*", async (c, next) => {
+  await next();
+  const donde = c.res.headers.get("hx-location");
+  if (!donde || !c.req.header("x-directo") || c.res.status !== 200) return;
+  const ruta = (JSON.parse(donde) as { path?: string }).path ?? "";
+  if (!ruta.startsWith("/") || ruta.startsWith("//")) return;
+  const puestas = c.res.headers.getSetCookie();
+  const galletas = new Map((c.req.header("cookie") ?? "").split(/;\s*/).filter(Boolean).map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
+  for (const p of puestas) {
+    const par = p.split(";")[0]!;
+    const k = par.slice(0, par.indexOf("="));
+    if (/max-age=0/i.test(p)) galletas.delete(k);
+    else galletas.set(k, par.slice(par.indexOf("=") + 1));
+  }
+  const url = new URL(ruta, c.req.url);
+  const pedido = new Request(url, { headers: { cookie: [...galletas].map(([k, v]) => `${k}=${v}`).join("; "), "hx-request": "true" }, redirect: "manual" });
+  const s = c.get("sesion");
+  if (s) HEREDADA.set(pedido, s);
+  const r = await app.fetch(pedido, c.env, c.executionCtx);
+  if (r.status !== 200 || r.headers.has("hx-redirect") || r.headers.has("hx-location") || !(r.headers.get("content-type") ?? "").startsWith("text/html")) return;
+  const h2 = new Headers(r.headers);
+  for (const p of puestas) if (!p.startsWith(`${COOKIE_AVISO}=`)) h2.append("set-cookie", p);
+  h2.set("HX-Push-Url", url.pathname + url.search);
+  // Vuelve a la misma pantalla: se cambia solo el contenido, sin mover el menú ni saltar arriba.
+  const actual = c.req.header("hx-current-url");
+  if (actual && URL.canParse(actual) && new URL(actual).pathname === url.pathname) {
+    h2.set("HX-Retarget", "#contenido");
+    h2.set("HX-Reselect", "#contenido");
+    h2.set("HX-Reswap", "outerHTML show:none");
+  }
+  c.res = undefined;
+  c.res = new Response(r.body, { status: 200, headers: h2 });
+});
+
 app.get("/salud", (c) => c.json({ ok: true, version: c.env.OS_VERSION ?? "dev" }));
 
 // ── MCP: la llave dice de qué empresa es; el subdominio, si lo hay, también ──
 app.all("/mcp", (c) => {
   const u = new URL(c.req.url);
   const e = empresaPorHost(u.host);
-  return servidorMcp(c.req.raw, c.env, e, e ? urlMetadatosRecurso(u.origin) : undefined);
+  return servidorMcp(c.req.raw, c.env, e, e ? urlMetadatosRecurso(u.origin) : undefined, despuesDe(c));
 });
 // ── OAuth del MCP (conector de claude.ai): metadatos, registro y canje, sin sesión ──
 app.route("/", oauthPublico);
 app.all("/e/:slug/mcp", (c) => {
   const e = buscarEmpresa(c.req.param("slug"));
   if (!e) return c.json({ error: "no existe esa empresa" }, 404);
-  return servidorMcp(c.req.raw, c.env, e);
+  return servidorMcp(c.req.raw, c.env, e, undefined, despuesDe(c));
 });
 
 // ── Webhooks de los canales y documentos firmados: sin sesión, la URL dice la empresa ──
@@ -116,12 +159,17 @@ app.route("/", oauthPermiso);
 // ── Sesión: todo lo demás exige haber entrado ────────────────────────────
 app.use("*", async (c, next) => {
   const db = c.get("db");
-  const empresa = await leerEmpresa(db);
-  if (!empresa.instalada) return c.redirect("/instalar", 302);
-  const inactividad = (empresa.ajustes.seguridad as { inactividad_min?: number } | undefined)?.inactividad_min;
   const ahora = Date.now();
-  // Lo que se refresca solo (X-Vivo) no cuenta como actividad de la persona.
-  const s = await leerSesion(db, leerCookie(c.req.header("cookie") ?? null, COOKIE_SESION), ahora, inactividad, !c.req.header("x-vivo"));
+  // La página que se trae antes de hacer clic (el ratón pasó por encima): ni cuenta como actividad ni gasta el aviso.
+  const precarga = c.req.header("hx-preloaded") === "true" && c.req.method === "GET";
+  // Las dos lecturas van a la vez. Lo que se refresca solo (X-Vivo) no cuenta como actividad de la persona.
+  const leyendo = leerEmpresa(db);
+  const [empresa, s] = await Promise.all([
+    leyendo,
+    HEREDADA.get(c.req.raw) ??
+      leerSesion(db, leerCookie(c.req.header("cookie") ?? null, COOKIE_SESION), ahora, leyendo.then((e) => (e.ajustes.seguridad as { inactividad_min?: number } | undefined)?.inactividad_min), !c.req.header("x-vivo") && !precarga),
+  ]);
+  if (!empresa.instalada) return c.redirect("/instalar", 302);
   const fuera = (ruta: string) => {
     if (c.req.header("hx-request")) {
       c.header("HX-Redirect", ruta);
@@ -132,12 +180,15 @@ app.use("*", async (c, next) => {
   if (!s) return fuera("/ingresar");
   if (s.dosfaPendiente) return fuera("/ingresar/2fa");
   if (s.usuario.rol === "agente") return fuera("/ingresar");
-  const aviso = leerAviso(leerCookie(c.req.header("cookie") ?? null, COOKIE_AVISO));
+  const aviso = precarga ? null : leerAviso(leerCookie(c.req.header("cookie") ?? null, COOKIE_AVISO));
   if (aviso) c.header("Set-Cookie", `${COOKIE_AVISO}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSegura(c) ? "; Secure" : ""}`, { append: true });
   c.set("sesionId", s.id);
-  c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora, origen: new URL(c.req.url).origin });
+  c.set("sesion", s);
+  c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora, origen: new URL(c.req.url).origin, despues: despuesDe(c), leida: empresa, mirando: precarga });
   c.set("marco", { empresa, usuario: s.usuario, aviso });
-  c.header("Cache-Control", "no-store");
+  // Lo precargado vive unos segundos en ESE navegador: al hacer clic ya está. Después de guardar algo, os.js lo salta.
+  c.header("Cache-Control", precarga ? "private, max-age=6" : "no-store");
+  if (precarga) c.header("Vary", "HX-Request");
   await next();
 });
 

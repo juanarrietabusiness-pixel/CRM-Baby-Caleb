@@ -21,6 +21,11 @@ routes = [
 [observability]
 enabled = true
 
+# Al lado de las bases: las D1 nacieron en el este de Estados Unidos. Cada
+# botón le pregunta varias veces a la base; así esas preguntas no cruzan el mar.
+[placement]
+region = "aws:us-east-1"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

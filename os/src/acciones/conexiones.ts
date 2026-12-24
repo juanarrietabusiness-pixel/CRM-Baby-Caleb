@@ -74,6 +74,7 @@ export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
   }
   const cred = await credencialesDe(bot, ctx.env.OS_MASTER_KEY);
   const personas = await todos<{ rol: string; telegram_chat_id: string }>(ctx.db, "SELECT rol, telegram_chat_id FROM usuarios WHERE activo = 1 AND telegram_chat_id IS NOT NULL");
+  const esperando = pendientes.some((a) => a.tipo === "por_confirmar") ? ((await uno<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM acciones_por_confirmar WHERE estado = 'pendiente' AND vence_en > ?", ctx.ahora))?.n ?? 0) : 0;
   let enviados = 0;
   for (const a of pendientes) {
     const roles = a.para_roles.split(",");
@@ -91,6 +92,7 @@ export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
           ? await enviarConBotones(bot, cred, p.telegram_chat_id, texto, [
               { texto: "✅ Aprobar", datos: `cnf:${a.entidad_id}:si` },
               { texto: "❌ Rechazar", datos: `cnf:${a.entidad_id}:no` },
+              ...(esperando > 1 ? [{ texto: `📋 Ver las ${esperando}`, datos: "cnf:ver" }] : []),
             ])
           : await enviarTexto(bot, cred, p.telegram_chat_id, texto);
       ok ||= r.envio !== "fallido";
@@ -109,6 +111,13 @@ export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
  */
 export async function telegramDelEquipo(ctx: Ctx, bot: Canal, chat: string, texto: string, boton?: { id: string; datos: string }): Promise<string> {
   const cred = await credencialesDe(bot, ctx.env.OS_MASTER_KEY);
+  if (boton?.datos === "cnf:ver" || (!boton && /^\/pendientes\b/i.test(texto.trim()))) {
+    const l = await listaPorAprobar(ctx, chat);
+    if (boton) await responderBoton(bot, cred, boton.id, "Aquí va la lista.");
+    if (l.lote) await enviarConBotones(bot, cred, chat, l.texto, [{ texto: `✅ Aprobar las ${l.n}`, datos: l.lote }]);
+    else await enviarTexto(bot, cred, chat, l.texto);
+    return l.texto;
+  }
   if (boton) {
     const respuesta = await decidirDesdeTelegram(ctx, chat, boton.datos);
     await responderBoton(bot, cred, boton.id, respuesta);
@@ -148,13 +157,41 @@ async function personaDeTelegram(db: D1Database, chat: string): Promise<Usuario 
   return { id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol };
 }
 
+const POR_LISTA = 25;
+
+/** Lo que espera aprobación, para verlo entero antes de aprobarlo de una vez. */
+async function listaPorAprobar(ctx: Ctx, chat: string): Promise<{ texto: string; n: number; lote?: string }> {
+  const u = await personaDeTelegram(ctx.db, chat);
+  if (!u || !(MANDAN as readonly string[]).includes(u.rol)) return { texto: "Lo que espera aprobación lo ve Gerencia o Administración, con su Telegram vinculado.", n: 0 };
+  const ps = await todos<{ id: string; resumen: string; quien: string; creada_en: number }>(ctx.db, "SELECT id, resumen, quien, creada_en FROM acciones_por_confirmar WHERE estado = 'pendiente' AND vence_en > ? ORDER BY creada_en, id LIMIT ?", ctx.ahora, POR_LISTA + 1);
+  if (!ps.length) return { texto: "No hay nada esperando su aprobación.", n: 0 };
+  const caben = ps.slice(0, POR_LISTA);
+  const texto = `Esperan su aprobación:\n${caben.map((p, i) => `${i + 1}. ${p.resumen.slice(0, 120)}`).join("\n")}${ps.length > POR_LISTA ? "\n…y hay más: cuando apruebe estas, le muestro las que siguen." : ""}`;
+  // El botón lleva la última de la lista: solo se aprueba lo que se mostró, no lo que llegue después.
+  return { texto, n: caben.length, lote: `cnf:lote:${caben[caben.length - 1]!.id}` };
+}
+
 /** El toque de un botón «cnf:<id>:si|no»: lo decide la persona vinculada, con su rol (solo Gerencia y Administración). */
 export async function decidirDesdeTelegram(ctx: Ctx, chat: string, datos: string): Promise<string> {
   const m = /^cnf:([a-z0-9_]+):(si|no)$/.exec(datos);
-  if (!m) return "No entendí ese botón.";
+  const lote = /^cnf:lote:([a-z0-9_]+)$/.exec(datos);
+  if (!m && !lote) return "No entendí ese botón.";
   const u = await personaDeTelegram(ctx.db, chat);
   if (!u) return "Este Telegram no está vinculado a ninguna persona activa.";
-  const r = await ejecutarAccion({ ...ctx, usuario: u, canal: "telegram" }, "por_confirmar.decidir", { id: m[1], aprobar: m[2] === "si" });
+  if (lote) {
+    const ids = await todos<{ id: string }>(
+      ctx.db,
+      `SELECT p.id FROM acciones_por_confirmar p, (SELECT creada_en, id FROM acciones_por_confirmar WHERE id = ?) u
+       WHERE p.estado = 'pendiente' AND p.vence_en > ? AND (p.creada_en < u.creada_en OR (p.creada_en = u.creada_en AND p.id <= u.id)) ORDER BY p.creada_en, p.id LIMIT ?`,
+      lote[1], ctx.ahora, POR_LISTA,
+    );
+    if (!ids.length) return "Esas ya estaban decididas.";
+    const v = await ejecutarAccion({ ...ctx, usuario: u, canal: "telegram" }, "por_confirmar.decidir_varias", { ids: ids.map((x) => x.id), aprobar: true });
+    if (!v.ok) return `No se pudo: ${v.mensaje}`;
+    const x = (v as { datos: { decididas: number; fallidas: { mensaje: string }[] } }).datos;
+    return `✅ Aprobadas y hechas: ${x.decididas}.${x.fallidas.length ? `\n⚠️ No se pudieron: ${x.fallidas.length}. ${x.fallidas.map((f) => f.mensaje).join(" ").slice(0, 600)}` : ""}`;
+  }
+  const r = await ejecutarAccion({ ...ctx, usuario: u, canal: "telegram" }, "por_confirmar.decidir", { id: m![1], aprobar: m![2] === "si" });
   if (!r.ok) return `No se pudo: ${r.mensaje}`;
   const d = (r as { datos?: { estado?: string } }).datos;
   return d?.estado === "aprobada" ? "✅ Aprobado y hecho." : "❌ Rechazado. No se hizo nada.";

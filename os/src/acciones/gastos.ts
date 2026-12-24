@@ -177,6 +177,7 @@ export const accionesGastos = [
       "Registra un gasto o una factura de proveedor (GAS-00001). subtotal = sin ITBMS; itbms = el del recibo (o con_itbms: true para calcular el 7 %). metodo «por_pagar» si aún se debe. La misma factura del mismo proveedor no entra dos veces.",
     roles: REGISTRAN,
     escribe: true,
+    sinRepetir: 60,
     aprobacion: "gastos",
     resumen: (e) => `Registrar el gasto «${e.descripcion}» por ${formatoDinero(e.subtotal + (e.itbms ?? 0))}${e.itbms === undefined && e.con_itbms ? " + ITBMS" : ""}`,
     entrada: z.object({

@@ -212,15 +212,19 @@ export const accionesEmpresa = [
     escribe: false,
     entrada: z.object({}),
     ejecutar: async (ctx, _e, emp) => {
-      const n = async (sql: string) => (await uno<{ n: number }>(ctx.db, sql))?.n ?? 0;
+      // Un solo viaje a la base para los seis contadores.
+      const cuenta = (await uno<Record<string, number>>(
+        ctx.db,
+        `SELECT (SELECT COUNT(*) FROM contactos WHERE archivado = 0) AS contactos,
+                (SELECT COUNT(*) FROM contactos WHERE archivado = 0 AND es_cliente = 1) AS clientes,
+                (SELECT COUNT(*) FROM contactos WHERE archivado = 0 AND es_proveedor = 1) AS proveedores,
+                (SELECT COUNT(*) FROM articulos WHERE activo = 1) AS articulos,
+                (SELECT COUNT(*) FROM acciones_por_confirmar WHERE estado = 'pendiente') AS por_confirmar,
+                (SELECT COUNT(*) FROM notas_actividades WHERE tipo = 'tarea' AND hecha = 0) AS tareas_abiertas`,
+      ))!;
       return {
         empresa: emp.nombre,
-        contactos: await n("SELECT COUNT(*) AS n FROM contactos WHERE archivado = 0"),
-        clientes: await n("SELECT COUNT(*) AS n FROM contactos WHERE archivado = 0 AND es_cliente = 1"),
-        proveedores: await n("SELECT COUNT(*) AS n FROM contactos WHERE archivado = 0 AND es_proveedor = 1"),
-        articulos: await n("SELECT COUNT(*) AS n FROM articulos WHERE activo = 1"),
-        por_confirmar: await n("SELECT COUNT(*) AS n FROM acciones_por_confirmar WHERE estado = 'pendiente'"),
-        tareas_abiertas: await n("SELECT COUNT(*) AS n FROM notas_actividades WHERE tipo = 'tarea' AND hecha = 0"),
+        ...cuenta,
       };
     },
   }),

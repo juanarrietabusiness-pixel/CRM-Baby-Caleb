@@ -23,6 +23,7 @@ export const accionesNotas = [
     descripcion: "Agrega una nota, llamada, reunión, tarea, correo o WhatsApp al hilo de una ficha (contacto o artículo). Una tarea puede llevar fecha (vence, YYYY-MM-DD).",
     roles: TODOS,
     escribe: true,
+    sinRepetir: 10,
     entrada: z.object({
       entidad: z.enum(ENTIDADES),
       entidad_id: z.string().min(1),
@@ -357,6 +358,38 @@ export async function vencerViejas(db: D1Database, ahora: number): Promise<void>
   await correr(db, "UPDATE acciones_por_confirmar SET estado = 'vencida' WHERE estado = 'pendiente' AND vence_en < ?", ahora);
 }
 
+/** Decide UNA solicitud: la usan el botón de cada una y «Aprobar todas». */
+async function decidirUna(ctx: Ctx, e: { id: string; aprobar: boolean; motivo?: string | undefined }) {
+  const p = await uno<PorConfirmar>(ctx.db, "SELECT * FROM acciones_por_confirmar WHERE id = ?", e.id);
+  if (!p) throw new ErrorUsuario("No encontré esa solicitud.", "no_encontrado");
+  if (p.estado !== "pendiente") throw new ErrorUsuario(`Esa solicitud ya está ${p.estado}.`, "conflicto");
+  // Marca primero (solo si sigue pendiente): dos aprobaciones a la vez no ejecutan dos veces.
+  const [tomada] = await ctx.db.batch([
+    ctx.db
+      .prepare("UPDATE acciones_por_confirmar SET estado = ?, decidida_por = ?, decidida_en = ? WHERE id = ? AND estado = 'pendiente'")
+      .bind(e.aprobar ? "aprobada" : "rechazada", ctx.usuario.id, ctx.ahora, e.id),
+    ctx.db.prepare("UPDATE avisos SET atendido = 1 WHERE entidad = 'por_confirmar' AND entidad_id = ? AND atendido = 0").bind(e.id),
+  ]);
+  if (!tomada!.meta.changes) throw new ErrorUsuario("Otra persona la decidió primero.", "conflicto");
+  if (!e.aprobar) {
+    await anotar(ctx, { entidad: "por_confirmar", entidadId: e.id, accion: "rechazada", motivo: e.motivo ?? null, despues: { accion: p.accion } });
+    return { estado: "rechazada", resumen: p.resumen };
+  }
+  const r = await ejecutarAccion(ctx, p.accion, jsonSeguro(p.argumentos, {}), { confirmada: true });
+  if (!r.ok || "porConfirmar" in r) {
+    const mensaje = r.ok ? "quedó pendiente otra vez" : r.mensaje;
+    await correr(ctx.db, "UPDATE acciones_por_confirmar SET estado = 'fallida', resultado = ? WHERE id = ?", JSON.stringify({ error: mensaje }), e.id);
+    throw new ErrorUsuario(`No se pudo hacer: ${mensaje}`);
+  }
+  // Lo que se guarda NUNCA lleva una contraseña temporal.
+  const { clave_temporal: _c, ...guardable } = (r.datos ?? {}) as Record<string, unknown>;
+  await ctx.db.batch([
+    ctx.db.prepare("UPDATE acciones_por_confirmar SET resultado = ? WHERE id = ?").bind(JSON.stringify(guardable).slice(0, 4000), e.id),
+    sentenciaBitacora(ctx, { entidad: "por_confirmar", entidadId: e.id, accion: "aprobada", despues: { accion: p.accion, pedida_por: p.quien, canal: p.canal } }),
+  ]);
+  return { estado: "aprobada", resumen: p.resumen, resultado: r.datos };
+}
+
 export const accionesConfirmar = [
   accion({
     id: "por_confirmar.listar",
@@ -378,40 +411,42 @@ export const accionesConfirmar = [
     descripcion: "Aprueba (y ejecuta) o rechaza una acción sensible pedida por MCP o el agente. Solo una persona, desde el panel o Telegram.",
     roles: MANDAN,
     escribe: true,
+    asienta: true,
     soloPanel: true,
     tambienTelegram: true,
     entrada: z.object({ id: z.string().min(3), aprobar: z.boolean(), motivo: z.string().trim().max(300).optional() }),
     ejecutar: async (ctx, e) => {
       await vencerViejas(ctx.db, ctx.ahora);
-      const p = await uno<PorConfirmar>(ctx.db, "SELECT * FROM acciones_por_confirmar WHERE id = ?", e.id);
-      if (!p) throw new ErrorUsuario("No encontré esa solicitud.", "no_encontrado");
-      if (p.estado !== "pendiente") throw new ErrorUsuario(`Esa solicitud ya está ${p.estado}.`, "conflicto");
-      // Marca primero (solo si sigue pendiente): dos aprobaciones a la vez no ejecutan dos veces.
-      const tomada = await correr(
-        ctx.db,
-        "UPDATE acciones_por_confirmar SET estado = ?, decidida_por = ?, decidida_en = ? WHERE id = ? AND estado = 'pendiente'",
-        e.aprobar ? "aprobada" : "rechazada",
-        ctx.usuario.id,
-        ctx.ahora,
-        e.id,
-      );
-      if (!tomada.meta.changes) throw new ErrorUsuario("Otra persona la decidió primero.", "conflicto");
-      await correr(ctx.db, "UPDATE avisos SET atendido = 1 WHERE entidad = 'por_confirmar' AND entidad_id = ? AND atendido = 0", e.id);
-      if (!e.aprobar) {
-        await anotar(ctx, { entidad: "por_confirmar", entidadId: e.id, accion: "rechazada", motivo: e.motivo ?? null, despues: { accion: p.accion } });
-        return { estado: "rechazada" };
+      return decidirUna(ctx, e);
+    },
+  }),
+  accion({
+    id: "por_confirmar.decidir_varias",
+    modulo: "ajustes",
+    titulo: "Aprobar o rechazar varias a la vez",
+    descripcion: "Aprueba (y ejecuta) o rechaza de una vez las solicitudes de la lista. Una que falle no detiene a las demás: se dice cuál y por qué. Solo una persona, desde el panel o Telegram.",
+    roles: MANDAN,
+    escribe: true,
+    asienta: true,
+    soloPanel: true,
+    tambienTelegram: true,
+    entrada: z.object({ ids: z.array(z.string().min(3)).min(1).max(100), aprobar: z.boolean(), motivo: z.string().trim().max(300).optional() }),
+    ejecutar: async (ctx, e) => {
+      await vencerViejas(ctx.db, ctx.ahora);
+      const hechas: string[] = [];
+      const fallidas: { id: string; mensaje: string }[] = [];
+      // En orden: lo que se pidió primero se hace primero.
+      const orden = await todos<{ id: string }>(ctx.db, `SELECT id FROM acciones_por_confirmar WHERE id IN (${e.ids.map(() => "?").join(",")}) ORDER BY creada_en, id`, ...e.ids);
+      for (const { id: cual } of orden) {
+        try {
+          await decidirUna(ctx, { id: cual, aprobar: e.aprobar, motivo: e.motivo });
+          hechas.push(cual);
+        } catch (err) {
+          if (!(err instanceof ErrorUsuario)) console.error("por confirmar: una falló", cual, err);
+          fallidas.push({ id: cual, mensaje: err instanceof ErrorUsuario ? err.message : "Algo falló al hacerla." });
+        }
       }
-      const r = await ejecutarAccion(ctx, p.accion, jsonSeguro(p.argumentos, {}), { confirmada: true });
-      if (!r.ok || "porConfirmar" in r) {
-        const mensaje = r.ok ? "quedó pendiente otra vez" : r.mensaje;
-        await correr(ctx.db, "UPDATE acciones_por_confirmar SET estado = 'fallida', resultado = ? WHERE id = ?", JSON.stringify({ error: mensaje }), e.id);
-        throw new ErrorUsuario(`No se pudo hacer: ${mensaje}`);
-      }
-      // Lo que se guarda NUNCA lleva una contraseña temporal.
-      const { clave_temporal: _c, ...guardable } = (r.datos ?? {}) as Record<string, unknown>;
-      await correr(ctx.db, "UPDATE acciones_por_confirmar SET resultado = ? WHERE id = ?", JSON.stringify(guardable).slice(0, 4000), e.id);
-      await anotar(ctx, { entidad: "por_confirmar", entidadId: e.id, accion: "aprobada", despues: { accion: p.accion, pedida_por: p.quien, canal: p.canal } });
-      return { estado: "aprobada", resultado: r.datos };
+      return { decididas: hechas.length, fallidas };
     },
   }),
 ];

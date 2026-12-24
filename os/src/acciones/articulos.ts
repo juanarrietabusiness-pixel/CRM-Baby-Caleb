@@ -150,6 +150,7 @@ export const accionesArticulos = [
       "Crea un producto, servicio, kit o iguala mensual. El precio va SIN ITBMS. Recibe su código solo (ART-0001). En modo «solo servicios» no se admiten productos y viceversa.",
     roles: MANDAN_Y_AGENTE,
     escribe: true,
+    sinRepetir: 10,
     entrada: z.object(campos),
     ejecutar: async (ctx, e, emp) => {
       validarTipo(emp, e.tipo);

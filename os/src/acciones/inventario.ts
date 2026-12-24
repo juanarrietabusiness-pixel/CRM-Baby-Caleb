@@ -249,6 +249,7 @@ export const accionesInventario = [
     descripcion: "Saca del inventario lo que se dañó, venció o se perdió (cantidad y motivo). Va a la cuenta de mermas, no al costo de venta. Sensible: por MCP o el agente queda por confirmar.",
     roles: MANDAN,
     escribe: true,
+    sinRepetir: 20,
     sensible: true,
     entrada: z.object({ articulo_id: z.string().min(2), cantidad: cantidadMil, bodega_id: z.string().optional(), motivo: MOTIVO }),
     resumen: (e) => `Merma de ${String(e.cantidad)} de ${e.articulo_id}: ${e.motivo}`,
@@ -306,6 +307,7 @@ export const accionesInventario = [
     descripcion: "Pasa mercancía de una bodega a otra. No cambia el valor del inventario ni la contabilidad; queda en el kardex de las dos.",
     roles: ["caja", "gerencia", "administrador", "agente"],
     escribe: true,
+    sinRepetir: 20,
     entrada: z.object({ articulo_id: z.string().min(2), cantidad: cantidadMil, de: z.string().min(3).describe("Bodega de donde sale (bod_…)."), a: z.string().min(3).describe("Bodega a donde llega."), motivo: z.string().trim().max(300).optional() }),
     ejecutar: async (ctx, e, emp) => {
       if (e.de === e.a) throw new ErrorUsuario("La bodega de salida y la de llegada son la misma.");

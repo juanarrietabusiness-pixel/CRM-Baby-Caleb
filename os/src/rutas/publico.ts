@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { App } from "./comun";
-import { html } from "./comun";
+import { despuesDe, html } from "./comun";
 import { buscarEmpresa, recursosDe } from "../plataforma/tenencia";
 import { leerEmpresa } from "../nucleo/empresa";
 import { SISTEMA, type Ctx } from "../nucleo/contexto";
@@ -64,7 +64,7 @@ publico.post("/w/:slug/:secreto", async (c) => {
   }
   const cred = await credencialesDe(canal, c.env.OS_MASTER_KEY);
   const ahora = Date.now();
-  const ctx: Ctx = { env: c.env, empresa: x.reg, db, r2: x.r2, usuario: SISTEMA, canal: "sistema", ahora, origen: new URL(c.req.url).origin };
+  const ctx: Ctx = { env: c.env, empresa: x.reg, db, r2: x.r2, usuario: SISTEMA, canal: "sistema", ahora, origen: new URL(c.req.url).origin, despues: despuesDe(c) };
 
   let entrantes: Entrante[] = [];
   switch (canal.tipo) {
@@ -129,7 +129,7 @@ publico.post("/interno/wa", async (c) => {
   const canal = await uno<Canal>(db, "SELECT * FROM canales WHERE id = ? AND tipo = 'whatsapp_qr' AND activo = 1", partes.canalId);
   // 404 a propósito: el puente lo anota en su estado, en vez de perder el mensaje en silencio.
   if (!canal) return c.text("no", 404);
-  const ctx: Ctx = { env: c.env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora: Date.now(), origen: new URL(c.req.url).origin };
+  const ctx: Ctx = { env: c.env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora: Date.now(), origen: new URL(c.req.url).origin, despues: despuesDe(c) };
   await recibir(ctx, canal, leerPuenteQr(datos.mensajes));
   return c.text("ok");
 });

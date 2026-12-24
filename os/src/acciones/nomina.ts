@@ -520,6 +520,7 @@ export const accionesNomina = [
     descripcion: "Da de alta un empleado con su fecha de ingreso y salario mensual (en dólares). El código EMP- lo pone el sistema.",
     roles: HACEN,
     escribe: true,
+    sinRepetir: 10,
     aprobacion: "nomina",
     resumen: (e) => `Dar de alta a ${e.nombre} con salario de ${formatoDinero(e.salario_mensual)} al mes`,
     entrada: EMPLEADO_ENTRADA,
@@ -603,6 +604,7 @@ export const accionesNomina = [
     descripcion: "Registra dinero entregado a un empleado (sale de caja o banco) y la cuota que se le descuenta en cada planilla hasta saldarlo. Pedido por MCP o el agente queda por confirmar.",
     roles: HACEN,
     escribe: true,
+    sinRepetir: 60,
     sensible: true,
     entrada: z.object({
       empleado_id: z.string(),
@@ -698,6 +700,7 @@ export const accionesNomina = [
     descripcion: "Arma una planilla en borrador, ya calculada: tipo quincenal (la quincena de la fecha dada, con todos los empleados activos), decimo (la partida del décimo que se paga en la fecha dada: 15-abr, 15-ago o 15-dic) o liquidacion (de un empleado que sale: empleado_id y fecha = último día).",
     roles: HACEN,
     escribe: true,
+    sinRepetir: 20,
     entrada: z.object({ tipo: z.enum(["quincenal", "decimo", "liquidacion"]), fecha: FECHA.optional(), empleado_id: z.string().optional(), fecha_pago: FECHA.optional() }),
     ejecutar: async (ctx, e, emp) => {
       const fecha = e.fecha ?? hoyPanama(ctx.ahora);
@@ -869,6 +872,7 @@ export const accionesNomina = [
     descripcion: "Registra que el neto de una planilla aprobada ya se pagó (método y fecha). Asienta la salida del banco o la caja. Pedido por MCP o el agente queda por confirmar.",
     roles: ["caja", "contador", "gerencia", "administrador", "agente"],
     escribe: true,
+    sinRepetir: 20,
     sensible: true,
     entrada: z.object({ id: z.string(), metodo: z.enum(["efectivo", "transferencia", "ach", "cheque"]).optional(), fecha: FECHA.optional() }),
     resumen: (e) => `Marcar pagada una planilla (${e.metodo ?? "transferencia"})`,
