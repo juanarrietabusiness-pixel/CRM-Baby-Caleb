@@ -142,7 +142,7 @@ export const accionesConversaciones = [
         c.contacto_id ? todos<Oportunidad>(ctx.db, "SELECT * FROM oportunidades WHERE contacto_id = ? AND etapa NOT IN ('ganada', 'perdida') ORDER BY creado_en DESC", c.contacto_id) : [],
         c.asignada_a ? uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM usuarios WHERE id = ?", c.asignada_a) : null,
       ]);
-      if (ctx.canal === "panel" && c.no_leidos) await ctx.db.prepare("UPDATE conversaciones SET no_leidos = 0 WHERE id = ?").bind(c.id).run();
+      if (ctx.canal === "panel" && c.no_leidos && !ctx.mirando) await ctx.db.prepare("UPDATE conversaciones SET no_leidos = 0 WHERE id = ?").bind(c.id).run();
       const exencion = await exencionDelBot(ctx.db, c.contacto_id);
       return { ...c, canal_texto: NOMBRE_CANAL[c.canal_tipo], asignada: asignada?.nombre ?? null, contacto, oportunidades, mensajes, bot_callado: !!(c.bot_callado_hasta && c.bot_callado_hasta > ctx.ahora), exencion };
     },
@@ -154,6 +154,7 @@ export const accionesConversaciones = [
     descripcion: "Manda un mensaje al cliente por su canal. Una persona que responde toma la conversación: el bot calla ahí. Pedido por MCP o el agente queda por confirmar hasta que una persona lo apruebe.",
     roles: CRM,
     escribe: true,
+    sinRepetir: 5,
     sensible: true,
     entrada: z.object({ id: z.string(), texto: z.string().trim().min(1, "Escriba el mensaje.").max(4000) }),
     resumen: (e) => `Mandar al cliente: «${e.texto.slice(0, 80)}»`,
@@ -256,6 +257,7 @@ export const accionesConversaciones = [
     descripcion: "Le manda al cliente, por su conversación, un enlace para ver e imprimir su cotización (venta_id) o su factura publicada (factura_id). Pedido por MCP o el agente queda por confirmar.",
     roles: CRM,
     escribe: true,
+    sinRepetir: 15,
     sensible: true,
     entrada: z.object({ id: z.string(), venta_id: z.string().optional(), factura_id: z.string().optional(), mensaje: z.string().trim().max(500).optional() }).refine((x) => !!x.venta_id !== !!x.factura_id, "Indique la cotización o la factura (una de las dos)."),
     resumen: (e) => `Mandar por chat ${e.venta_id ? "la cotización" : "la factura"}`,
@@ -356,6 +358,7 @@ export const accionesOportunidades = [
     descripcion: "Abre una oportunidad de venta para un contacto: título, valor estimado (sin ITBMS, en dólares) y vendedora.",
     roles: CRM,
     escribe: true,
+    sinRepetir: 10,
     entrada: z.object({
       contacto_id: z.string(),
       titulo: z.string().trim().min(2, "Escriba de qué se trata.").max(160),

@@ -199,6 +199,7 @@ export const accionesSocios = [
     descripcion: "Descuenta puntos del saldo de un contacto por un canje (un regalo o un descuento). Nunca deja el saldo en negativo.",
     roles: HACEN,
     escribe: true,
+    sinRepetir: 20,
     sensible: true,
     entrada: z.object({ contacto_id: z.string(), puntos: z.coerce.number().int().min(1), motivo: z.string().trim().min(3).max(200) }),
     resumen: (e) => `Canjear ${e.puntos} puntos: ${e.motivo}`,
@@ -221,6 +222,7 @@ export const accionesSocios = [
     descripcion: "Suma o resta puntos a un contacto con un motivo (una corrección, un regalo). Los movimientos no se borran: lo que se corrige es con otro ajuste.",
     roles: MANDAN,
     escribe: true,
+    sinRepetir: 20,
     sensible: true,
     entrada: z.object({ contacto_id: z.string(), puntos: z.coerce.number().int().refine((n) => n !== 0, "Escriba un número distinto de cero."), motivo: z.string().trim().min(3).max(200) }),
     resumen: (e) => `Ajustar ${e.puntos > 0 ? "+" : ""}${e.puntos} puntos: ${e.motivo}`,
@@ -242,6 +244,7 @@ export const accionesSocios = [
     descripcion: "Da los puntos de las facturas ya cobradas del todo (y a quien refirió la venta). Corre sola cada noche; nunca da dos veces los de la misma factura.",
     roles: HACEN,
     escribe: true,
+    sinRepetir: 20,
     entrada: z.object({}),
     ejecutar: async (ctx, _e, emp) => ({ movimientos: await acreditarPuntos(ctx, emp) }),
   }),
@@ -291,6 +294,7 @@ export const accionesSoporte = [
     descripcion: "Abre un pedido de ayuda: qué pasó y en qué pantalla. Le llega a Administración por aviso (y por Telegram si está vinculado).",
     roles: ["vendedor", "caja", "contador", "gerencia", "administrador", "agente"],
     escribe: true,
+    sinRepetir: 10,
     entrada: z.object({ asunto: z.string().trim().min(3).max(120), detalle: z.string().trim().max(3000).optional(), pantalla: z.string().trim().max(200).optional() }),
     ejecutar: async (ctx, e) => {
       const tid = nuevoId("sop");
@@ -312,6 +316,7 @@ export const accionesSoporte = [
     descripcion: "Responde (y si se quiere, cierra) un pedido de ayuda. A quien lo pidió le llega un aviso.",
     roles: MANDAN,
     escribe: true,
+    sinRepetir: 5,
     entrada: z.object({ ticket_id: z.string(), respuesta: z.string().trim().min(2).max(3000), cerrar: z.boolean().optional() }),
     ejecutar: async (ctx, e) => {
       const t = await uno<Ticket & { creado_por: string | null }>(ctx.db, "SELECT * FROM soporte_tickets WHERE id = ? OR numero = ?", e.ticket_id, e.ticket_id);

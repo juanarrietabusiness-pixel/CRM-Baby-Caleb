@@ -262,6 +262,7 @@ export const accionesMarketing = [
     descripcion: "Crea una campaña en borrador: canal whatsapp o correo, la lista de contactos (lista_id; sin lista = todos los que dieron permiso), el mensaje ({nombre} pone el primer nombre y {enlace} el enlace corto que cuenta clics) y cuántos mensajes por día (40 por defecto, para no arriesgar el número).",
     roles: HACEN,
     escribe: true,
+    sinRepetir: 10,
     entrada: ENTRADA_CAMPANA,
     ejecutar: async (ctx, e) => {
       if (e.lista_id && !(await uno(ctx.db, "SELECT 1 FROM listas WHERE id = ? AND entidad = 'contactos'", e.lista_id))) throw new ErrorUsuario("Esa lista no existe.", "no_encontrado");

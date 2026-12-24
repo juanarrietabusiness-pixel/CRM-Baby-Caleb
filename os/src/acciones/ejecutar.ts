@@ -9,7 +9,8 @@ import { CATALOGO } from "./catalogo";
 import { frenoPuesto } from "./sistema";
 import { despacharAvisosTelegram } from "./conexiones";
 import { sentenciaAviso } from "../nucleo/avisos";
-import { asentarPendientes } from "../contabilidad/motor";
+import { asentarPendientes, faltaAsentar } from "../contabilidad/motor";
+import { sha256 } from "../seguridad/cripto";
 
 export type Resultado<S = unknown> =
   | { ok: true; datos: S }
@@ -68,7 +69,7 @@ export async function ejecutarAccion(
   const a = buscarAccion(idAccion);
   if (!a) return { ok: false, codigo: "no_encontrado", mensaje: `No existe la acción ${idAccion}.` };
 
-  const empresa = await leerEmpresa(ctx.db);
+  const empresa = ctx.leida ?? (await leerEmpresa(ctx.db));
   if (!a.roles.includes(ctx.usuario.rol)) {
     return { ok: false, codigo: "prohibido", mensaje: "Su rol no permite hacer esto." };
   }
@@ -118,16 +119,27 @@ export async function ejecutarAccion(
     return { ok: true, porConfirmar: { id, resumen } };
   }
 
+  // El candado del doble toque: la segunda orden igual no pasa de aquí.
+  const huella = a.sinRepetir ? await huellaDeOrden(ctx, a.id, argumentos) : null;
+  if (huella && !(await tomarTurno(ctx, huella, a))) {
+    return { ok: false, codigo: "conflicto", mensaje: `Eso mismo se acaba de hacer hace un momento, así que no lo repetí. Si de verdad es otro igual, espere ${a.sinRepetir! >= 60 ? "un minuto" : `${a.sinRepetir} segundos`} y vuelva a hacerlo.` };
+  }
+
   try {
+    // La contabilidad se lee siempre al día, aunque la última pasada siga corriendo.
+    if (!a.escribe && LEE_LIBROS.has(a.modulo) && (await faltaAsentar(ctx.db))) await asentarPendientes(ctx).catch((err) => console.error("contabilidad: la pasada falló", err));
+    if (a.escribe) ctx.leida = undefined;
     const datos = await a.ejecutar(ctx, p.data, empresa);
-    // Los avisos que dejó la acción salen también por Telegram (si la empresa lo conectó).
-    if (a.escribe) {
-      // La contabilidad se asienta sola con cada cambio (y cada noche, por si acaso).
-      await asentarPendientes(ctx).catch((err) => console.error("contabilidad: la pasada falló", err));
-      await despacharAvisosTelegram(ctx).catch(() => 0);
+    // Lo aprobado corre dentro de otra acción (la que aprueba): el cierre lo hace esa, una sola vez.
+    if (a.escribe && !opciones.confirmada) {
+      const cierre = cerrar(ctx, a.asienta ?? !SIN_LIBROS.has(a.modulo));
+      if (ctx.despues) ctx.despues(cierre);
+      else await cierre;
     }
     return { ok: true, datos };
   } catch (e) {
+    // No se hizo: el candado se suelta para que pueda corregir y volver a mandar.
+    if (huella) await ctx.db.prepare("DELETE FROM ordenes_recientes WHERE huella = ?").bind(huella).run().catch(() => null);
     if (e instanceof ErrorUsuario) return { ok: false, codigo: e.codigo, mensaje: e.message };
     const msg = e instanceof Error ? e.message : String(e);
     if (/UNIQUE constraint failed: contactos\.celular/.test(msg)) {
@@ -142,6 +154,31 @@ export async function ejecutarAccion(
     console.error(`acción ${a.id} falló`, e);
     return { ok: false, codigo: "error", mensaje: "Algo falló al hacerlo. Ya quedó anotado; intente de nuevo." };
   }
+}
+
+/** Módulos que no mueven dinero: después de ellos no hay asientos que pasar. */
+const SIN_LIBROS = new Set(["inicio", "contactos", "crm", "conocimiento", "marketing", "agente", "articulos", "estadisticas", "ajustes"]);
+const LEE_LIBROS = new Set(["contabilidad", "estadisticas"]);
+
+/** Lo que va después de contestar: los asientos (si tocó dinero) y los avisos por Telegram. */
+async function cerrar(ctx: Ctx, asienta: boolean): Promise<void> {
+  // Se asienta solo con cada cambio (y cada noche, completo, por si acaso).
+  if (asienta) await asentarPendientes(ctx).catch((err) => console.error("contabilidad: la pasada falló", err));
+  await despacharAvisosTelegram(ctx).catch(() => 0);
+}
+
+const huellaDeOrden = (ctx: Ctx, accion: string, args: unknown) => sha256(`${ctx.usuario.id}|${accion}|${JSON.stringify(args ?? {})}`);
+
+/** true si esta orden no se hizo hace un momento. Un solo INSERT: vale también si llegan dos a la vez. */
+async function tomarTurno(ctx: Ctx, huella: string, a: Accion): Promise<boolean> {
+  const r = await ctx.db
+    .prepare(
+      `INSERT INTO ordenes_recientes (huella, accion, en) VALUES (?, ?, ?)
+       ON CONFLICT (huella) DO UPDATE SET en = excluded.en WHERE excluded.en - ordenes_recientes.en >= ?`,
+    )
+    .bind(huella, a.id, ctx.ahora, a.sinRepetir! * 1000)
+    .run();
+  return (r.meta.changes ?? 0) > 0;
 }
 
 /** Para una acción que debe existir y funcionar: devuelve los datos o lanza. */

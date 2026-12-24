@@ -294,6 +294,7 @@ export const accionesEnvios = [
       "Crea una entrega (EN-00001) para una venta (venta_id) o para un contacto. Dirección obligatoria; zona, fecha (por defecto hoy), celular de quien recibe y lo que se cobra al entregar (si el cliente paga contra entrega). Una venta tiene una sola entrega activa.",
     roles: OPERAN,
     escribe: true,
+    sinRepetir: 20,
     entrada: z.object({
       venta_id: z.string().min(3).optional(),
       contacto_id: z.string().min(3).optional(),

@@ -82,9 +82,10 @@ function despues(c: C, r: Resultado0, ok: string, vuelta: string): Response {
 contabilidad.get("/contabilidad", async (c) => {
   exigirRol(c, LIBROS);
   const mes = mesDeQuery(c);
-  const er = datosDe<EstadoResultados>(await correrAccion(c, "contabilidad.estado_resultados", { mes }));
+  const [erR, cuR] = await Promise.all([correrAccion(c, "contabilidad.estado_resultados", { mes }), correrAccion(c, "banco.cuadre", { mes })]);
+  const er = datosDe<EstadoResultados>(erR);
   const bal = datosDe<BalanceGeneral & { comprobacion: { debe: number; haber: number; cuadra: boolean } }>(await correrAccion(c, "contabilidad.balance", { hasta: er?.hasta }));
-  const cu = datosDe<Cuadre>(await correrAccion(c, "banco.cuadre", { mes }));
+  const cu = datosDe<Cuadre>(cuR);
   if (!er || !bal) throw new ErrorUsuario("No se pudo leer la contabilidad.");
   const contadores = h`<div class="contadores">
     <div class="contador"><span class="etiqueta">Ventas netas</span><b class="num">${dinero(er.ventas_netas)}</b></div>

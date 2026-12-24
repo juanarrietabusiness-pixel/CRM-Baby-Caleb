@@ -129,7 +129,7 @@
   }
   .buscador:hover { border-color: var(--linelit); color: var(--muted); }
   .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--raise); color: var(--cream); display: grid; place-items: center; font-weight: 700; font-family: var(--font-display); font-size: 13px; flex: none; }
-  main.contenido { padding: 22px 24px 48px; display: flex; flex-direction: column; gap: 18px; max-width: 1280px; width: 100%; }
+  main.contenido { padding: 22px 24px 48px; display: flex; flex-direction: column; gap: 18px; width: 100%; }
 
   /* ── Botones y piezas ──────────────────────────────────── */
   .btn {
@@ -179,6 +179,18 @@
   /* ── Formularios ──────────────────────────────────────── */
   .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
   .form .ancho { grid-column: 1 / -1; }
+  .pila { display: flex; flex-direction: column; gap: 10px; }
+  .solicitud { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; padding: 12px 18px; }
+  .solicitud-cuerpo { flex: 1 1 18rem; min-width: 0; }
+  .barra-varias { position: sticky; top: 68px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 18px; }
+  .barra-varias .acciones { margin-left: auto; }
+  .detalle-solicitud { padding: 8px 0; overflow-wrap: anywhere; }
+
+  /* ── Se está guardando / viene en camino ─────────────────── */
+  .ocupado { opacity: 0.75; cursor: progress !important; }
+  .ocupado::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: girar 0.7s linear infinite; }
+  .progreso { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 90; background: var(--accent); transform-origin: left; transform: scaleX(0); opacity: 0; pointer-events: none; }
+  .cargando .progreso { opacity: 1; transform: scaleX(0.9); transition: transform 6s cubic-bezier(0.1, 0.7, 0.1, 1); }
   .campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .campo > label, .campo > .lbl { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .campo .err { color: var(--bad); font-size: 13px; }
@@ -217,6 +229,8 @@
   .tabla tr:first-child td { border-top: 0; }
   .tabla tbody tr { transition: background 0.12s ease; }
   .tabla tbody tr:hover { background: var(--panel2); }
+  /* La fila entera abre lo suyo (os.js); el enlace sigue ahí para el teclado. */
+  .tabla tbody tr:has(td a[href]) { cursor: pointer; }
   .tabla td.num, .tabla th.num { text-align: right; font-family: var(--font-mono); font-size: 13px; }
   .tabla a.fila-enlace { color: var(--cream); font-weight: 600; }
   .tabla a.fila-enlace:hover { color: var(--accent); }
@@ -377,6 +391,7 @@
   }
 }
 
+@keyframes girar { to { transform: rotate(360deg); } }
 @keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
 @keyframes subir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
@@ -430,4 +445,11 @@
   .rejilla-conv { grid-template-columns: minmax(0, 1fr); }
   .msj { max-width: 88%; }
   .chat { max-height: none; }
+}
+
+/* ── Monitor grande: se usa todo el ancho, sin renglones larguísimos ──── */
+@media (min-width: 1600px) {
+  main.contenido { padding-left: 32px; padding-right: 32px; }
+  .contenido > .form, .contenido > form.tarjeta, .contenido > .tarjeta > .form { max-width: 72rem; }
+  .datos { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
 }

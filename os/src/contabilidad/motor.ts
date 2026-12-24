@@ -500,14 +500,22 @@ export interface Pasada {
  * desde el principio (la pasada de cada noche y la primera de una empresa).
  */
 export async function asentarPendientes(ctx: Pick<Ctx, "db" | "usuario" | "ahora">, o: { completo?: boolean } = {}): Promise<Pasada> {
-  const modo = (await uno<{ modo: string }>(ctx.db, "SELECT modo FROM empresa WHERE id = 1"))?.modo ?? "ambos";
   const r: Pasada = { revisados: 0, asentados: 0, errores: [], conciliados: 0 };
-  for (const f of FUENTES) {
-    const marca = o.completo ? 0 : ((await uno<{ hasta: number }>(ctx.db, "SELECT hasta FROM contabilidad_marcas WHERE tabla = ?", f.tabla))?.hasta ?? 0);
-    let desde = Math.max(0, marca - MARGEN_MS);
+  // Un solo viaje para saber desde dónde va cada tabla, y otro para lo nuevo de las seis.
+  const [emp, ms] = await ctx.db.batch([ctx.db.prepare("SELECT modo FROM empresa WHERE id = 1"), ctx.db.prepare("SELECT tabla, hasta FROM contabilidad_marcas")]);
+  const modo = (emp!.results[0] as { modo: string } | undefined)?.modo ?? "ambos";
+  const marcas = new Map((ms!.results as { tabla: string; hasta: number }[]).map((x) => [x.tabla, x.hasta]));
+  const inicio = (f: Fuente) => Math.max(0, (o.completo ? 0 : (marcas.get(f.tabla) ?? 0)) - MARGEN_MS);
+  const lote = (f: Fuente, desde: number) =>
+    ctx.db.prepare(`${f.sql} WHERE ${f.columna} >= ? ORDER BY ${f.columna}, ${f.columna.split(".")[0]}.id LIMIT ?`).bind(desde, LOTE);
+  const primeros = await ctx.db.batch<{ id: string; marca: number }>(FUENTES.map((f) => lote(f, inicio(f))));
+
+  for (const [i, f] of FUENTES.entries()) {
+    const marca = o.completo ? 0 : (marcas.get(f.tabla) ?? 0);
+    let desde = inicio(f);
     let mayor = marca;
+    let filas = primeros[i]!.results;
     for (let vuelta = 0; vuelta < 50; vuelta++) {
-      const filas = await todos<{ id: string; marca: number }>(ctx.db, `${f.sql} WHERE ${f.columna} >= ? ORDER BY ${f.columna}, ${f.columna.split(".")[0]}.id LIMIT ? OFFSET ?`, desde, LOTE, 0);
       // Las de la misma marca que la última de un lote se repiten en el siguiente; no importa (no cambian nada).
       for (const fila of filas) {
         r.revisados++;
@@ -521,6 +529,7 @@ export async function asentarPendientes(ctx: Pick<Ctx, "db" | "usuario" | "ahora
       const ultima = filas[filas.length - 1]!.marca;
       // Si todo el lote tiene la misma marca, avanza un milisegundo para no quedarse dando vueltas.
       desde = ultima > desde ? ultima : desde + 1;
+      filas = (await lote(f, desde).all<{ id: string; marca: number }>()).results;
     }
     if (mayor > marca) {
       await ctx.db.prepare("INSERT INTO contabilidad_marcas (tabla, hasta) VALUES (?, ?) ON CONFLICT (tabla) DO UPDATE SET hasta = MAX(hasta, excluded.hasta)").bind(f.tabla, mayor).run();
@@ -529,6 +538,15 @@ export async function asentarPendientes(ctx: Pick<Ctx, "db" | "usuario" | "ahora
   if (r.asentados > 0) r.conciliados = await conciliarSolo(ctx);
   if (r.errores.length) console.warn("contabilidad: no se pudo asentar", r.errores.slice(0, 5));
   return r;
+}
+
+/** ¿Hay algo más nuevo que la última pasada? (la que va después de contestar puede no haber terminado) */
+export async function faltaAsentar(db: D1Database): Promise<boolean> {
+  const sql = FUENTES.map((f) => {
+    const col = f.columna.split(".")[1];
+    return `EXISTS (SELECT 1 FROM ${f.tabla} WHERE ${col} > COALESCE((SELECT hasta FROM contabilidad_marcas WHERE tabla = '${f.tabla}'), 0))`;
+  }).join(" OR ");
+  return (await uno<{ si: number }>(db, `SELECT (${sql}) AS si`))?.si === 1;
 }
 
 // ── Conciliación con el banco ──────────────────────────────────────────────

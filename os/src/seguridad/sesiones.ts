@@ -50,7 +50,7 @@ interface FilaSesion {
 }
 
 /** `tocar = false`: la lee sin contarla como actividad (lo que la pantalla pide sola). */
-export async function leerSesion(db: D1Database, t: string | null, ahora: number, inactividadMin = INACTIVIDAD_MIN, tocar = true): Promise<Sesion | null> {
+export async function leerSesion(db: D1Database, t: string | null, ahora: number, inactividadMin: number | undefined | Promise<number | undefined> = INACTIVIDAD_MIN, tocar = true): Promise<Sesion | null> {
   if (!t || t.length < 20) return null;
   const id = await sha256(t);
   const f = await uno<FilaSesion>(
@@ -61,7 +61,7 @@ export async function leerSesion(db: D1Database, t: string | null, ahora: number
     id,
   );
   if (!f || f.revocada || !f.activo) return null;
-  const inactiva = ahora - f.ultima_actividad > inactividadMin * 60_000;
+  const inactiva = ahora - f.ultima_actividad > ((await inactividadMin) ?? INACTIVIDAD_MIN) * 60_000;
   if (inactiva || ahora > f.vence_en) {
     await correr(db, "UPDATE sesiones SET revocada = 1 WHERE id = ?", id);
     return null;

@@ -3,6 +3,141 @@
   "use strict";
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
+  // ── Un toque, una vez: el botón se bloquea y lo dice desde el primer clic ──
+  // El servidor tiene su propio candado (sinRepetir); esto es para que se VEA.
+  var escribioEn = 0;
+  function ocupar(form, boton) {
+    if (form.dataset.enviando) return false;
+    form.dataset.enviando = "1";
+    var propios = Array.prototype.slice.call(form.querySelectorAll("button:not([type=button]),input[type=submit]"));
+    if (form.id) propios = propios.concat(Array.prototype.slice.call(document.querySelectorAll('button[form="' + form.id + '"]')));
+    boton = boton && propios.indexOf(boton) >= 0 ? boton : propios[0];
+    form._antes = propios.map(function (b) { return [b, b.innerHTML, b.disabled]; });
+    propios.forEach(function (b) { b.disabled = true; });
+    if (boton && boton.tagName === "BUTTON") {
+      boton.classList.add("ocupado"); boton.setAttribute("aria-busy", "true");
+      if (boton.textContent.trim()) boton.textContent = boton.dataset.ocupado || "Guardando…";
+      else boton.textContent = "";
+    }
+    return true;
+  }
+  function soltar(form) {
+    if (!form || !form._antes) return;
+    form._antes.forEach(function (x) { x[0].innerHTML = x[1]; x[0].disabled = x[2]; x[0].classList.remove("ocupado"); x[0].removeAttribute("aria-busy"); });
+    form._antes = null; delete form.dataset.enviando;
+  }
+  function esEscritura(d) { return d && d.requestConfig && d.requestConfig.verb && d.requestConfig.verb !== "get"; }
+  document.addEventListener("htmx:configRequest", function (e) {
+    var d = e.detail;
+    if (d.verb !== "get") {
+      if (d.target === document.body) d.headers["X-Directo"] = "1";
+    } else if (Date.now() - escribioEn < 7000) {
+      // Recién se guardó algo: nada de páginas traídas antes de guardar.
+      d.headers["Cache-Control"] = "no-cache";
+    }
+  });
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    if (esEscritura(d)) {
+      var form = d.elt.closest && d.elt.closest("form");
+      if (form) {
+        var ev = d.requestConfig.triggeringEvent;
+        if (!ocupar(form, ev && ev.submitter)) { e.preventDefault(); return; }
+      }
+      escribioEn = Date.now();
+    }
+    if (d.target === document.body) document.documentElement.classList.add("cargando");
+  });
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var d = e.detail;
+    if (esEscritura(d)) { escribioEn = Date.now(); soltar(d.elt.closest && d.elt.closest("form")); }
+    document.documentElement.classList.remove("cargando");
+  });
+  document.addEventListener("htmx:sendError", function () {
+    decir("No hay conexión. No se guardó: revise su internet y vuelva a tocar el botón.", "bad");
+  });
+  // Los formularios que no pasan por htmx (subir archivos): el mismo bloqueo.
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (e.defaultPrevented || !f || (f.method || "get").toLowerCase() === "get") return;
+    var sinHtmx = f.closest('[hx-boost="false"],[data-hx-boost="false"]') || !document.body.hasAttribute("hx-boost");
+    if (!sinHtmx || f.hasAttribute("hx-post")) return;
+    if (f.dataset.enviando) { e.preventDefault(); return; }
+    var b = e.submitter;
+    // Después de este turno: si se deshabilita antes, el botón no manda su propio valor.
+    setTimeout(function () { if (!e.defaultPrevented) ocupar(f, b); }, 0);
+  });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) document.querySelectorAll("form[data-enviando]").forEach(soltar); });
+
+  function decir(texto, tono) {
+    var caja = $("#toast-root"); if (!caja) return;
+    var d = document.createElement("div");
+    d.className = "aviso aviso-" + (tono || "ok"); d.style.background = "var(--raise)";
+    d.textContent = texto; caja.appendChild(d);
+    setTimeout(function () { d.remove(); }, 6000);
+  }
+
+  // Preguntar antes de lo que se hace en bloque.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button[data-confirmar]"); if (!b) return;
+    var n = marcadas(b.form).length;
+    if (b.form && b.form.hasAttribute("data-marcar") && !n) { e.preventDefault(); decir("Marque al menos una de la lista.", "bad"); return; }
+    if (!window.confirm(b.dataset.confirmar.replace("{n}", n))) e.preventDefault();
+  }, true);
+
+  // ── Marcar varios ─────────────────────────────────────────────────
+  function casillas(f) { return f ? Array.prototype.filter.call(f.elements, function (x) { return x.type === "checkbox" && x.name; }) : []; }
+  function marcadas(f) { return casillas(f).filter(function (x) { return x.checked; }); }
+  function contarMarcadas(f) {
+    var todas = casillas(f), n = marcadas(f).length;
+    f.querySelectorAll("[data-marcadas]").forEach(function (x) { x.textContent = n; });
+    f.classList.toggle("hay-marcadas", n > 0);
+    f.querySelectorAll("button[data-confirmar],button[data-con-marcadas]").forEach(function (b) { b.disabled = n === 0; });
+    var t = document.querySelector('[data-marcar-todas][form="' + f.id + '"]') || f.querySelector("[data-marcar-todas]");
+    if (t) { t.checked = n > 0 && n === todas.length; t.indeterminate = n > 0 && n < todas.length; }
+  }
+  document.addEventListener("change", function (e) {
+    var t = e.target, f = t && t.form; if (!f || !f.hasAttribute("data-marcar")) return;
+    if (t.hasAttribute("data-marcar-todas")) casillas(f).forEach(function (x) { x.checked = t.checked; });
+    contarMarcadas(f);
+  });
+
+  // ── La fila entera abre lo suyo ───────────────────────────────────
+  document.addEventListener("click", function (e) {
+    var t = e.target; if (!t.closest || e.defaultPrevented || e.button) return;
+    var tr = t.closest(".tabla tbody tr"); if (!tr) return;
+    if (t.closest("a,button,input,select,textarea,label,summary,form")) return;
+    if (String(window.getSelection())) return;
+    var a = tr.querySelector("td a[href]"); if (!a) return;
+    if (e.ctrlKey || e.metaKey) window.open(a.href, "_blank", "noopener"); else a.click();
+  });
+
+  // ── La página viene en camino desde que el ratón pasa por encima ──
+  var traidas = {}, reloj = null;
+  function sePuedeTraer(a) {
+    if (!a || !a.href || a.target || a.hasAttribute("download") || a.origin !== location.origin) return false;
+    if (a.closest('[hx-boost="false"],[data-hx-boost="false"]') || a.getAttribute("href").charAt(0) === "#") return false;
+    if (a.pathname + a.search === location.pathname + location.search) return false;
+    var red = navigator.connection; return !(red && red.saveData);
+  }
+  function traer(a) {
+    if (!sePuedeTraer(a)) return;
+    var u = a.href.split("#")[0], ahora = Date.now();
+    if (traidas[u] && ahora - traidas[u] < 5000) return;
+    traidas[u] = ahora;
+    fetch(u, { credentials: "same-origin", cache: "reload", headers: { "HX-Request": "true", "HX-Boosted": "true", "HX-Preloaded": "true" } }).catch(function () {});
+  }
+  function enlaceDe(t) {
+    if (!t || !t.closest) return null;
+    return t.closest("a[href]") || (t.closest(".tabla tbody tr") || { querySelector: function () { return null; } }).querySelector("td a[href]");
+  }
+  document.addEventListener("mouseover", function (e) {
+    clearTimeout(reloj); var a = enlaceDe(e.target); if (a) reloj = setTimeout(function () { traer(a); }, 65);
+  });
+  // En el teléfono: al apoyar el dedo, salvo que sea para deslizar la lista.
+  document.addEventListener("touchstart", function (e) { clearTimeout(reloj); var a = enlaceDe(e.target); if (a) reloj = setTimeout(function () { traer(a); }, 90); }, { passive: true });
+  document.addEventListener("touchmove", function () { clearTimeout(reloj); }, { passive: true });
+
   // ── Paleta Ctrl K ────────────────────────────────────────────────
   var ultimoFoco = null;
   function abrirPaleta() {
@@ -131,9 +266,9 @@
     s.onload = dibujar; document.head.appendChild(s);
   }
 
-  function alCargar() { aplicarRecoger(); pintarQr(); cerrarCajon(); cerrarPaleta(); }
+  function alCargar() { document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); cerrarCajon(); cerrarPaleta(); }
   document.addEventListener("DOMContentLoaded", alCargar);
-  document.addEventListener("htmx:load", function () { aplicarRecoger(); pintarQr(); });
+  document.addEventListener("htmx:load", function () { document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); });
 
   // ── En vivo (bandeja y chat abierto): se refrescan solos sin perder el lugar ──
   var chatAbajo = true, chatPos = 0, chatNuevo = false;

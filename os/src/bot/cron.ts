@@ -24,6 +24,8 @@ export async function tareasDelBot(env: Env, reg: EmpresaRegistrada, ahora: numb
   if (!e.instalada) return;
   const host = reg.hosts[0];
   const ctx: Ctx = { env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora, ...(host ? { origen: `https://${host}` } : {}) };
+  // El candado del doble toque solo mira los últimos segundos: lo viejo se barre.
+  await db.prepare("DELETE FROM ordenes_recientes WHERE en < ?").bind(ahora - 86_400_000).run().catch(() => null);
   // La pasada completa de la contabilidad: lo que se haya escapado durante el día.
   const pasada = await asentarPendientes(ctx, { completo: true }).catch((err) => ({ errores: [String(err)] }));
   if (pasada.errores.length) console.warn(`contabilidad ${reg.slug}: ${pasada.errores.slice(0, 3).join(" · ")}`);

@@ -332,6 +332,7 @@ export const accionesFacturacion = [
     descripcion: "Crea una factura en BORRADOR: se puede editar y no tiene número. Para que valga hay que publicarla (facturas.publicar). Precios SIN ITBMS.",
     roles: CREAN,
     escribe: true,
+    sinRepetir: 20,
     entrada: ENTRADA_BORRADOR,
     ejecutar: async (ctx, e, emp) => {
       await exigirCliente(ctx, e.contacto_id);
@@ -483,6 +484,7 @@ export const accionesFacturacion = [
       "Corrige una factura publicada con una nota de crédito (NC-000001), que se publica de una vez y baja su saldo. Sin líneas, devuelve la factura completa; con líneas, solo esas (precios SIN ITBMS). No puede pasar de lo que queda sin acreditar. Sensible.",
     roles: ["caja", "gerencia", "administrador", "agente"],
     escribe: true,
+    sinRepetir: 60,
     sensible: true,
     entrada: z.object({
       factura_id: z.string().min(3),
@@ -563,17 +565,20 @@ function recalcularPagado(ctx: Ctx, fid: string): D1PreparedStatement {
     .bind(fid, ctx.ahora, fid);
 }
 
+/** El cobro cabe en lo que se debe EN ESE INSTANTE: dos cobros a la vez no pasan del saldo. */
+const CABE = "EXISTS (SELECT 1 FROM facturas f WHERE f.id = cobros.factura_id AND f.estado = 'publicada' AND cobros.monto <= f.total - f.pagado - f.acreditado)";
+
 function sentenciasValidar(ctx: Ctx, cobroId: string): D1PreparedStatement[] {
   return [
     ctx.db
-      .prepare("UPDATE secuencias SET siguiente = siguiente + 1 WHERE serie = 'cobro' AND EXISTS (SELECT 1 FROM cobros WHERE id = ? AND estado = 'propuesto')")
+      .prepare(`UPDATE secuencias SET siguiente = siguiente + 1 WHERE serie = 'cobro' AND EXISTS (SELECT 1 FROM cobros WHERE id = ? AND estado = 'propuesto' AND ${CABE})`)
       .bind(cobroId),
     ctx.db
       .prepare(
         `UPDATE cobros SET
            numero = (SELECT prefijo || printf('%0' || relleno || 'd', siguiente - 1) FROM secuencias WHERE serie = 'cobro'),
            estado = 'validado', validado_por = ?, quien_valido = ?, validado_en = ?, actualizado_en = ?
-         WHERE id = ? AND estado = 'propuesto'`,
+         WHERE id = ? AND estado = 'propuesto' AND ${CABE}`,
       )
       .bind(ctx.usuario.id, ctx.usuario.nombre, ctx.ahora, ctx.ahora, cobroId),
   ];
@@ -639,6 +644,7 @@ export const accionesCobros = [
       "Registra que el cliente pagó una factura. Lo que registra el vendedor, el bot o el agente queda PROPUESTO y le llega a Caja/Gerencia para validarlo (regla 6); si lo registra Caja, Gerencia o Administración desde el panel, queda validado de una vez. La misma referencia de transferencia no se acepta dos veces.",
     roles: CREAN,
     escribe: true,
+    sinRepetir: 60,
     entrada: z.object({
       factura_id: z.string().min(3),
       monto: z.union([z.number(), z.string()]).describe("En dólares (p. ej. 535 o 535.00)."),
@@ -660,19 +666,19 @@ export const accionesCobros = [
       const kid = id("cob");
       const validarYa = ctx.canal === "panel" && VALIDAN.includes(ctx.usuario.rol) && !e.solo_proponer;
       const cliente = (await uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM contactos WHERE id = ?", f.contacto_id))?.nombre ?? "";
-      await ctx.db.batch([
+      const hecho = await ctx.db.batch([
         ctx.db
           .prepare(
             `INSERT INTO cobros (id, factura_id, contacto_id, monto, metodo, referencia, fecha, estado, propuesto_por, quien_propuso, canal, creado_en, actualizado_en)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'propuesto', ?, ?, ?, ?, ?)`,
+             SELECT ?, id, ?, ?, ?, ?, ?, 'propuesto', ?, ?, ?, ?, ? FROM facturas WHERE id = ? AND estado = 'publicada' AND total - pagado - acreditado >= ?`,
           )
-          .bind(kid, f.id, f.contacto_id, monto, e.metodo, e.referencia ?? "", fecha, ctx.usuario.id, ctx.usuario.nombre, ctx.canal, ctx.ahora, ctx.ahora),
-        sentenciaBitacora(ctx, { entidad: "cobro", entidadId: kid, accion: "propuesto", despues: { factura: f.numero, monto, metodo: e.metodo, referencia: e.referencia ?? "" } }),
+          .bind(kid, f.contacto_id, monto, e.metodo, e.referencia ?? "", fecha, ctx.usuario.id, ctx.usuario.nombre, ctx.canal, ctx.ahora, ctx.ahora, f.id, monto),
+        sentenciaBitacoraSiCambio(ctx, { entidad: "cobro", entidadId: kid, accion: "propuesto", despues: { factura: f.numero, monto, metodo: e.metodo, referencia: e.referencia ?? "" } }),
         ...(validarYa
           ? [
               ...sentenciasValidar(ctx, kid),
+              sentenciaBitacoraSiCambio(ctx, { entidad: "cobro", entidadId: kid, accion: "validado", despues: { factura: f.numero, monto } }),
               recalcularPagado(ctx, f.id),
-              sentenciaBitacora(ctx, { entidad: "cobro", entidadId: kid, accion: "validado", despues: { factura: f.numero, monto } }),
             ]
           : [
               sentenciaAviso(ctx, {
@@ -685,6 +691,8 @@ export const accionesCobros = [
               }),
             ]),
       ]);
+      if (!hecho[0]?.meta.changes) await sentenciaAtender(ctx, "cobro", kid).run();
+      if (!hecho[0]?.meta.changes) throw new ErrorUsuario("Esa factura se acaba de cobrar: el saldo ya no alcanza para este cobro.", "conflicto");
       const k = await exigirCobro(ctx, kid);
       return { ...k, monto_texto: formatoDinero(k.monto), mensaje: k.estado === "validado" ? `Cobro validado (${k.numero}).` : "Cobro registrado. Queda por validar por Caja o Gerencia." };
     },

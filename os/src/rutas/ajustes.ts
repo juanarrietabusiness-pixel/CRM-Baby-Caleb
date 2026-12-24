@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, txt } from "./comun";
+import { avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, textoError, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
@@ -464,20 +464,65 @@ ajustes.get("/ajustes/por-confirmar", async (c) => {
   const estado = ["pendiente", "aprobada", "rechazada", "vencida", "fallida"].includes(c.req.query("estado") ?? "") ? c.req.query("estado")! : "pendiente";
   const ps = datosDe<PorConfirmar[]>(await correrAccion(c, "por_confirmar.listar", { estado })) ?? [];
   const chips = h`<div class="chips" role="group" aria-label="Estado">${[["pendiente", "Esperando"], ["aprobada", "Aprobadas"], ["rechazada", "Rechazadas"], ["vencida", "Vencidas"], ["fallida", "Fallidas"]].map(([k, t]) => h`<a class="chip" href="/ajustes/por-confirmar?estado=${k}" aria-current="${estado === k}">${t}</a>`)}</div>`;
+  const varias = estado === "pendiente" && ps.length > 1;
   const lista = ps.length
-    ? h`<div style="display:flex;flex-direction:column;gap:10px">${ps.map(
-        (p) => h`<article class="tarjeta" style="display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>${p.resumen}</b>${insignia(p.canal === "agente" ? "Agente" : "MCP", "info")}</div>
-          <div class="ayuda-texto">Lo pidió ${p.quien} · ${cuando(p.creada_en)}${p.estado === "pendiente" ? ` · vence ${cuando(p.vence_en)}` : ""}</div>
-          <details><summary class="ayuda-texto" style="cursor:pointer;min-height:32px">Ver el detalle</summary><pre class="mono" style="white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--bg);padding:10px;border-radius:10px">${JSON.stringify(JSON.parse(p.argumentos || "{}"), null, 2)}</pre>${p.resultado ? h`<pre class="mono" style="white-space:pre-wrap;word-break:break-all;font-size:12px">${p.resultado}</pre>` : ""}</details>
+    ? h`${varias ? h`<form method="post" action="/ajustes/por-confirmar" id="varias" class="tarjeta barra-varias" data-marcar>
+          <label class="check"><input type="checkbox" data-marcar-todas checked> <span>Todas</span></label>
+          <span class="ayuda-texto">Revise la lista y quite la marca a lo que no quiera aprobar.</span>
+          <div class="acciones">
+            <button class="btn btn-peligro" name="aprobar" value="0" data-confirmar="¿Rechazar las {n} marcadas? No se hará ninguna.">${ico("x", 16)} Rechazar <span data-marcadas>${ps.length}</span></button>
+            <button class="btn btn-primario" name="aprobar" value="1" data-confirmar="¿Aprobar y hacer las {n} marcadas?" data-ocupado="Aprobando…">${ico("check", 16)} Aprobar <span data-marcadas>${ps.length}</span></button>
+          </div>
+        </form>` : ""}
+      <div class="pila">${ps.map(
+        (p) => h`<article class="tarjeta solicitud">
+          ${varias ? h`<label class="check"><input type="checkbox" name="ids" value="${p.id}" form="varias" checked aria-label="Marcar: ${p.resumen}"></label>` : ""}
+          <div class="solicitud-cuerpo">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>${p.resumen}</b>${insignia(p.canal === "agente" ? "Agente" : "Claude (MCP)", "info")}</div>
+            <div class="ayuda-texto">Lo pidió ${p.quien} · ${cuando(p.creada_en)}${p.estado === "pendiente" ? ` · vence ${cuando(p.vence_en)}` : ""}</div>
+            <details><summary class="ayuda-texto" style="cursor:pointer;min-height:32px">Ver el detalle</summary>${detalleSolicitud(p.argumentos)}${p.resultado ? h`<pre class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px">${p.resultado}</pre>` : ""}</details>
+          </div>
           ${p.estado === "pendiente" ? h`<div class="acciones">
-            <form method="post" action="/ajustes/por-confirmar/${p.id}"><input type="hidden" name="aprobar" value="1"><button class="btn btn-primario">${ico("check", 16)} Aprobar y hacerlo</button></form>
-            <form method="post" action="/ajustes/por-confirmar/${p.id}" style="display:flex;gap:6px;flex-wrap:wrap"><input type="hidden" name="aprobar" value="0"><input name="motivo" placeholder="Motivo (opcional)" aria-label="Motivo del rechazo" style="width:auto"><button class="btn btn-peligro">${ico("x", 16)} Rechazar</button></form>
+            <form method="post" action="/ajustes/por-confirmar/${p.id}" style="display:flex;gap:6px;flex-wrap:wrap"><input type="hidden" name="aprobar" value="0"><input name="motivo" placeholder="Motivo (opcional)" aria-label="Motivo del rechazo" style="width:auto"><button class="btn btn-peligro" data-ocupado="Rechazando…">${ico("x", 16)} Rechazar</button></form>
+            <form method="post" action="/ajustes/por-confirmar/${p.id}"><input type="hidden" name="aprobar" value="1"><button class="btn ${varias ? "" : "btn-primario"}" data-ocupado="Aprobando…">${ico("check", 16)} Aprobar</button></form>
           </div>` : ""}
         </article>`,
       )}</div>`
     : vacio("shield-check", estado === "pendiente" ? "Nada esperando" : "Nada aquí", estado === "pendiente" ? "Cuando Claude o el agente pidan algo sensible (cambiar precios en bloque, crear usuarios…), aparece aquí para que usted lo apruebe." : undefined);
   return html(c, pagina(marco, { titulo: "Por confirmar", activo: "ajustes", ruta: "/ajustes/por-confirmar", migas: MIGAS("Por confirmar"), cuerpo: h`${chips}${lista}` }));
+});
+
+/** Los datos de la solicitud como los leería una persona, no como los escribe una máquina. */
+function detalleSolicitud(json: string): Html {
+  let args: unknown;
+  try { args = JSON.parse(json || "{}"); } catch { args = {}; }
+  const nombre = (k: string) => { const t = k.replace(/_/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const valor = (v: unknown): Html | string => {
+    if (v === true) return "Sí";
+    if (v === false) return "No";
+    if (v === null || v === undefined || v === "") return "—";
+    if (Array.isArray(v)) return h`${v.map((x) => h`<div>${typeof x === "object" && x ? Object.entries(x).map(([k, y]) => `${nombre(k)}: ${typeof y === "object" ? JSON.stringify(y) : String(y)}`).join(" · ") : String(x)}</div>`)}`;
+    if (typeof v === "object") return h`${Object.entries(v).map(([k, y]) => h`<div>${nombre(k)}: ${typeof y === "object" ? JSON.stringify(y) : String(y)}</div>`)}`;
+    return String(v);
+  };
+  const filas = Object.entries((args ?? {}) as Record<string, unknown>);
+  if (!filas.length) return h`<p class="ayuda-texto">Sin más datos.</p>`;
+  return h`<dl class="datos detalle-solicitud">${filas.map(([k, v]) => h`<div><dt>${nombre(k)}</dt><dd>${valor(v)}</dd></div>`)}</dl>`;
+}
+
+ajustes.post("/ajustes/por-confirmar", async (c) => {
+  const b = await formulario(c);
+  const aprobar = txt(b, "aprobar") === "1";
+  const ids = valores(b, "ids").filter(Boolean);
+  if (!ids.length) {
+    avisar(c, "Marque al menos una de la lista.", "bad");
+    return ir(c, "/ajustes/por-confirmar");
+  }
+  const r = await correrAccion(c, "por_confirmar.decidir_varias", { ids, aprobar });
+  const d = datosDe<{ decididas: number; fallidas: { mensaje: string }[] }>(r);
+  if (!d) avisar(c, textoError(r), "bad");
+  else avisar(c, `${aprobar ? "Aprobadas y hechas" : "Rechazadas"}: ${d.decididas}.${d.fallidas.length ? ` No se pudieron ${d.fallidas.length}: ${d.fallidas.map((f) => f.mensaje).join(" ").slice(0, 200)}` : ""}`, d.fallidas.length ? "bad" : "ok");
+  return ir(c, "/ajustes/por-confirmar");
 });
 
 ajustes.post("/ajustes/por-confirmar/:id", async (c) => {

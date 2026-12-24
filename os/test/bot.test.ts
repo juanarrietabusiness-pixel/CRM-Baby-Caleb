@@ -181,7 +181,7 @@ describe("el bot de punta a punta (cerebro simulado)", () => {
     expect(t).not.toContain("/ajustes");
     const estado = await dbDe("agencia").prepare("SELECT estado FROM ventas WHERE id = ?").bind(v.id).first<{ estado: string }>();
     expect(estado?.estado).toBe("enviada");
-    expect((await SELF.fetch(`${env.enlace.slice(0, -2)}xx`)).status).toBe(404);
+    expect((await SELF.fetch(`${env.enlace.slice(0, -1)}${env.enlace.endsWith("x") ? "y" : "x"}`)).status).toBe(404);
     // Otro cliente no recibe una cotización ajena.
     const otro = await simular("50760000011", "Hola", "Hugo");
     expect((await hacer({ ...g(), origen: AG }, "conversaciones.enviar_documento", { id: otro.conversacion_id, venta_id: v.id })).ok).toBe(false);

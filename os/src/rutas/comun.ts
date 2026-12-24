@@ -6,6 +6,7 @@ import type { Marco } from "../ui/layout";
 import type { Html } from "../ui/html";
 import { ejecutarAccion, type Resultado } from "../acciones/ejecutar";
 import { b64url, deB64 } from "../seguridad/cripto";
+import type { Sesion } from "../seguridad/sesiones";
 
 export interface Variables {
   empresaReg: EmpresaRegistrada;
@@ -14,6 +15,7 @@ export interface Variables {
   ctx: Ctx;
   marco: Marco;
   sesionId: string;
+  sesion?: Sesion;
 }
 
 export type App = { Bindings: Env; Variables: Variables };
@@ -23,6 +25,11 @@ export const COOKIE_AVISO = "os_aviso";
 
 export function esSegura(c: C): boolean {
   return new URL(c.req.url).protocol === "https:";
+}
+
+/** Deja algo corriendo después de contestar (en las pruebas, sin contexto de ejecución, se espera). */
+export function despuesDe(c: C): NonNullable<Ctx["despues"]> {
+  return (p) => c.executionCtx.waitUntil(p.catch((err) => console.error("lo de después de contestar falló", err)));
 }
 
 export function html(c: C, cuerpo: Html, status = 200): Response {
@@ -46,7 +53,12 @@ export function leerAviso(valor: string | null): { texto: string; tipo: "ok" | "
   }
 }
 
-/** Redirige con 303 (después de un POST) — funciona con htmx y sin él. */
+/**
+ * Redirige con 303 (después de un POST) — funciona con htmx y sin él.
+ *
+ * Cuando el panel manda `X-Directo`, index.ts convierte este HX-Location en la
+ * página ya pintada: el navegador se ahorra el segundo viaje.
+ */
 export function ir(c: C, ruta: string): Response {
   if (c.req.header("hx-request")) {
     c.header("HX-Location", JSON.stringify({ path: ruta, target: "body" }));

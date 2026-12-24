@@ -232,6 +232,7 @@ export const accionesContactos = [
       "Crea un contacto (cliente, proveedor o los dos). El celular es la llave: si ya existe un contacto con ese celular, falla. Para marcarlo como cliente hay que confirmar que el nombre es el real (nombre_confirmado: true).",
     roles: OPERAN,
     escribe: true,
+    sinRepetir: 10,
     entrada: z.object(camposContacto),
     ejecutar: async (ctx, e) => {
       const { celular, correo } = limpiar(e);
