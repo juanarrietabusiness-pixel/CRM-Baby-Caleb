@@ -189,9 +189,25 @@ function redaccion(texto: string, ctx: Contexto): string[] {
   return res;
 }
 
-/** «Don o doña» no se dice, ni «Con gusto, usted.»: si no se sabe el nombre, no se le llama de ninguna forma. */
+const SENOR = "(?:estimad[oa]\\s+)?se[ñn]or(?:es|as?|itas?)?";
+const FIN = "(?=\\s*(?:[,.!?;:)]|$))";
+/** Las dos formas juntas: «señor o señora», «señor/a», «señor(a)», «Sr./Sra.», «estimado(a) cliente». */
+const PAREJA = /(?<!(?:^|\s)(?:un|una|el|la|al|del|de|para|con)\s?),?[ \t]*(?<!\p{L})(?:(?:estimad[oa]\s+)?(?:se[ñn]or\s*(?:\/|\bo\b)\s*se[ñn]ora|se[ñn]ora\s*(?:\/|\bo\b)\s*se[ñn]or|se[ñn]or\s*(?:\/\s*a|\(\s*a\s*\))|sr\.?\s*(?:\/|\bo\b)\s*sra(?:\.(?=\s*[,.;:]))?|sr\.?\s*\(\s*a\s*\)(?:\.(?=\s*[,.;:]))?)|estimad[oa]\s*(?:\/\s*[oa]|\(\s*[oa]\s*\)|\bo\s+estimad[oa])(?:\s+client[ea])?)(?!\p{L})/giu;
+/** «Claro, señora.», «Gracias señor, …» */
+const LLAMADO = new RegExp(`(?:,\\s*|(?<=(?:^|[^\\p{L}])(?:hola|gracias|gusto|claro|sí|no|día|días|tardes|noches))\\s+)${SENOR}${FIN}`, "giu");
+/** «Señor, tenemos tres planes.»: al empezar una frase. */
+const LLAMADO_INICIAL = new RegExp(`(^|[.!?\\n]\\s*)[¡¿]?${SENOR}\\s*[,.!:]\\s*(\\p{L})?`, "giu");
+
+function sinLlamado(texto: string): string {
+  return texto
+    .replace(PAREJA, "")
+    .replace(LLAMADO, "")
+    .replace(LLAMADO_INICIAL, (_, antes: string, letra?: string) => antes + (letra ?? "").toUpperCase());
+}
+
+/** «Don o doña», «señor o señora», «Con gusto, usted.»: si no se sabe el nombre, no se le llama de ninguna forma. */
 export function limpiarTrato(texto: string): string {
-  const r = texto.replace(/,?[ \t]*\b(?:don\s*(?:\/|o)\s*do[ñn]a|do[ñn]a\s*(?:\/|o)\s*don)(?![a-zñáéíóú])/gi, "").replace(/^((?:con (?:mucho )?gusto|claro(?: que sí)?|por supuesto|buen día|buen[ao]s \p{L}+|hola)), usted(?=[.,:!])/iu, "$1");
+  const r = sinLlamado(texto).replace(/,?[ \t]*\b(?:don\s*(?:\/|o)\s*do[ñn]a|do[ñn]a\s*(?:\/|o)\s*don)(?![a-zñáéíóú])/gi, "").replace(/^((?:con (?:mucho )?gusto|claro(?: que sí)?|por supuesto|buen día|buen[ao]s \p{L}+|hola)), usted(?=[.,:!])/iu, "$1");
   return r === texto ? texto : r.replace(/^[\s,]+/, "").replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }
 

@@ -43,6 +43,14 @@ export function palabrasDe(texto: string): string[] {
   return [...new Set(sinTildes(texto).split(/[^a-z0-9ñ]+/).filter((p) => p.length > 2 && !VACIAS.has(p)))];
 }
 
+/** La misma palabra, en singular o en plural: «comisión» y «comisiones». */
+function misma(a: string, b: string): boolean {
+  const [corta, larga] = a.length <= b.length ? [a, b] : [b, a];
+  return corta === larga || `${corta}s` === larga || `${corta}es` === larga;
+}
+
+const DE_PRECIO = new Set("precio precios cuanto cuantos cuanta cuesta cuestan costo costos vale valen tarifa cobran".split(" "));
+
 /** Una clave estable para agrupar la misma pregunta escrita de varias formas. */
 export function claveDe(texto: string): string {
   return palabrasDe(texto).sort().slice(0, 12).join(" ") || sinTildes(texto).trim().slice(0, 80);
@@ -62,6 +70,12 @@ export interface FichaEncontrada {
  * en el título y en las palabras clave que en el contenido. Simple, sin costo y
  * explicable: cuando haya Vectorize por empresa, este puntaje queda como
  * respaldo.
+ *
+ * El ORDEN premia además la palabra clave rara: «comisión» casi no aparece en
+ * otras fichas y dice mucho más de cuál es la correcta que «ventas» o
+ * «trabajan», que están en casi todas. Solo cuenta la palabra misma
+ * («recomiendan» no es «recompra») y las de precio no premian: el precio se
+ * pregunta de cualquier servicio, no dice de cuál.
  */
 export async function buscarFichas(db: D1Database, texto: string, limite = 3): Promise<FichaEncontrada[]> {
   const q = palabrasDe(texto);
@@ -70,20 +84,28 @@ export async function buscarFichas(db: D1Database, texto: string, limite = 3): P
     db,
     "SELECT id, tipo, titulo, contenido, palabras, articulo_id FROM fichas WHERE estado = 'publicada'",
   );
-  const res: FichaEncontrada[] = [];
-  for (const f of filas) {
-    const titulo = new Set(palabrasDe(f.titulo));
-    const clave = new Set(palabrasDe(f.palabras));
-    const cuerpo = new Set(palabrasDe(f.contenido));
+  const toca = (s: Set<string>, w: string) => {
+    const raiz = w.length > 5 ? w.slice(0, 5) : w;
+    return s.has(w) || [...s].some((x) => x.length > 4 && x.startsWith(raiz));
+  };
+  const partes = filas.map((f) => ({ f, titulo: new Set(palabrasDe(f.titulo)), clave: new Set(palabrasDe(f.palabras)), cuerpo: new Set(palabrasDe(f.contenido)) }));
+  const premio = new Map(
+    q.map((w) => {
+      const en = partes.filter((x) => toca(x.clave, w) || toca(x.titulo, w) || toca(x.cuerpo, w)).length;
+      return [w, DE_PRECIO.has(w) ? 0 : 3 * Math.max(0, Math.log2(filas.length / Math.max(1, en)) - 1)];
+    }),
+  );
+  const res: (FichaEncontrada & { orden: number })[] = [];
+  for (const { f, titulo, clave, cuerpo } of partes) {
     let p = 0;
+    let extra = 0;
     for (const w of q) {
-      const raiz = w.length > 5 ? w.slice(0, 5) : w;
-      const toca = (s: Set<string>) => s.has(w) || [...s].some((x) => x.length > 4 && x.startsWith(raiz));
-      if (toca(clave)) p += 3;
-      if (toca(titulo)) p += 3;
-      if (toca(cuerpo)) p += 1;
+      if (toca(clave, w)) p += 3;
+      if ([...clave].some((x) => misma(x, w))) extra += premio.get(w)!;
+      if (toca(titulo, w)) p += 3;
+      if (toca(cuerpo, w)) p += 1;
     }
-    if (p > 0) res.push({ id: f.id, tipo: f.tipo, titulo: f.titulo, contenido: f.contenido, articulo_id: f.articulo_id, puntaje: p / Math.max(2, q.length) });
+    if (p > 0) res.push({ id: f.id, tipo: f.tipo, titulo: f.titulo, contenido: f.contenido, articulo_id: f.articulo_id, puntaje: p / Math.max(2, q.length), orden: p + extra });
   }
-  return res.sort((a, b) => b.puntaje - a.puntaje).slice(0, limite);
+  return res.sort((a, b) => b.orden - a.orden).slice(0, limite).map(({ orden: _orden, ...f }) => f);
 }
