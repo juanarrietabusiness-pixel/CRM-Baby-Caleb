@@ -309,7 +309,7 @@ export const accionesDinero = [
       const fs = await todos<Abierta>(ctx.db, `SELECT f.*, c.nombre AS cliente FROM facturas f JOIN contactos c ON c.id = f.contacto_id WHERE f.id IN (${ids.map(() => "?").join(",")}) ORDER BY f.vence, f.numero`, ...ids);
       if (fs.length !== ids.length) throw new ErrorUsuario("No encontré una de esas facturas.", "no_encontrado");
       const mala = fs.find((f) => f.estado !== "publicada" || f.tipo !== "factura" || saldoDe(f) <= 0);
-      if (mala) throw new ErrorUsuario(`La factura ${mala.numero ?? "(borrador)"} no se puede cobrar: ${mala.estado !== "publicada" ? "no está publicada" : "ya no debe nada"}.`, "conflicto");
+      if (mala) throw new ErrorUsuario(`La factura ${mala.numero ?? "(borrador)"} no se puede cobrar: ${mala.estado !== "publicada" ? "no está emitida" : "ya no debe nada"}.`, "conflicto");
       if (new Set(fs.map((f) => f.contacto_id)).size > 1) throw new ErrorUsuario("Esas facturas son de clientes distintos: un depósito se une a las de uno solo.");
       const debe = fs.reduce((s, f) => s + saldoDe(f), 0);
       if (m.monto > debe) throw new ErrorUsuario(`El depósito (${formatoDinero(m.monto)}) es mayor que lo que deben esas facturas (${formatoDinero(debe)}). Escoja también las otras que pagó.`);

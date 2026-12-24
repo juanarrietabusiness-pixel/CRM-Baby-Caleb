@@ -225,7 +225,7 @@ export async function registrarPedidoWeb(ctx: Ctx, emp: Empresa, p: PedidoWeb) {
     sentenciaAviso(ctx, {
       para: ["caja", "gerencia", "administrador"],
       tipo: "pedido_web",
-      texto: `Pedido web ${p.externo_id} de ${p.cliente.nombre} por ${formatoDinero(t.total)}. ${pago}: valide el pago y facture.`,
+      texto: `Pedido web ${p.externo_id} de ${p.cliente.nombre} por ${formatoDinero(t.total)}. ${pago}: confirme el pago y facture.`,
       enlace: `/ventas/${vid}`,
       entidad: "venta",
       entidadId: vid,

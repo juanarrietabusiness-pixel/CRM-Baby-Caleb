@@ -104,7 +104,16 @@ ajustes.get("/ajustes", async (c) => {
         ${esAdmin ? h`<button class="btn btn-primario">Cambiar</button>` : h`<span class="ayuda-texto">Solo un administrador lo cambia.</span>`}
       </form>
     </section>
-    ${esAdmin ? h`<section class="tarjeta" aria-labelledby="t-seg">
+    ${esAdmin ? h`<section class="tarjeta" id="menu" aria-labelledby="t-menu">
+      <div class="tarjeta-titulo" id="t-menu">${ico("layout-grid", 18)} Menú y primeros pasos</div>
+      <div class="acciones" style="align-items:flex-end">
+        <form method="post" action="/ajustes/menu" class="acciones" style="align-items:flex-end">
+          ${selector({ nombre: "menu", etiqueta: "Menú", opciones: [["sencillo", "Sencillo: cinco botones y «Ver todo»"], ["completo", "Completo: todo a la vista"]], valor: e.ajustes.menu?.estilo === "completo" ? "completo" : "sencillo", ayuda: "No apaga nada: solo cambia lo que se ve de entrada." })}
+          <button class="btn btn-primario">Cambiar</button></form>
+        ${e.ajustes.primeros_pasos?.ocultos ? h`<form method="post" action="/primeros-pasos/mostrar"><button class="btn">${ico("list-checks", 16)} Volver a mostrar los primeros pasos</button></form>` : ""}
+      </div>
+    </section>
+    <section class="tarjeta" aria-labelledby="t-seg">
       <div class="tarjeta-titulo" id="t-seg">${ico("shield-check", 18)} Seguridad</div>
       <form method="post" action="/ajustes/seguridad" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
         ${campo({ nombre: "inactividad_min", etiqueta: "Cerrar la sesión tras (minutos sin uso)", valor: String((e.ajustes.seguridad as { inactividad_min?: number } | undefined)?.inactividad_min ?? 30), tipo: "number", extra: 'min="5" max="240"' })}
@@ -127,7 +136,7 @@ ajustes.get("/ajustes", async (c) => {
     </section>` : ""}
     <section class="tarjeta" aria-labelledby="t-cierre">
       <div class="tarjeta-titulo" id="t-cierre">${ico("lock", 18)} Cierre de mes</div>
-      <p class="ayuda-texto">${e.fecha_bloqueo ? h`Cerrado hasta el <b>${e.fecha_bloqueo}</b>: lo de esa fecha o antes ya no se crea, publica, anula ni corrige.` : "Ningún periodo cerrado todavía."} Antes de cerrar, publique o descarte los borradores y valide los cobros de ese mes.</p>
+      <p class="ayuda-texto">${e.fecha_bloqueo ? h`Cerrado hasta el <b>${e.fecha_bloqueo}</b>: lo de esa fecha o antes ya no se crea, emite, anula ni corrige.` : "Ningún periodo cerrado todavía."} Antes de cerrar, emita o descarte los borradores y confirme los pagos de ese mes.</p>
       <form method="post" action="/ajustes/cierre" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
         ${campo({ nombre: "hasta", etiqueta: "Cerrar hasta (último día)", tipo: "date", valor: ultimoDiaMesPasado() })}
         ${campo({ nombre: "motivo", etiqueta: "Motivo (solo para reabrir)", placeholder: "Opcional" })}
@@ -268,6 +277,12 @@ ajustes.post("/ajustes/modo", async (c) => {
   return ir(c, "/ajustes");
 });
 
+ajustes.post("/ajustes/menu", async (c) => {
+  const r = await correrAccion(c, "empresa.menu", { menu: txt(await formulario(c), "menu") });
+  avisar(c, r.ok ? "Menú cambiado." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes#menu");
+});
+
 ajustes.post("/ajustes/seguridad", async (c) => {
   const r = await correrAccion(c, "seguridad.ajustar", { inactividad_min: Number(txt(await formulario(c), "inactividad_min")) });
   avisar(c, r.ok ? "Seguridad guardada." : r.mensaje, r.ok ? "ok" : "bad");
@@ -356,6 +371,7 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
   const db = c.get("db");
   const fila = await db.prepare("SELECT totp_activo, telegram_chat_id FROM usuarios WHERE id = ?").bind(u.id).first<{ totp_activo: number; telegram_chat_id: string | null }>();
   const llaves = datosDe<FilaLlave[]>(await correrAccion(c, "llaves.listar", {})) ?? [];
+  const equipos = datosDe<{ id: string; nombre: string; usado_en: number; vence_en: number }[]>(await correrAccion(c, "cuenta.equipos", {})) ?? [];
   const esAdmin = u.rol === "administrador";
   const agentes = esAdmin ? ((await db.prepare("SELECT id, nombre FROM usuarios WHERE rol = 'agente' AND activo = 1 ORDER BY nombre").all<{ id: string; nombre: string }>()).results ?? []) : [];
   const cuerpo = h`${extra ?? ""}
@@ -363,9 +379,12 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
       <p class="ayuda-texto">${u.correo} · ${NOMBRE_ROL[u.rol]}</p></section>
     <section class="tarjeta" aria-labelledby="t-2fa"><div class="tarjeta-titulo" id="t-2fa">${ico("shield-check", 18)} Verificación en dos pasos</div>
       ${fila?.totp_activo ? h`<p>${insignia("Activa", "ok")} Al entrar se le pide el código de su app.</p>` : h`<p class="ayuda-texto">Además de la contraseña, un código de 6 dígitos del teléfono.</p><a class="btn btn-primario" href="/ajustes/cuenta/2fa">Activarla</a>`}
+      ${equipos.length ? h`<p class="etiqueta-sec" style="margin-top:14px">Equipos recordados</p><div class="pila">${equipos.map((q) => h`<div class="ficha-mini" style="flex-direction:row;align-items:center;gap:10px">${ico("smartphone", 18)}<span style="flex:1"><b>${q.nombre}</b><br><span class="ayuda-texto" style="font-size:12px">Usado ${cuando(q.usado_en)} · no pide el código hasta ${cuando(q.vence_en)}</span></span>
+        <form method="post" action="/ajustes/cuenta/equipos/olvidar"><input type="hidden" name="id" value="${q.id}"><button class="btn">Olvidar</button></form></div>`)}</div>
+        <form method="post" action="/ajustes/cuenta/equipos/olvidar" style="margin-top:8px"><button class="btn btn-peligro">Olvidar todos</button></form>` : fila?.totp_activo ? h`<p class="ayuda-texto">Al escribir el código puede marcar «Recordar este equipo 30 días».</p>` : ""}
     </section>
     <section class="tarjeta" id="telegram" aria-labelledby="t-tg"><div class="tarjeta-titulo" id="t-tg">${ico("send", 18)} Avisos por Telegram</div>
-      ${fila?.telegram_chat_id ? h`<p>${insignia("Vinculado", "ok")} Los avisos para su rol le llegan a Telegram.</p>` : h`<p class="ayuda-texto">Reciba en Telegram los avisos del sistema (pagos por validar, clientes que esperan a una persona).</p>`}
+      ${fila?.telegram_chat_id ? h`<p>${insignia("Vinculado", "ok")} Los avisos para su rol le llegan a Telegram.</p>` : h`<p class="ayuda-texto">Reciba en Telegram los avisos del sistema (pagos por confirmar, clientes que esperan a una persona).</p>`}
       <form method="post" action="/ajustes/cuenta/telegram" style="margin-top:8px"><button class="btn">${ico("send", 16)} ${fila?.telegram_chat_id ? "Vincular otro Telegram" : "Vincular mi Telegram"}</button></form>
     </section>
     <section class="tarjeta" aria-labelledby="t-clave"><div class="tarjeta-titulo" id="t-clave">${ico("lock", 18)} Cambiar contraseña</div>
@@ -399,6 +418,13 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
 }
 
 ajustes.get("/ajustes/cuenta", async (c) => html(c, await pantallaCuenta(c)));
+
+ajustes.post("/ajustes/cuenta/equipos/olvidar", async (c) => {
+  const cual = txt(await formulario(c), "id");
+  const r = await correrAccion(c, "cuenta.olvidar_equipo", cual ? { id: cual } : {});
+  avisar(c, r.ok ? "Listo: ahí se vuelve a pedir el código." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes/cuenta");
+});
 
 ajustes.post("/ajustes/cuenta/telegram", async (c) => {
   const r = await correrAccion(c, "telegram.codigo", {});
@@ -617,11 +643,11 @@ ajustes.get("/ajustes/factura-electronica", async (c) => {
   const cuerpo = h`
     ${aviso(d.nota, d.validez_fiscal && d.tiene_credenciales ? "ok" : d.proveedor === "simulado" ? "warn" : "info")}
     ${!d.ruc_listo ? aviso(h`Falta el RUC y el DV de la empresa: sin ellos no sale ninguna factura electrónica. <a href="/ajustes">Ponerlos en Ajustes › General</a>.`, "warn") : ""}
-    ${d.sin_cufe ? h`<p class="ayuda-texto">${d.sin_cufe} documento(s) publicados siguen sin CUFE. Se reenvían desde cada factura con «Enviar a la DGI».</p>` : ""}
+    ${d.sin_cufe ? h`<p class="ayuda-texto">${d.sin_cufe} documento(s) emitidos siguen sin CUFE. Se reenvían desde cada factura con «Enviar a la DGI».</p>` : ""}
     <form method="post" action="/ajustes/factura-electronica" class="form tarjeta" autocomplete="off">
       ${selector({ nombre: "proveedor", etiqueta: "Proveedor (PAC)", opciones: PROVEEDORES_FE.map((p) => [p, NOMBRE_PROVEEDOR_FE[p]]), valor: d.proveedor, ayuda: "Simulado: CUFE de prueba (empieza con SIM), sin validez ante la DGI. Factura Fácil es el principal; The Factory HKA, la alternativa." })}
       ${selector({ nombre: "ambiente", etiqueta: "Ambiente", opciones: [["pruebas", "Pruebas"], ["produccion", "Producción"]], valor: d.ambiente })}
-      <div class="campo ancho">${interruptor({ nombre: "automatico", marcado: d.automatico, etiqueta: "Enviar sola cada factura al publicarla" })}</div>
+      <div class="campo ancho">${interruptor({ nombre: "automatico", marcado: d.automatico, etiqueta: "Enviar sola cada factura al emitirla" })}</div>
       <p class="etiqueta-sec ancho">Credenciales del PAC ${d.tiene_credenciales ? insignia("guardadas", "ok") : insignia("sin credenciales", "dim")}</p>
       <p class="ayuda-texto ancho">Se guardan cifradas y nunca se vuelven a mostrar. Déjelas vacías para conservar las que ya están. Solo se escriben aquí: el asistente y el MCP no pueden verlas ni cambiarlas.</p>
       ${campo({ nombre: "usuario", etiqueta: "Usuario", autocomplete: "off" })}

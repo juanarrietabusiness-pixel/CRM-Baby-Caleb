@@ -12,7 +12,7 @@ describe("interruptores de módulos y modo", () => {
     await nav.entrar(admin);
 
     let pag = await (await nav.ir("/")).text();
-    expect(pag).toContain('href="/contactos"');
+    expect(pag).toContain('href="/contactos?f=clientes"');
 
     expect((await hacer(ctx, "modulos.cambiar", { modulo: "contactos", encendido: false })).ok).toBe(true);
 
@@ -22,6 +22,7 @@ describe("interruptores de módulos y modo", () => {
 
     pag = await (await nav.ir("/")).text();
     expect(pag).not.toContain('href="/contactos"');
+    expect(pag).not.toContain('href="/contactos?f=clientes"');
     expect((await nav.ir("/contactos")).status).toBe(404);
 
     const lista = await mcp("https://agencia.juancitoads.com", llave, "tools/list");

@@ -218,7 +218,7 @@ async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, 
     </form>
     <section class="facturar-doc" aria-label="Así se ve la factura"><div class="etiqueta">Así la recibe su cliente</div><div data-previa-doc>${doc}</div></section>
   </div>`;
-  return html(c, pagina(c.get("marco"), { titulo: "Nueva factura", activo: "facturacion", ruta: "/facturas/nueva", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Nueva" }], cuerpo }), status);
+  return html(c, pagina(c.get("marco"), { titulo: "Nueva factura", activo: "facturacion", ruta: "/facturas/nueva", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Nueva" }], cuerpo }), status);
 }
 
 facturar.get("/facturas/nueva", async (c) => {
@@ -349,14 +349,14 @@ facturar.get("/facturas/repetir", async (c) => {
             <td data-label="Factura" class="mono"><a href="/facturas/${f.id}">${f.numero}</a> · ${f.fecha}</td>
             <td data-label="Total" class="num">${formatoDinero(f.total)}</td></tr>`)}</tbody></table></div>`
       : vacio("copy", `No hay facturas de ${d.periodo ? mesBonito(d.periodo) : "ese mes"} para repetir`, "Escoja otro mes arriba. Las igualas no salen aquí: esas se facturan solas en Ventas › Igualas.")}`;
-  return html(c, pagina(c.get("marco"), { titulo: "Repetir facturas", activo: "facturacion", ruta: "/facturas/repetir", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Repetir" }], cuerpo }));
+  return html(c, pagina(c.get("marco"), { titulo: "Repetir facturas", activo: "facturacion", ruta: "/facturas/repetir", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Repetir" }], cuerpo }));
 });
 
 facturar.post("/facturas/repetir", async (c) => {
   const ids = valores(await formulario(c), "ids").filter(Boolean);
   const r = await correrAccion(c, "facturas.repetir", { ids });
   const d = datosDe<{ creadas: { id: string }[]; fallidas: { motivo: string }[] }>(r);
-  if (d) avisar(c, `${d.creadas.length} borrador${d.creadas.length === 1 ? "" : "es"} listo${d.creadas.length === 1 ? "" : "s"}. Revíselos y publíquelos.${d.fallidas.length ? ` ${d.fallidas.length} no se pudo: ${d.fallidas[0]!.motivo}` : ""}`, d.fallidas.length ? "bad" : "ok");
+  if (d) avisar(c, `${d.creadas.length} borrador${d.creadas.length === 1 ? "" : "es"} listo${d.creadas.length === 1 ? "" : "s"}. Revíselos y emítalos.${d.fallidas.length ? ` ${d.fallidas.length} no se pudo: ${d.fallidas[0]!.motivo}` : ""}`, d.fallidas.length ? "bad" : "ok");
   else avisar(c, r.ok ? "Quedó por confirmar." : r.mensaje, "bad");
   return ir(c, d ? "/facturas?vista=borradores" : "/facturas/repetir");
 });
@@ -391,7 +391,7 @@ facturar.get("/facturas/recordar", async (c) => {
           </div></article>`)}
       </form>`
     : vacio("party-popper", "Nadie está atrasado", "Cuando una factura se venza, aquí le puede recordar a su cliente con un toque.");
-  return html(c, pagina(c.get("marco"), { titulo: "Recordar pagos", activo: "facturacion", ruta: "/facturas/recordar", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: "Recordar pagos" }], cuerpo }));
+  return html(c, pagina(c.get("marco"), { titulo: "Recordar pagos", activo: "facturacion", ruta: "/facturas/recordar", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Recordar pagos" }], cuerpo }));
 });
 
 facturar.post("/facturas/recordar", async (c) => {
@@ -425,7 +425,7 @@ function porWhatsapp(c: C, titulo: string, enviados: number, falta: { cliente: s
     <div class="pila">${falta.map((x) => h`<article class="tarjeta solicitud"><div class="solicitud-cuerpo"><b>${x.cliente}</b>${x.numero ? h` <span class="mono apagado">${x.numero}</span>` : ""}${x.whatsapp ? "" : h`<div class="ayuda-texto">${x.motivo ?? ""}</div>`}</div>
       ${x.whatsapp ? h`<a class="btn btn-primario" href="${x.whatsapp}" target="_blank" rel="noopener">${ico("message-circle", 16)} Enviar por WhatsApp</a>` : ""}</article>`)}</div>
     <div class="acciones"><a class="btn" href="/facturas">Volver a facturas</a></div>`;
-  return pagina(c.get("marco"), { titulo, activo: "facturacion", ruta: "/facturas", migas: [{ etiqueta: "Facturación", ruta: "/facturas" }, { etiqueta: titulo }], cuerpo });
+  return pagina(c.get("marco"), { titulo, activo: "facturacion", ruta: "/facturas", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: titulo }], cuerpo });
 }
 
 // ── Varias a la vez, desde la lista ────────────────────────────────────────
@@ -444,7 +444,7 @@ facturar.post("/facturas/varias", async (c) => {
   if (hacer === "publicar") {
     const r = await correrAccion(c, "facturas.publicar_lote", { ids });
     const d = datosDe<{ publicadas: unknown[]; fallidas: { motivo: string }[] }>(r);
-    if (d) avisar(c, `${d.publicadas.length} publicada${d.publicadas.length === 1 ? "" : "s"}.${d.fallidas.length ? ` ${d.fallidas.length} no: ${d.fallidas[0]!.motivo}` : ""}`, d.fallidas.length ? "bad" : "ok");
+    if (d) avisar(c, `${d.publicadas.length} emitida${d.publicadas.length === 1 ? "" : "s"}.${d.fallidas.length ? ` ${d.fallidas.length} no: ${d.fallidas[0]!.motivo}` : ""}`, d.fallidas.length ? "bad" : "ok");
     else avisar(c, r.ok ? "Quedó por confirmar." : r.mensaje, "bad");
     return ir(c, atras);
   }

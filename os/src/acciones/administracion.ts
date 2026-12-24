@@ -256,6 +256,8 @@ export const accionesCuenta = [
       await ctx.db.batch([
         ctx.db.prepare("UPDATE usuarios SET clave_hash = ?, actualizado_en = ? WHERE id = ?").bind(await hashClave(e.nueva), ctx.ahora, ctx.usuario.id),
         sentenciaBitacora(ctx, { entidad: "usuario", entidadId: ctx.usuario.id, accion: "contraseña cambiada" }),
+        // Contraseña nueva: los equipos recordados vuelven a pedir el código.
+        ctx.db.prepare("UPDATE equipos_recordados SET olvidado = 1 WHERE usuario_id = ?").bind(ctx.usuario.id),
       ]);
       return { cambiada: true };
     },
@@ -461,7 +463,7 @@ export const accionesGuia = [
     roles: TODOS,
     escribe: false,
     entrada: z.object({ texto: z.string().trim().max(200).optional() }),
-    ejecutar: async (ctx, e, emp) => buscarEnGuia(e.texto ?? "", { rol: ctx.usuario.rol, empresa: emp }),
+    ejecutar: async (ctx, e, emp) => buscarEnGuia(e.texto ?? "", { rol: ctx.usuario.rol, empresa: emp, plataforma: ctx.empresa.plataforma }),
   }),
   accion({
     id: "respaldos.listar",

@@ -25,15 +25,16 @@ export function buscarAccion(id: string): Accion | undefined {
 }
 
 /** ¿Puede esta persona (por este canal) ver y pedir esta acción? */
-export function accionPermitida(a: Accion, ctx: Pick<Ctx, "usuario" | "canal">, e: Empresa): boolean {
+export function accionPermitida(a: Accion, ctx: Pick<Ctx, "usuario" | "canal" | "empresa">, e: Empresa): boolean {
   if (!a.roles.includes(ctx.usuario.rol)) return false;
   if (!moduloEncendido(e, a.modulo)) return false;
+  if (a.soloPlataforma && !ctx.empresa.plataforma) return false;
   if (a.disponibleSi && !a.disponibleSi(e)) return false;
   if (a.soloPanel && ctx.canal !== "panel" && !(a.tambienTelegram && ctx.canal === "telegram")) return false;
   return true;
 }
 
-export function accionesPara(ctx: Pick<Ctx, "usuario" | "canal">, e: Empresa): Accion[] {
+export function accionesPara(ctx: Pick<Ctx, "usuario" | "canal" | "empresa">, e: Empresa): Accion[] {
   return CATALOGO.filter((a) => accionPermitida(a, ctx, e));
 }
 
@@ -68,6 +69,8 @@ export async function ejecutarAccion(
 ): Promise<Resultado> {
   const a = buscarAccion(idAccion);
   if (!a) return { ok: false, codigo: "no_encontrado", mensaje: `No existe la acción ${idAccion}.` };
+
+  if (a.soloPlataforma && !ctx.empresa.plataforma) return { ok: false, codigo: "no_encontrado", mensaje: `No existe la acción ${idAccion}.` };
 
   const empresa = ctx.leida ?? (await leerEmpresa(ctx.db));
   if (!a.roles.includes(ctx.usuario.rol)) {

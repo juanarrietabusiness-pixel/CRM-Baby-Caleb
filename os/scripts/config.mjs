@@ -114,10 +114,14 @@ export interface EmpresaRegistrada {
   r2: string;
   hosts: string[];
   etapa: "canario" | "general";
+  /** La empresa que alquila el sistema: solo ella ve «Mis clientes». */
+  plataforma: boolean;
+  /** De la agencia misma (pruebas, demostración): no es un cliente que atender. */
+  propia: boolean;
 }
 
 export const EMPRESAS: readonly EmpresaRegistrada[] = ${JSON.stringify(
-  empresas.map((e) => ({ slug: e.slug, d1: bindingD1(e.slug), r2: bindingR2(e.slug), hosts: e.hosts ?? [], etapa: e.etapa ?? "general" })),
+  empresas.map((e) => ({ slug: e.slug, d1: bindingD1(e.slug), r2: bindingR2(e.slug), hosts: e.hosts ?? [], etapa: e.etapa ?? "general", plataforma: e.plataforma === true, propia: e.propia === true })),
   null,
   2,
 )};

@@ -34,8 +34,8 @@ export const MODULOS: readonly Modulo[] = [
     id: "contactos", nombre: "Contactos", icono: "users", descripcion: "Clientes, proveedores y socios, con etiquetas y listas que se descargan.",
     fase: 0, disponible: true, porDefecto: true,
     menu: [
-      { etiqueta: "Todos", ruta: "/contactos" },
       { etiqueta: "Clientes", ruta: "/contactos?f=clientes" },
+      { etiqueta: "Todos los contactos", ruta: "/contactos" },
       { etiqueta: "Proveedores", ruta: "/contactos?f=proveedores" },
       { etiqueta: "Listas guardadas", ruta: "/contactos/listas" },
     ],
@@ -60,16 +60,16 @@ export const MODULOS: readonly Modulo[] = [
     ],
   },
   {
-    id: "facturacion", nombre: "Facturación", icono: "receipt-text", descripcion: "Facturas, notas de crédito, cobros validados por una persona y cuentas por cobrar.",
+    id: "facturacion", nombre: "Facturación", icono: "receipt-text", descripcion: "Facturas, notas de crédito, cobros que confirma una persona y cuentas por cobrar.",
     fase: 1, disponible: true, porDefecto: true,
     menu: [
       { etiqueta: "Facturas", ruta: "/facturas" },
+      { etiqueta: "Quién debe", ruta: "/facturas/por-cobrar" },
       { etiqueta: "Por cobrar", ruta: "/facturas?vista=por_cobrar" },
       { etiqueta: "Borradores", ruta: "/facturas?vista=borradores" },
-      { etiqueta: "Cobros", ruta: "/cobros" },
+      { etiqueta: "Pagos recibidos", ruta: "/cobros" },
       { etiqueta: "Notas de crédito", ruta: "/facturas?vista=notas_credito" },
-      { etiqueta: "Quién debe", ruta: "/facturas/por-cobrar" },
-      { etiqueta: "Recordar pagos", ruta: "/facturas/recordar" },
+            { etiqueta: "Recordar pagos", ruta: "/facturas/recordar" },
       { etiqueta: "Repetir", ruta: "/facturas/repetir" },
     ],
   },
@@ -85,7 +85,7 @@ export const MODULOS: readonly Modulo[] = [
     id: "crm", nombre: "Conversaciones", icono: "messages-square", descripcion: "Chatbot CRM: WhatsApp, Instagram y Facebook, oportunidades y vendedoras.",
     fase: 1, disponible: true, porDefecto: true,
     menu: [
-      { etiqueta: "Conversaciones", ruta: "/conversaciones" },
+      { etiqueta: "Chats", ruta: "/conversaciones" },
       { etiqueta: "Mías", ruta: "/conversaciones?vista=mias" },
       { etiqueta: "Sin asignar", ruta: "/conversaciones?vista=sin_asignar" },
       { etiqueta: "Oportunidades", ruta: "/oportunidades" },
@@ -107,9 +107,8 @@ export const MODULOS: readonly Modulo[] = [
     id: "contabilidad", nombre: "Contabilidad", icono: "landmark", descripcion: "Se lleva sola: estados, banco y su cuadre, ITBMS y renta del año.",
     fase: 2, disponible: true, porDefecto: true,
     menu: [
-      { etiqueta: "Mi dinero", ruta: "/dinero" },
       { etiqueta: "Resumen", ruta: "/contabilidad" },
-      { etiqueta: "Banco", ruta: "/contabilidad/banco" },
+      { etiqueta: "Movimientos del banco", ruta: "/contabilidad/banco" },
       { etiqueta: "Cuadre con el banco", ruta: "/contabilidad/cuadre" },
       { etiqueta: "Impuestos", ruta: "/contabilidad/impuestos" },
       { etiqueta: "Libro diario", ruta: "/contabilidad/asientos" },
@@ -122,7 +121,7 @@ export const MODULOS: readonly Modulo[] = [
     menu: [{ etiqueta: "El año", ruta: "/estadisticas" }],
   },
   {
-    id: "inventario", nombre: "Inventario", icono: "warehouse", descripcion: "Existencias por movimientos (kardex), conteos, mermas, bodegas y qué reponer.",
+    id: "inventario", nombre: "Inventario", icono: "warehouse", descripcion: "Existencias por movimientos, conteos, mermas, bodegas y qué reponer.",
     fase: 3, disponible: true, requiereProductos: true, porDefecto: true,
     menu: [
       { etiqueta: "Existencias", ruta: "/inventario" },

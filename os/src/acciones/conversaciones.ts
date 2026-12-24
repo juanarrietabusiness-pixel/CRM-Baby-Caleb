@@ -298,7 +298,7 @@ export const accionesConversaciones = [
         const f = await uno<{ id: string; numero: string | null; total: number; contacto_id: string; estado: string; pagado: number }>(ctx.db, "SELECT id, numero, total, contacto_id, estado, pagado FROM facturas WHERE id = ?", e.factura_id!);
         if (!f) throw new ErrorUsuario("No encontré esa factura.", "no_encontrado");
         if (f.contacto_id !== c.contacto_id) throw new ErrorUsuario("Esa factura es de otro cliente.", "invalido");
-        if (f.estado !== "publicada") throw new ErrorUsuario("Solo se manda una factura publicada.", "invalido");
+        if (f.estado !== "publicada") throw new ErrorUsuario("Solo se manda una factura emitida.", "invalido");
         token = await firmarEnlace(ctx.env.OS_MASTER_KEY, ctx.empresa.slug, "fac", f.id);
         texto = `${e.mensaje ? `${e.mensaje}\n\n` : ""}Su documento ${f.numero} por ${formatoDinero(f.total)}${f.pagado < f.total ? `, saldo ${formatoDinero(f.total - f.pagado)}` : ""}:`;
       }

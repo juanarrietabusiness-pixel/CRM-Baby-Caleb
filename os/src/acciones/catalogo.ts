@@ -9,6 +9,8 @@ import { accionesDinero } from "./dinero";
 import { accionesIgualas, accionesVentas } from "./ventas";
 import { accionesGastos } from "./gastos";
 import { accionesSistema } from "./sistema";
+import { accionesInicio } from "./inicio";
+import { accionesPlataforma } from "./plataforma";
 import { accionesArchivos } from "./archivos";
 import { accionesConversaciones, accionesOportunidades } from "./conversaciones";
 import { accionesConocimiento } from "./conocimiento";
@@ -32,6 +34,8 @@ import { accionesBitacora, accionesConfirmar, accionesCuenta, accionesGuia, acci
  * existe en las dos puertas.
  */
 export const CATALOGO: readonly Accion[] = [
+  ...accionesInicio,
+  ...accionesPlataforma,
   ...accionesEmpresa,
   ...accionesMarca,
   ...accionesContactos,

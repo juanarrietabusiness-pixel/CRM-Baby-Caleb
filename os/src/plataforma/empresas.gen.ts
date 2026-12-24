@@ -5,6 +5,10 @@ export interface EmpresaRegistrada {
   r2: string;
   hosts: string[];
   etapa: "canario" | "general";
+  /** La empresa que alquila el sistema: solo ella ve «Mis clientes». */
+  plataforma: boolean;
+  /** De la agencia misma (pruebas, demostración): no es un cliente que atender. */
+  propia: boolean;
 }
 
 export const EMPRESAS: readonly EmpresaRegistrada[] = [
@@ -15,7 +19,9 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
     "hosts": [
       "agenciacrm.juancitoads.com"
     ],
-    "etapa": "general"
+    "etapa": "general",
+    "plataforma": true,
+    "propia": false
   },
   {
     "slug": "prueba",
@@ -24,7 +30,9 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
     "hosts": [
       "pruebacrm.juancitoads.com"
     ],
-    "etapa": "canario"
+    "etapa": "canario",
+    "plataforma": false,
+    "propia": true
   },
   {
     "slug": "demo",
@@ -33,6 +41,8 @@ export const EMPRESAS: readonly EmpresaRegistrada[] = [
     "hosts": [
       "democrm.juancitoads.com"
     ],
-    "etapa": "general"
+    "etapa": "general",
+    "plataforma": false,
+    "propia": true
   }
 ];

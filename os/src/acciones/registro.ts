@@ -49,6 +49,8 @@ export interface Accion<E extends z.ZodType = z.ZodType, S = unknown> {
   sinRepetir?: number;
   /** true/false: si al terminar hay que pasar los asientos. Por defecto lo dice el módulo. */
   asienta?: boolean;
+  /** Solo existe en la empresa que alquila el sistema (`plataforma` en empresas.json). */
+  soloPlataforma?: boolean;
   /** Modo de la empresa en el que tiene sentido. */
   disponibleSi?: (e: Empresa) => boolean;
   entrada: E;

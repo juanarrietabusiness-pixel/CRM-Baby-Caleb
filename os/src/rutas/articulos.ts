@@ -21,10 +21,10 @@ for (const ruta of ["/articulos", "/articulos/*"]) {
 type ArticuloVisto = Omit<Articulo, "costo"> & { costo?: number; precio_texto: string };
 
 const IMPUESTOS: [string, string][] = [
-  ["itbms7", "ITBMS 7 %"],
-  ["itbms10", "ITBMS 10 % (bebidas alcohólicas, hospedaje)"],
-  ["itbms15", "ITBMS 15 % (tabaco)"],
-  ["exento", "Exento"],
+  ["itbms7", "Con impuesto: ITBMS 7 %"],
+  ["itbms10", "Con impuesto: ITBMS 10 % (bebidas alcohólicas, hospedaje)"],
+  ["itbms15", "Con impuesto: ITBMS 15 % (tabaco)"],
+  ["exento", "Sin impuesto (exento)"],
 ];
 
 const PERIODOS: [string, string][] = [
@@ -82,7 +82,7 @@ articulos.get("/articulos", async (c) => {
   </div>`;
   const lista = d.filas.length
     ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th>Código</th><th>Nombre</th><th>Tipo</th><th class="num">Precio (sin ITBMS)</th><th>Impuesto</th>${conCosto ? h`<th class="num">Costo</th>` : ""}</tr></thead>
+        <thead><tr><th>Código</th><th>Nombre</th><th>Tipo</th><th class="num">Precio (sin impuesto)</th><th>Impuesto</th>${conCosto ? h`<th class="num">Costo</th>` : ""}</tr></thead>
         <tbody>${d.filas.map(
           (a) => h`<tr>
             <td data-label="Código" class="mono">${a.codigo ?? "—"}</td>
@@ -114,7 +114,7 @@ function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores
     <fieldset ${soloLectura ? raw("disabled") : ""} style="display:contents;border:0">
     ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: tipos.map((t) => [t, NOMBRE_TIPO[t]]), valor: v.tipo ?? tipos[0], ayuda: "Iguala mensual: un servicio que se cobra cada mes al mismo cliente." })}
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre })}
-    ${campo({ nombre: "precio", etiqueta: "Precio sin ITBMS ($)", valor: dolares(v.precio) || "", requerido: true, inputmode: "decimal", error: err.precio, ayuda: "Lo que cobra antes del impuesto. El ITBMS se suma solo en la cotización y la factura." })}
+    ${campo({ nombre: "precio", etiqueta: "Precio sin impuesto ($)", valor: dolares(v.precio) || "", requerido: true, inputmode: "decimal", error: err.precio, ayuda: "Lo que cobra antes del impuesto. El ITBMS se suma solo en la cotización y la factura." })}
     ${selector({ nombre: "impuesto", etiqueta: "Impuesto", opciones: IMPUESTOS, valor: v.impuesto ?? "itbms7" })}
     ${conCosto ? campo({ nombre: "costo", etiqueta: "Costo ($)", valor: dolares(v.costo) || "", inputmode: "decimal", error: err.costo, ayuda: "Lo que le cuesta. Solo lo ven Contador, Gerencia y Administrador; nunca el cliente ni el bot." }) : ""}
     ${campo({ nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: "p. ej. Redes sociales" })}

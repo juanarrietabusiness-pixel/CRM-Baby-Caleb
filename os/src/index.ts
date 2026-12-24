@@ -10,6 +10,7 @@ import { ajustes } from "./rutas/ajustes";
 import { ventas } from "./rutas/ventas";
 import { facturar } from "./rutas/facturar";
 import { facturas } from "./rutas/facturas";
+import { plataforma } from "./rutas/plataforma";
 import { dinero } from "./rutas/dinero";
 import { gastos } from "./rutas/gastos";
 import { publico } from "./rutas/publico";
@@ -203,7 +204,7 @@ app.use("*", async (c, next) => {
   c.set("sesionId", s.id);
   c.set("sesion", s);
   c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora, origen: new URL(c.req.url).origin, despues: despuesDe(c), leida: empresa, mirando: precarga });
-  c.set("marco", { empresa, usuario: s.usuario, aviso });
+  c.set("marco", { empresa, usuario: s.usuario, aviso, plataforma: c.get("empresaReg").plataforma });
   // Lo precargado vive unos segundos en ESE navegador: al hacer clic ya está. Después de guardar algo, os.js lo salta.
   c.header("Cache-Control", precarga ? "private, max-age=6" : "no-store");
   if (precarga) c.header("Vary", "HX-Request");
@@ -211,6 +212,7 @@ app.use("*", async (c, next) => {
 });
 
 app.route("/", inicio);
+app.route("/", plataforma);
 app.route("/", contactos);
 app.route("/", articulos);
 app.route("/", ventas);
