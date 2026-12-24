@@ -230,7 +230,7 @@ export function cerebroClaude(llave: string, modelo: string): CerebroAgente {
 
 /** El cerebro que toca según los ajustes de la empresa (la misma llave de IA del bot). */
 export async function cerebroDeEmpresa(ctx: Ctx, emp: Empresa): Promise<CerebroAgente> {
-  const guia = (t: string) => buscarEnGuia(t, { rol: ctx.usuario.rol, empresa: emp }).resultados;
+  const guia = (t: string) => buscarEnGuia(t, { rol: ctx.usuario.rol, empresa: emp, plataforma: ctx.empresa.plataforma }).resultados;
   const a = (emp.ajustes.bot ?? {}) as { proveedor?: string; modelo?: string; llave?: string };
   if (a.proveedor === "anthropic" && a.llave) {
     try {

@@ -315,7 +315,7 @@ inventario.get("/inventario/:id", async (c) => {
   const cuerpo = h`<div class="ficha-cabeza"><div class="acciones">${estadoStock(a)} <b class="mono">${a.existencia_texto} ${a.unidad}</b>${a.minimo ? h` <span class="apagado">· mínimo ${a.minimo_texto}</span>` : ""}${a.costo_texto ? h` <span class="apagado">· costo ${a.costo_texto}</span>` : ""}</div>
       <div class="acciones"><a class="btn" href="/articulos/${a.id}">${ico("package", 16)} Ficha del producto</a></div></div>
     ${formularios}
-    <section class="tarjeta"><div class="tarjeta-titulo">${ico("history", 18)} Kardex</div>
+    <section class="tarjeta"><div class="tarjeta-titulo">${ico("history", 18)} Todo lo que entró y salió</div>
       ${k.movimientos.length
         ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
             <thead><tr><th>Fecha</th><th>Qué fue</th><th>Detalle</th><th class="num">Movió</th><th class="num">Quedó</th></tr></thead>

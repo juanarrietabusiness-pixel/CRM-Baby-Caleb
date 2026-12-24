@@ -432,7 +432,7 @@ export const accionesFacturar = [
     },
     ejecutar: async (ctx, e, emp) => {
       const lista = await porRecordar(ctx, emp, e);
-      if (!lista.length) throw new ErrorUsuario("Nada que recordar: ya no deben, o esas facturas no están publicadas.", "conflicto");
+      if (!lista.length) throw new ErrorUsuario("Nada que recordar: ya no deben, o esas facturas no están emitidas.", "conflicto");
       const r: (Envio & { contacto_id: string; cliente: string; saldo_texto: string })[] = [];
       for (const p of lista) {
         const cx = { ...ctx, ahora: Date.now() };

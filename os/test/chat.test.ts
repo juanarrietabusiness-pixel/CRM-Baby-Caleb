@@ -75,7 +75,7 @@ describe("El chat: fotos, comprobantes, respuestas y quién contesta", () => {
     expect((await conv()).cuenta.saldo).toBe(10000);
 
     const form = await (await nav.ir(`/conversaciones/${cid}?pago=${foto}`)).text();
-    expect(form).toContain("Dejar por validar");
+    expect(form).toContain("Dejar por confirmar");
     // Sin monto no pasa, y no se pierde lo escrito.
     const mal = await nav.enviar(`/conversaciones/${cid}/pago`, { factura_id: f.id, monto: "", metodo: "yappy", referencia: "ABC-77", archivo_id: foto });
     expect(mal.status).toBe(422);

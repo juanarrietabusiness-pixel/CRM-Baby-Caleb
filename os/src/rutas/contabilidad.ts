@@ -116,7 +116,7 @@ contabilidad.get("/contabilidad", async (c) => {
   </section>`;
   const banco = cu
     ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("banknote", 18)} ¿La utilidad cuadra con el banco?</div>
-        ${cu.cuadra ? aviso("Sí: todo el extracto del mes está conciliado y no queda nada de los libros sin aparecer en el banco.", "ok") : aviso(h`${cu.motivos.map((m) => h`<div>${m}</div>`)}`, "warn")}
+        ${cu.cuadra ? aviso("Sí: todo lo del banco de este mes está identificado y no queda nada de los libros sin aparecer en el banco.", "ok") : aviso(h`${cu.motivos.map((m) => h`<div>${m}</div>`)}`, "warn")}
         <div class="acciones"><a class="btn" href="/contabilidad/cuadre?mes=${mes}">${ico("scale", 16)} Ver el cuadre</a><a class="btn" href="/contabilidad/banco?mes=${mes}">${ico("upload", 16)} Banco</a></div>
       </section>`
     : "";
@@ -151,7 +151,7 @@ interface MovimientoVista {
 }
 interface Candidato { linea_id: string; fecha: string; monto: number; asiento_id: string; numero: string; concepto: string; origen_tipo: string; origen_id: string; referencia: string }
 
-const ESTADO_MOV: Record<MovimientoVista["estado"], [string, "warn" | "ok" | "dim"]> = { pendiente: ["Pendiente", "warn"], conciliado: ["Conciliado", "ok"], ignorado: ["Ignorado", "dim"] };
+const ESTADO_MOV: Record<MovimientoVista["estado"], [string, "warn" | "ok" | "dim"]> = { pendiente: ["Pendiente", "warn"], conciliado: ["Identificado", "ok"], ignorado: ["Ignorado", "dim"] };
 
 contabilidad.get("/contabilidad/banco", async (c) => {
   exigirRol(c, BANCO);
@@ -163,11 +163,11 @@ contabilidad.get("/contabilidad/banco", async (c) => {
     await correrAccion(c, "banco.movimientos", { mes, ...(estado ? { estado } : {}), pagina: paginaDe(c) }),
   ) ?? { total: 0, pagina: 1, por_pagina: 100, filas: [] };
   const base = `/contabilidad/banco?mes=${mes}${estado ? `&estado=${estado}` : ""}`;
-  const cargar = h`<details class="tarjeta" ${d.total === 0 ? raw("open") : ""}><summary>${ico("upload", 16)} Cargar el extracto del banco</summary>
+  const cargar = h`<details class="tarjeta" ${d.total === 0 ? raw("open") : ""}><summary>${ico("upload", 16)} Cargar los movimientos del banco</summary>
     <form method="post" action="/contabilidad/banco/importar" class="form" enctype="multipart/form-data" data-hx-boost="false" style="margin-top:12px">
       <div class="campo ancho"><label for="f-archivo">Archivo CSV de la banca en línea</label><input id="f-archivo" name="archivo" type="file" accept=".csv,text/csv,text/plain"></div>
-      ${campo({ nombre: "csv", etiqueta: "…o pegue aquí el texto del extracto", tipo: "textarea", ancho: true, placeholder: "Fecha,Descripción,Referencia,Monto" })}
-      <p class="ayuda-texto ancho">Sirve con columnas de fecha, descripción, referencia y monto (o débito y crédito). Lo que ya estaba cargado no se repite, y cada movimiento con una sola pareja en los libros se concilia solo.</p>
+      ${campo({ nombre: "csv", etiqueta: "…o pegue aquí el texto que da el banco", tipo: "textarea", ancho: true, placeholder: "Fecha,Descripción,Referencia,Monto" })}
+      <p class="ayuda-texto ancho">Sirve con columnas de fecha, descripción, referencia y monto (o débito y crédito). Lo que ya estaba cargado no se repite, y cada movimiento con una sola pareja en los libros se une solo.</p>
       <div class="ancho acciones"><button class="btn btn-primario">${ico("upload", 16)} Cargar</button></div>
     </form></details>`;
   const lista = d.filas.length
@@ -178,16 +178,16 @@ contabilidad.get("/contabilidad/banco", async (c) => {
           <td data-label="">${m.descripcion}${m.referencia ? h` <span class="apagado mono" style="font-size:12px">· ${m.referencia}</span>` : ""}</td>
           <td data-label="Monto" class="num" style="color:${m.monto < 0 ? "var(--bad)" : "inherit"}">${m.monto_texto}</td>
           <td data-label="Estado">${insignia(ESTADO_MOV[m.estado][0], ESTADO_MOV[m.estado][1])}</td>
-          <td data-label="En los libros">${m.asiento ? h`<span class="mono">${m.asiento.numero}</span> ${m.asiento.concepto}` : m.estado === "pendiente" ? h`<a href="/contabilidad/banco/${m.id}">Conciliar</a>` : (m.motivo ?? "—")}</td>
+          <td data-label="En los libros">${m.asiento ? h`<span class="mono">${m.asiento.numero}</span> ${m.asiento.concepto}` : m.estado === "pendiente" ? h`<a href="/contabilidad/banco/${m.id}">Decir qué es</a>` : (m.motivo ?? "—")}</td>
         </tr>`)}</tbody></table></div>
       ${paginador({ total: d.total, pagina: d.pagina, porPagina: d.por_pagina, base })}`
-    : vacio("banknote", estado ? "Nada en este estado" : "No hay movimientos de este mes", "Cargue el extracto del banco: el sistema lo compara con los cobros y los gastos y concilia solo lo que puede.");
+    : vacio("banknote", estado ? "Nada en este estado" : "No hay movimientos de este mes", "Cargue los movimientos del banco: el sistema los compara con los cobros y los gastos y une solo lo que puede.");
   const cuerpo = h`<div class="barra-lista">${selectorMes("/contabilidad/banco", mes, estado ? h`<input type="hidden" name="estado" value="${estado}">` : "")}
       <a class="btn" href="/contabilidad/cuadre?mes=${mes}">${ico("scale", 16)} Cuadre del mes</a></div>
     <div class="chips" role="group" aria-label="Estado">
       <a class="chip" href="/contabilidad/banco?mes=${mes}" aria-current="${!estado}">Todos</a>
       <a class="chip" href="/contabilidad/banco?mes=${mes}&estado=pendiente" aria-current="${estado === "pendiente"}">Pendientes</a>
-      <a class="chip" href="/contabilidad/banco?mes=${mes}&estado=conciliado" aria-current="${estado === "conciliado"}">Conciliados</a>
+      <a class="chip" href="/contabilidad/banco?mes=${mes}&estado=conciliado" aria-current="${estado === "conciliado"}">Identificados</a>
       <a class="chip" href="/contabilidad/banco?mes=${mes}&estado=ignorado" aria-current="${estado === "ignorado"}">Ignorados</a>
     </div>
     ${cargar}${lista}`;
@@ -199,17 +199,17 @@ contabilidad.post("/contabilidad/banco/importar", async (c) => {
   const b = await formulario(c);
   const archivo = Array.isArray(b.archivo) ? b.archivo[0] : b.archivo;
   let csv = txt(b, "csv") ?? "";
-  let nombre = "Extracto pegado";
+  let nombre = "Texto pegado";
   if (archivo instanceof File && archivo.size > 0) {
     if (archivo.size > 600_000) {
-      avisar(c, "El archivo pesa más de 600 KB. Descargue el extracto de un solo mes.", "bad");
+      avisar(c, "El archivo pesa más de 600 KB. Descargue un solo mes.", "bad");
       return ir(c, "/contabilidad/banco");
     }
     csv = await archivo.text();
     nombre = archivo.name.slice(0, 120) || "Extracto";
   }
   if (csv.trim().length < 10) {
-    avisar(c, "Escoja el archivo del extracto o pegue su texto.", "bad");
+    avisar(c, "Escoja el archivo del banco o pegue su texto.", "bad");
     return ir(c, "/contabilidad/banco");
   }
   const r = await correrAccion(c, "banco.importar", { nombre, csv });
@@ -218,7 +218,7 @@ contabilidad.post("/contabilidad/banco/importar", async (c) => {
     avisar(c, resultado(r), "bad");
     return ir(c, "/contabilidad/banco");
   }
-  avisar(c, `Cargué ${d.nuevas} movimiento(s) nuevos${d.repetidas ? ` (${d.repetidas} ya estaban)` : ""}; ${d.conciliados_solos} se conciliaron solos.${d.avisos.length ? ` ${d.avisos.length} línea(s) no se pudieron leer.` : ""}`);
+  avisar(c, `Cargué ${d.nuevas} movimiento(s) nuevos${d.repetidas ? ` (${d.repetidas} ya estaban)` : ""}; ${d.conciliados_solos} se unieron solos.${d.avisos.length ? ` ${d.avisos.length} línea(s) no se pudieron leer.` : ""}`);
   return ir(c, `/contabilidad/banco${d.desde ? `?mes=${d.desde.slice(0, 7)}` : ""}`);
 });
 
@@ -262,7 +262,7 @@ contabilidad.get("/contabilidad/banco/:id", async (c) => {
             ${campo({ nombre: "descripcion", etiqueta: "Descripción", valor: m.descripcion, ancho: true })}
             <div class="campo"><label for="f-proveedor_id">Proveedor</label><select id="f-proveedor_id" name="proveedor_id"><option value="">— Sin proveedor —</option>${proveedores.map((p) => h`<option value="${p.id}">${p.nombre}</option>`)}</select></div>
             <label class="check" style="align-self:end"><input type="checkbox" name="con_itbms" value="1"> <span>El monto ya trae ITBMS (7 %)</span></label>
-            <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Registrar el gasto y conciliar</button></div>
+            <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Registrar el gasto</button></div>
           </form></details>`
       : "";
     const otra = libros
@@ -270,7 +270,7 @@ contabilidad.get("/contabilidad/banco/:id", async (c) => {
           <form method="post" action="/contabilidad/banco/${m.id}/otra-cuenta" class="form" style="margin-top:12px">
             ${selector({ nombre: "cuenta", etiqueta: "Contra qué cuenta", opciones: cuentas.map((k) => [k.codigo, `${k.codigo} · ${k.nombre}`]), valor: m.monto > 0 ? "3102" : "3102" })}
             ${campo({ nombre: "concepto", etiqueta: "Concepto", valor: m.descripcion, ancho: true })}
-            <div class="ancho acciones"><button class="btn">${ico("check", 16)} Registrar y conciliar</button></div>
+            <div class="ancho acciones"><button class="btn">${ico("check", 16)} Registrar</button></div>
           </form></details>`
       : "";
     const ignorar = h`<details class="tarjeta"><summary>${ico("eye-off", 16)} Ignorar este movimiento</summary>
@@ -294,18 +294,18 @@ const mov = (c: C) => c.req.param("id") ?? "";
 contabilidad.post("/contabilidad/banco/:id/conciliar", async (c) => {
   exigirRol(c, BANCO);
   const b = await formulario(c);
-  return despues(c, await correrAccion(c, "banco.conciliar", { id: mov(c), linea_id: txt(b, "linea_id") ?? "" }), "Conciliado.", `/contabilidad/banco/${mov(c)}`);
+  return despues(c, await correrAccion(c, "banco.conciliar", { id: mov(c), linea_id: txt(b, "linea_id") ?? "" }), "Listo: quedó identificado.", `/contabilidad/banco/${mov(c)}`);
 });
 contabilidad.post("/contabilidad/banco/:id/gasto", async (c) => {
   exigirRol(c, BANCO);
   const b = await formulario(c);
   const r = await correrAccion(c, "banco.registrar_gasto", { id: mov(c), categoria: txt(b, "categoria") ?? "otros", descripcion: txtOpc(b, "descripcion"), proveedor_id: txtOpc(b, "proveedor_id") ?? null, con_itbms: txt(b, "con_itbms") === "1" });
-  return despues(c, r, "Gasto registrado y conciliado.", `/contabilidad/banco/${mov(c)}`);
+  return despues(c, r, "Gasto registrado y unido al movimiento.", `/contabilidad/banco/${mov(c)}`);
 });
 contabilidad.post("/contabilidad/banco/:id/otra-cuenta", async (c) => {
   exigirRol(c, LIBROS);
   const b = await formulario(c);
-  return despues(c, await correrAccion(c, "banco.otra_cuenta", { id: mov(c), cuenta: txt(b, "cuenta") ?? "", concepto: txtOpc(b, "concepto") }), "Registrado y conciliado.", `/contabilidad/banco/${mov(c)}`);
+  return despues(c, await correrAccion(c, "banco.otra_cuenta", { id: mov(c), cuenta: txt(b, "cuenta") ?? "", concepto: txtOpc(b, "concepto") }), "Registrado y unido al movimiento.", `/contabilidad/banco/${mov(c)}`);
 });
 contabilidad.post("/contabilidad/banco/:id/ignorar", async (c) => {
   exigirRol(c, BANCO);
@@ -345,8 +345,8 @@ contabilidad.get("/contabilidad/cuadre", async (c) => {
         <div><dt>Entradas</dt><dd class="mono">${dinero(q.banco.entradas)}</dd></div>
         <div><dt>Salidas</dt><dd class="mono">${dinero(q.banco.salidas)}</dd></div>
         <div><dt>Al cierre (libros)</dt><dd class="mono"><b>${dinero(q.banco.fin)}</b></dd></div>
-        <div><dt>Extracto · movimientos</dt><dd>${q.extracto.movimientos} (${q.extracto.conciliados} conciliados, ${q.extracto.pendientes} pendientes)</dd></div>
-        <div><dt>Extracto · neto del mes</dt><dd class="mono">${dinero(q.extracto.neto)}</dd></div>
+        <div><dt>Banco · movimientos</dt><dd>${q.extracto.movimientos} (${q.extracto.conciliados} identificados, ${q.extracto.pendientes} pendientes)</dd></div>
+        <div><dt>Banco · neto del mes</dt><dd class="mono">${dinero(q.extracto.neto)}</dd></div>
         ${q.saldo_extracto !== null ? h`<div><dt>Saldo que dice el banco</dt><dd class="mono">${dinero(q.saldo_extracto)}</dd></div><div><dt>Diferencia</dt><dd class="mono" style="color:${q.diferencia_extracto ? "var(--bad)" : "inherit"}">${dinero(q.diferencia_extracto ?? 0)}</dd></div>` : ""}
         <div><dt>Caja al cierre</dt><dd class="mono">${dinero(q.caja.fin)}</dd></div>
       </dl>
@@ -357,7 +357,7 @@ contabilidad.get("/contabilidad/cuadre", async (c) => {
       : ""}
     ${q.en_transito.length
       ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("clock", 18)} En los libros y no en el banco</div>
-          <p class="ayuda-texto">Cobros o pagos registrados como transferencia que el extracto no trae. Pueden estar en tránsito, o se registraron con el método equivocado.</p>
+          <p class="ayuda-texto">Cobros o pagos registrados como transferencia que el banco no trae. Pueden estar en tránsito, o se registraron con el método equivocado.</p>
           <ul class="lista-simple">${q.en_transito.map((l) => h`<li><span class="mono">${l.numero}</span> · ${l.fecha} · ${l.concepto} · <span class="mono">${dinero(l.monto)}</span></li>`)}</ul></section>`
       : ""}`;
   return pag(c, "Cuadre con el banco", `/contabilidad/cuadre`, cuerpo, [{ etiqueta: "Cuadre con el banco", ruta: "/contabilidad/cuadre" }, { etiqueta: mesLargo(mes) }]);
@@ -478,7 +478,7 @@ contabilidad.get("/contabilidad/asientos", async (c) => {
             <td data-label="Estado">${a.tipo === "reverso" ? insignia("Reverso", "info") : a.revertido ? insignia("Revertido", "dim") : insignia("Vigente", "ok")}</td>
           </tr>`)}</tbody></table></div>
         ${paginador({ total: d.total, pagina: d.pagina, porPagina: d.por_pagina, base: qs({}) })}`
-      : vacio("book-open", "No hay asientos aquí", "Se hacen solos al publicar una factura, validar un cobro o registrar un gasto.")}`;
+      : vacio("book-open", "No hay asientos aquí", "Se hacen solos al emitir una factura, confirmar un pago o registrar un gasto.")}`;
   return pag(c, "Libro diario", qs({}), cuerpo, [{ etiqueta: "Libro diario", ruta: "/contabilidad/asientos" }, ...(mes ? [{ etiqueta: mesLargo(mes) }] : [])]);
 });
 

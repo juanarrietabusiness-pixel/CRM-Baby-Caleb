@@ -214,6 +214,32 @@
     }
   });
 
+  // ── Teclado: N crea lo de esta pantalla, / busca, las flechas recorren la lista y Enter abre ──
+  document.addEventListener("keydown", function (e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    var t = e.target, capa = $("#paleta"), cajon = $("#cajon");
+    if (t.closest && t.closest("input,textarea,select,[contenteditable],dialog,audio,video")) return;
+    if ((capa && !capa.hidden) || (cajon && !cajon.hidden) || $("dialog[open]")) return;
+    var visible = function (x) { return x.offsetParent !== null; };
+    var todos = function (sel) { return Array.prototype.filter.call(document.querySelectorAll(sel), visible); };
+    if ((e.key === "n" || e.key === "N") && !e.repeat) {
+      var a = todos('#contenido a.btn[href*="/nuev"]')[0] || $('.lateral a[href="/facturas/nueva"]');
+      if (a) { e.preventDefault(); a.click(); }
+      return;
+    }
+    if (e.key === "/") {
+      var b = todos('#contenido form[role="search"] input:not([type="hidden"])')[0];
+      e.preventDefault(); if (b) { b.focus(); b.select(); } else abrirPaleta();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || $("[data-lado].abierta")) return;
+    var filas = todos("#contenido tbody a.fila-enlace, #contenido .para-hoy a.btn"); if (!filas.length) return;
+    var i = filas.indexOf(document.activeElement);
+    if (i < 0 && e.key === "ArrowUp") return;
+    var s = filas[e.key === "ArrowDown" ? i + 1 : i - 1]; if (!s) return;
+    e.preventDefault(); s.focus(); s.scrollIntoView({ block: "nearest" });
+  });
+
   // ── Recoger automáticamente la barra lateral (preferencia del navegador) ──
   function aplicarRecoger() {
     var r = false;

@@ -8,7 +8,7 @@ import { leerEmpresa } from "../nucleo/empresa";
 import { correr, id, uno } from "../nucleo/db";
 import { ingresar, registrarAcceso } from "../seguridad/acceso";
 import { claveSegura, cifrar, descifrar, hashClave, iguales, sha256 } from "../seguridad/cripto";
-import { COOKIE_SESION, cookieBorrar, cookieSesion, completarDosfa, crearSesion, leerSesion, cerrarSesion } from "../seguridad/sesiones";
+import { COOKIE_EQUIPO, COOKIE_SESION, cookieBorrar, cookieEquipo, equipoRecordado, recordarEquipo, cookieSesion, completarDosfa, crearSesion, leerSesion, cerrarSesion } from "../seguridad/sesiones";
 import { nuevoSecretoTotp, uriTotp, verificarTotp } from "../seguridad/totp";
 import { correoValido } from "../nucleo/formatos";
 import { leerCookie } from "../plataforma/tenencia";
@@ -45,11 +45,15 @@ acceso.post("/ingresar", async (c) => {
   const correo = txt(b, "correo") ?? "";
   const r = await ingresar(db, { correo, clave: txt(b, "clave") ?? "", ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   if (!r.ok) return html(c, paginaSuelta("Entrar", cajaIngreso(e.nombre, r.mensaje, correo), e.color_acento), 401);
-  const pendiente = r.necesita2fa || r.debeActivar2fa;
+  // En un equipo que la persona pidió recordar, el código ya se dio: no se repite.
+  const conocido = r.necesita2fa && (await equipoRecordado(db, leerCookie(c.req.header("cookie") ?? null, COOKIE_EQUIPO), r.usuarioId, Date.now()));
+  const pideCodigo = r.necesita2fa && !conocido;
+  const pendiente = pideCodigo || r.debeActivar2fa;
   const t = await crearSesion(db, r.usuarioId, { ip: ip(c), navegador: navegador(c), dosfaPendiente: pendiente, ahora: Date.now() });
   c.header("Set-Cookie", cookieSesion(t, esSegura(c)), { append: true });
   if (!pendiente) await registrarAcceso(db, { evento: "ingreso", usuarioId: r.usuarioId, correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
-  return c.redirect(r.necesita2fa ? "/ingresar/2fa" : r.debeActivar2fa ? "/ingresar/activar-2fa" : destinoTrasIngreso(c, "/"), 303);
+  if (conocido) await registrarAcceso(db, { evento: "equipo_recordado", usuarioId: r.usuarioId, correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
+  return c.redirect(pideCodigo ? "/ingresar/2fa" : r.debeActivar2fa ? "/ingresar/activar-2fa" : destinoTrasIngreso(c, "/"), 303);
 });
 
 async function sesionPendiente(c: C) {
@@ -71,6 +75,7 @@ function cajaDosfa(error?: string) {
     ${error ? aviso(error, "bad") : ""}
     <form method="post" action="/ingresar/2fa" style="display:flex;flex-direction:column;gap:14px">
       ${campo({ nombre: "codigo", etiqueta: "Código", requerido: true, autocomplete: "one-time-code", inputmode: "numeric", extra: 'pattern="[0-9 ]{6,7}" maxlength="7"' })}
+      <label class="check"><input type="checkbox" name="recordar" value="1"> <span>Recordar este equipo 30 días<small class="ayuda-texto" style="display:block">No le pediremos el código aquí. Márquelo solo si es suyo.</small></span></label>
       <button class="btn btn-primario" style="width:100%">Verificar</button>
     </form>
   </div>`;
@@ -96,6 +101,7 @@ acceso.post("/ingresar/2fa", async (c) => {
     return html(c, paginaSuelta("Verificación", cajaDosfa("Ese código no es correcto o ya venció. Pruebe con el nuevo.")), 401);
   }
   await completarDosfa(db, s.id);
+  if (txt(b, "recordar") === "1") c.header("Set-Cookie", cookieEquipo(await recordarEquipo(db, s.usuario.id, navegador(c), Date.now()), esSegura(c)), { append: true });
   await registrarAcceso(db, { evento: "dosfa_ok", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   await registrarAcceso(db, { evento: "ingreso", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   return c.redirect(destinoTrasIngreso(c, "/"), 303);
@@ -142,6 +148,8 @@ export async function confirmarSecreto(c: C, usuarioId: string, codigo: string):
   if (!u?.totp_cifrado) return false;
   if (!(await verificarTotp(await descifrar(u.totp_cifrado, c.env.OS_MASTER_KEY), codigo))) return false;
   await correr(db, "UPDATE usuarios SET totp_activo = 1, actualizado_en = ? WHERE id = ?", Date.now(), usuarioId);
+  // Un autenticador nuevo: los equipos recordados con el anterior ya no valen.
+  await correr(db, "UPDATE equipos_recordados SET olvidado = 1 WHERE usuario_id = ?", usuarioId);
   return true;
 }
 

@@ -496,7 +496,7 @@ export const accionesContabilidad = [
       const m = await exigirMovimiento(ctx.db, e.id);
       if (m.estado !== "pendiente") throw new ErrorUsuario(m.estado === "conciliado" ? "Ese movimiento ya está conciliado." : "Ese movimiento está ignorado.", "conflicto");
       const ocupada = await uno<{ id: string }>(ctx.db, "SELECT id FROM banco_movimientos WHERE linea_id = ?1 UNION SELECT movimiento_id FROM banco_lineas WHERE linea_id = ?1", e.linea_id);
-      if (ocupada) throw new ErrorUsuario("Esa partida ya está conciliada con otro movimiento.", "conflicto");
+      if (ocupada) throw new ErrorUsuario("Esa partida ya está unida a otro movimiento.", "conflicto");
       try {
         await ctx.db.batch([
           ctx.db.prepare("UPDATE banco_movimientos SET estado = 'conciliado', linea_id = ?, conciliado_por = ?, quien = ?, conciliado_en = ? WHERE id = ? AND estado = 'pendiente'").bind(e.linea_id, ctx.usuario.id, ctx.usuario.nombre, ctx.ahora, m.id),

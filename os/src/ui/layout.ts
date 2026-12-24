@@ -2,12 +2,14 @@ import { h, ico, raw, type Html } from "./html";
 import type { Empresa } from "../nucleo/empresa";
 import { textoSobre } from "../nucleo/empresa";
 import type { Usuario } from "../nucleo/contexto";
-import { NOMBRE_ROL, type Rol } from "../nucleo/roles";
-import type { EntradaMenu, Modulo } from "../nucleo/modulos";
+import { NOMBRE_ROL } from "../nucleo/roles";
+import { armarMenu, type Grupo } from "./menu";
 
 export interface Marco {
   empresa: Empresa;
   usuario: Usuario;
+  /** La empresa que alquila el sistema (ve «Mis clientes»). */
+  plataforma?: boolean;
   aviso?: { texto: string; tipo: "ok" | "bad" } | null;
 }
 
@@ -26,22 +28,6 @@ export interface Pagina {
   /** La pantalla ocupa todo el alto y cada columna se desliza por su lado (el chat). */
   lleno?: boolean;
   cuerpo: Html;
-}
-
-/** Entradas de Ajustes que cada rol ve. */
-const AJUSTES_POR_ROL: Record<string, Rol[]> = {
-  "/ajustes": ["gerencia", "administrador"],
-  "/ajustes/usuarios": ["gerencia", "administrador"],
-  "/ajustes/cuenta": ["vendedor", "caja", "contador", "gerencia", "administrador"],
-  "/ajustes/por-confirmar": ["gerencia", "administrador"],
-  "/ajustes/factura-electronica": ["gerencia", "administrador"],
-  "/ajustes/bitacora": ["contador", "gerencia", "administrador"],
-  "/ajustes/respaldos": ["administrador"],
-};
-
-export function menuDe(m: Modulo, rol: Rol): EntradaMenu[] {
-  if (m.id !== "ajustes") return m.menu;
-  return m.menu.filter((e) => AJUSTES_POR_ROL[e.ruta]?.includes(rol) ?? true);
 }
 
 function iniciales(nombre: string): string {
@@ -68,26 +54,53 @@ function enlaceActual(ruta: string, destino: string): boolean {
   return ruta === destino || (destino !== "/" && !destino.includes("?") && ruta.split("?")[0] === destino && !ruta.includes("?"));
 }
 
-function navApps(marco: Marco, p: Pagina, movil: boolean): Html {
-  const apps = marco.empresa.encendidos.filter((m) => m.id !== "ajustes" || menuDe(m, marco.usuario.rol).length > 0);
-  return h`${apps.map((m) => {
-    const menu = menuDe(m, marco.usuario.rol);
-    const activa = m.id === p.activo;
-    if (menu.length <= 1) {
-      const destino = menu[0]?.ruta ?? "/";
-      return h`<a class="app-enlace" href="${destino}" ${activa ? raw('aria-current="page"') : ""}>${ico(m.icono, 18)}<span>${m.nombre}</span></a>`;
-    }
-    return h`<details class="app-grupo ${activa ? "activa" : ""}" ${activa || movil ? raw("open") : ""} data-app="${m.id}">
-      <summary>${ico(m.icono, 18)}<span>${m.nombre}</span>${m.id === "crm" ? h`<b class="burbuja-n" data-sin-leer hidden></b>` : ""}${ico("chevron-down", 14, "chev")}</summary>
-      <div class="submenu">${menu.map((e) => h`<a href="${e.ruta}" ${enlaceActual(p.ruta, e.ruta) ? raw('aria-current="page"') : ""}>${e.etiqueta}</a>`)}</div>
+function entradaMenu(g: Grupo, p: Pagina, abierto: boolean): Html {
+  // «Mi dinero» se reconoce por su ruta: la pantalla es del módulo de contabilidad.
+  const id = p.ruta.startsWith("/dinero") ? "dinero" : p.activo;
+  const activa = g.activos.includes(id);
+  const chats = g.id === "crm" ? h`<b class="burbuja-n" data-sin-leer hidden></b>` : "";
+  if (g.entradas.length <= 1) {
+    return h`<a class="app-enlace" href="${g.entradas[0]?.ruta ?? "/"}" ${activa ? raw('aria-current="page"') : ""}>${ico(g.icono, 18)}<span>${g.nombre}</span>${chats}</a>`;
+  }
+  return h`<details class="app-grupo ${activa ? "activa" : ""}" ${activa || abierto ? raw("open") : ""} data-app="${g.id}">
+      <summary>${ico(g.icono, 18)}<span>${g.nombre}</span>${chats}${ico("chevron-down", 14, "chev")}</summary>
+      <div class="submenu">${g.entradas.map((e) => h`<a href="${e.ruta}" ${enlaceActual(p.ruta, e.ruta) ? raw('aria-current="page"') : ""}>${e.etiqueta}</a>`)}</div>
     </details>`;
-  })}`;
+}
+
+function navApps(marco: Marco, p: Pagina): Html {
+  const { principales, mas, sencillo } = armarMenu(marco.empresa, marco.usuario.rol, !!marco.plataforma);
+  const enMas = mas.some((g) => g.activos.includes(p.activo) && !p.ruta.startsWith("/dinero"));
+  const lista = h`${mas.map((g) => entradaMenu(g, p, false))}`;
+  return h`${principales.map((g) => entradaMenu(g, p, g.id !== "inicio" && sencillo && g.id === "facturacion"))}
+    ${!mas.length ? "" : sencillo
+      ? h`<details class="app-mas" ${enMas ? raw("open") : ""}><summary>${ico("layout-grid", 18)}<span>Ver todo</span>${ico("chevron-down", 14, "chev")}</summary>${lista}</details>`
+      : h`<h2 class="app-titulo">Más</h2>${lista}`}`;
+}
+
+/** En el teléfono, los mismos cinco abajo, con «Facturar» en el medio. */
+function barraInferior(marco: Marco, p: Pagina): Html {
+  const { principales } = armarMenu(marco.empresa, marco.usuario.rol, false);
+  const tiene = (id: string) => principales.some((g) => g.id === id);
+  const enDinero = p.ruta.startsWith("/dinero");
+  const boton = (ruta: string, icono: string, texto: string, activo: boolean, extra: Html | string = "", clase = "") =>
+    h`<a href="${ruta}" class="${clase}" ${activo ? raw('aria-current="page"') : ""}>${ico(icono, 20)}<span>${texto}</span>${extra}</a>`;
+  const clientes = tiene("contactos") ? boton("/contactos?f=clientes", "users", "Clientes", p.activo === "contactos") : boton("/guia", "compass", "Guía", p.activo === "guia");
+  const facturar = tiene("facturacion") && marco.usuario.rol !== "contador";
+  const chats = tiene("crm") ? boton("/conversaciones", "messages-square", "Chats", p.activo === "crm", h`<b class="burbuja-n" data-sin-leer hidden></b>`) : null;
+  const dinero = tiene("dinero") ? boton("/dinero", "hand-coins", "Mi dinero", enDinero) : null;
+  return h`<nav class="barra-inferior" aria-label="Navegación rápida">
+  ${boton("/", "house", "Inicio", p.activo === "inicio")}
+  ${chats ?? clientes}
+  ${facturar ? boton("/facturas/nueva", "plus", "Facturar", p.ruta.startsWith("/facturas/nueva"), "", "principal-abajo") : boton("/guia", "compass", "Guía", p.activo === "guia")}
+  ${dinero ?? (chats ? clientes : h`<button type="button" data-abrir-paleta aria-label="Buscar en todo">${ico("search", 20)}<span>Buscar</span></button>`)}
+  <button type="button" id="abrir-cajon" aria-expanded="false" aria-controls="cajon">${ico("menu", 20)}<span>Menú</span></button>
+</nav>`;
 }
 
 export function pagina(marco: Marco, p: Pagina): Html {
   const e = marco.empresa;
   const acento = /^#[0-9a-f]{6}$/i.test(e.color_acento) ? e.color_acento : "#1E90FF";
-  const tieneContactos = e.encendidos.some((m) => m.id === "contactos");
   const migas = p.migas ?? [];
   const conChat = e.encendidos.some((m) => m.id === "crm") && ["vendedor", "gerencia", "administrador"].includes(marco.usuario.rol);
   return h`<!doctype html>
@@ -115,7 +128,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
 <div class="app">
   <aside class="lateral d-only" aria-label="Aplicaciones">
     ${marca(e)}
-    <nav class="apps" aria-label="Menú principal">${navApps(marco, p, false)}</nav>
+    <nav class="apps" aria-label="Menú principal">${navApps(marco, p)}</nav>
     <div class="lateral-pie">
       <a class="app-enlace" href="/guia">${ico("compass", 18)}<span>Guía</span></a>
       <label><input type="checkbox" id="recoger"> Recoger automáticamente</label>
@@ -149,20 +162,14 @@ export function pagina(marco: Marco, p: Pagina): Html {
   </div>
 </div>
 
-<nav class="barra-inferior" aria-label="Navegación rápida">
-  <a href="/" ${p.activo === "inicio" ? raw('aria-current="page"') : ""}>${ico("house", 20)}<span>Inicio</span></a>
-  ${tieneContactos ? h`<a href="/contactos" ${p.activo === "contactos" ? raw('aria-current="page"') : ""}>${ico("users", 20)}<span>Contactos</span></a>` : h`<a href="/guia" ${p.activo === "guia" ? raw('aria-current="page"') : ""}>${ico("compass", 20)}<span>Guía</span></a>`}
-  <button type="button" data-abrir-paleta aria-label="Buscar en todo">${ico("search", 20)}<span>Buscar</span></button>
-  <button type="button" id="abrir-cajon" aria-expanded="false" aria-controls="cajon">${ico("menu", 20)}<span>Menú</span></button>
-</nav>
+${barraInferior(marco, p)}
 
 <div class="cajon" id="cajon" role="dialog" aria-modal="true" aria-label="Menú" hidden>
   <div style="display:flex;align-items:center;justify-content:space-between">
     ${marca(e)}
     <button type="button" class="btn btn-icono" id="cerrar-cajon" aria-label="Cerrar menú">${ico("x", 20)}</button>
   </div>
-  <h2>Aplicaciones</h2>
-  <nav class="apps" aria-label="Menú completo">${navApps(marco, p, true)}</nav>
+    <nav class="apps" aria-label="Menú completo">${navApps(marco, p)}</nav>
   <h2>Ayuda</h2>
   <a class="app-enlace" href="/guia">${ico("compass", 18)}<span>Guía: ¿dónde se hace?</span></a>
   <h2>Cuenta</h2>

@@ -43,7 +43,7 @@ describe("contabilidad desde el panel", () => {
     expect(imp.headers.get("location")).toBe("/contabilidad/banco?mes=2027-03");
     const banco = await (await nav.ir("/contabilidad/banco?mes=2027-03")).text();
     expect(banco).toContain("Comisión ACH");
-    expect(banco).toContain("Conciliado");
+    expect(banco).toContain("Identificado");
     expect(banco).toContain("Pendiente");
 
     const pendiente = await db.prepare("SELECT id FROM banco_movimientos WHERE estado = 'pendiente'").first<{ id: string }>();

@@ -3,6 +3,7 @@
   "empresas": [
     {
       "slug": "agencia",
+      "plataforma": true,
       "d1": {
         "nombre": "juancitoads-os-agencia",
         "id": "52aa95bb-6fc8-4a88-990e-f600280a8c3e"
@@ -15,6 +16,7 @@
     },
     {
       "slug": "prueba",
+      "propia": true,
       "d1": {
         "nombre": "juancitoads-os-prueba",
         "id": "b853fa65-8a50-42d7-a8d9-49f553887440"
@@ -27,6 +29,7 @@
     },
     {
       "slug": "demo",
+      "propia": true,
       "d1": {
         "nombre": "juancitoads-os-demo",
         "id": "f84e11a0-cef0-491a-b25f-f4a63fd3fe78"

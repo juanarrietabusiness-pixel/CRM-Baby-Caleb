@@ -103,7 +103,7 @@ conversaciones.get("/conversaciones", async (c) => {
   const { lista, vista, parte } = await columnaLista(c);
   if (parte) return parte;
   const cuerpo = h`<div class="chat3">${lista}<div class="chat3-centro chat3-nada">${vacio("messages-square", "Escoja una conversación", "Se abre aquí al lado, con los datos y la cuenta del cliente.")}</div></div>`;
-  return html(c, pagina(c.get("marco"), { titulo: "Conversaciones", activo: "crm", ruta: vista === "abiertas" ? "/conversaciones" : `/conversaciones?vista=${vista}`, lleno: true, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: NOMBRE_VISTA[vista] }], cuerpo }));
+  return html(c, pagina(c.get("marco"), { titulo: "Chats", activo: "crm", ruta: vista === "abiertas" ? "/conversaciones" : `/conversaciones?vista=${vista}`, lleno: true, migas: [{ etiqueta: "Chats", ruta: "/conversaciones" }, { etiqueta: NOMBRE_VISTA[vista] }], cuerpo }));
 });
 
 function bandejaVivo(d: { filas: FilaConversacion[]; hay_mas: boolean }, vista: Vista, base: string, pag: number, f: string, activa?: string): Html {
@@ -152,7 +152,7 @@ async function pantallaRapidas(c: C, o: { v?: Partial<Rapida>; error?: string } 
     </form>
     ${filas.length ? h`<div class="pila">${filas.map((r) => h`<section class="tarjeta"><div class="tarjeta-titulo">${r.titulo}</div><p style="white-space:pre-wrap">${r.texto}</p>
       <div class="acciones" style="margin-top:12px"><a class="btn" href="/conversaciones/respuestas?id=${r.id}">${ico("pencil", 16)} Cambiar</a><form method="post" action="/conversaciones/respuestas/${r.id}/borrar"><button class="btn btn-peligro">${ico("trash-2", 16)} Borrar</button></form></div></section>`)}</div>` : vacio("message-circle", "Todavía no hay respuestas rápidas", "Guarde lo que contesta todos los días: horario, dirección, formas de pago.")}`;
-  return html(c, pagina(c.get("marco"), { titulo: "Respuestas rápidas", activo: "crm", ruta: "/conversaciones/respuestas", migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: "Respuestas rápidas" }], cuerpo }), o.error ? 422 : 200);
+  return html(c, pagina(c.get("marco"), { titulo: "Respuestas rápidas", activo: "crm", ruta: "/conversaciones/respuestas", migas: [{ etiqueta: "Chats", ruta: "/conversaciones" }, { etiqueta: "Respuestas rápidas" }], cuerpo }), o.error ? 422 : 200);
 }
 conversaciones.get("/conversaciones/respuestas", (c) => pantallaRapidas(c));
 conversaciones.post("/conversaciones/respuestas", async (c) => {
@@ -199,7 +199,7 @@ function pantallaProbar(c: C, o: { pregunta?: string; prueba?: Prueba; error?: s
           </section>`
         : ""
     }`;
-  return html(c, pagina(c.get("marco"), { titulo: "Probar el bot", activo: "crm", ruta: "/conversaciones/probar", migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: "Probar el bot" }], cuerpo }), o.error ? 422 : 200);
+  return html(c, pagina(c.get("marco"), { titulo: "Probar el bot", activo: "crm", ruta: "/conversaciones/probar", migas: [{ etiqueta: "Chats", ruta: "/conversaciones" }, { etiqueta: "Probar el bot" }], cuerpo }), o.error ? 422 : 200);
 }
 
 conversaciones.get("/conversaciones/probar", (c) => pantallaProbar(c, {}));
@@ -349,8 +349,8 @@ function formPago(c: C, v: VistaConversacion, o: { archivo?: string; valores?: R
       ${campo({ nombre: "referencia", etiqueta: "Número de referencia", valor: x.referencia ?? "", ancho: true })}
       ${campo({ nombre: "fecha", etiqueta: "Fecha", tipo: "date", valor: x.fecha ?? hoyPanama(), ancho: true })}
       ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
-      <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Dejar por validar</button><a class="btn" href="/conversaciones/${v.id}">Cancelar</a></div>
-      <p class="ancho ayuda-texto">La foto no confirma el pago: baja la deuda cuando alguien vea el dinero en el banco y lo valide.</p>
+      <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Dejar por confirmar</button><a class="btn" href="/conversaciones/${v.id}">Cancelar</a></div>
+      <p class="ancho ayuda-texto">La foto no confirma el pago: baja la deuda cuando alguien vea el dinero en el banco y lo confirme.</p>
     </form></section>`;
 }
 
@@ -410,7 +410,7 @@ async function fichaConversacion(c: C, v: VistaConversacion, o: OpcionesFicha = 
                 <div class="campo ancho"><label for="f-doc">Cotización o factura</label><select id="f-doc" name="doc">${docs.map((d) => h`<option value="${d.tipo}:${d.id}">${d.tipo === "ven" ? "Cotización" : "Factura"} ${d.numero} · ${formatoDinero(d.total)}</option>`)}</select></div>
                 ${campo({ nombre: "mensaje", etiqueta: "Mensaje (opcional)", ancho: true })}
                 <div class="ancho"><button class="btn">${ico("send", 16)} Mandar por el chat</button></div></form>`
-            : h`<p class="ayuda-texto">Este cliente no tiene cotizaciones abiertas ni facturas publicadas.</p>`}
+            : h`<p class="ayuda-texto">Este cliente no tiene cotizaciones abiertas ni facturas emitidas.</p>`}
           <a class="btn" style="margin-top:12px" href="/ventas/nueva?contacto=${v.contacto_id}">${ico("plus", 16)} Nueva cotización</a>`)
       : ""}
     ${manda(c) && personas.length
@@ -431,7 +431,7 @@ async function verConv(c: C, cid: string): Promise<VistaConversacion | null> {
 
 function paginaConv(c: C, v: VistaConversacion, cuerpo: Html, status = 200): Response {
   const nombre = v.contacto?.nombre ?? v.nombre ?? v.externo;
-  return html(c, pagina(c.get("marco"), { titulo: nombre, activo: "crm", ruta: "/conversaciones", lleno: true, migas: [{ etiqueta: "Conversaciones", ruta: "/conversaciones" }, { etiqueta: nombre }], cuerpo }), status);
+  return html(c, pagina(c.get("marco"), { titulo: nombre, activo: "crm", ruta: "/conversaciones", lleno: true, migas: [{ etiqueta: "Chats", ruta: "/conversaciones" }, { etiqueta: nombre }], cuerpo }), status);
 }
 
 /** Solo el chat y lo que lo rodea, sin recargar la página (ni perder el borrador). */
@@ -531,7 +531,7 @@ conversaciones.post("/conversaciones/:id/pago", async (c) => {
   if (!v.cuenta.facturas.some((f) => f.id === valores.factura_id)) return otra("Escoja una factura de este cliente.");
   const r = await correrAccion(c, "cobros.registrar", { factura_id: valores.factura_id, monto: valores.monto, metodo: valores.metodo, ...(valores.referencia ? { referencia: valores.referencia } : {}), ...(valores.fecha ? { fecha: valores.fecha } : {}), ...(archivo ? { archivo_id: archivo } : {}), solo_proponer: true });
   if (!r.ok) return otra(r.mensaje);
-  avisar(c, "Pago anotado. Queda por validar en Cobros: baja la deuda cuando alguien vea el dinero.");
+  avisar(c, "Pago anotado. Queda por confirmar en Pagos recibidos: baja la deuda cuando alguien vea el dinero.");
   return ir(c, `/conversaciones/${cid}`);
 });
 

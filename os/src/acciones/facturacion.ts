@@ -277,7 +277,7 @@ function sentenciasPublicar(ctx: Ctx, fid: string, serie: "factura" | "nota_cred
 export async function publicarFactura(ctx: Ctx, emp: Empresa, fid: string) {
   const f = await exigirFactura(ctx, fid);
   if (f.estado !== "borrador") throw new ErrorUsuario(`Esa factura ya está ${f.estado}${f.numero ? ` (${f.numero})` : ""}.`, "conflicto");
-  if (f.total <= 0) throw new ErrorUsuario("Una factura en cero no se publica. Revise las líneas.");
+  if (f.total <= 0) throw new ErrorUsuario("Una factura en cero no se emite. Revise las líneas.");
   exigirPeriodoAbierto(emp, f.fecha);
   const c = await exigirCliente(ctx, f.contacto_id);
   // Una factura directa (sin venta detrás) saca la mercancía al publicarse; la de una venta ya salió al confirmar.
@@ -291,13 +291,13 @@ export async function publicarFactura(ctx: Ctx, emp: Empresa, fid: string) {
     ...salida,
   ]);
   // Si la factura ya no era borrador (otra persona la publicó primero), no se tocó nada.
-  if (!r[1]?.meta.changes) throw new ErrorUsuario("Otra persona publicó o cambió esa factura al mismo tiempo. Ábrala de nuevo.", "conflicto");
+  if (!r[1]?.meta.changes) throw new ErrorUsuario("Otra persona emitió o cambió esa factura al mismo tiempo. Ábrala de nuevo.", "conflicto");
   const hecha = await exigirFactura(ctx, fid);
   return facturaCompleta(ctx.db, hecha);
 }
 
 function resumenFactura(f: { id: string }): string {
-  return `Publicar la factura ${f.id}`;
+  return `Emitir la factura ${f.id}`;
 }
 
 const ENTRADA_BORRADOR = z.object({
@@ -398,7 +398,7 @@ export const accionesFacturacion = [
     entrada: z.object({ id: z.string().min(3), motivo: z.string().trim().min(3).max(300) }),
     ejecutar: async (ctx, e) => {
       const f = await exigirFactura(ctx, e.id);
-      if (f.estado !== "borrador") throw new ErrorUsuario("Solo se descarta un borrador. Una publicada se anula o se corrige con nota de crédito.", "bloqueado");
+      if (f.estado !== "borrador") throw new ErrorUsuario("Solo se descarta un borrador. Una emitida se anula o se corrige con nota de crédito.", "bloqueado");
       await ctx.db.batch([
         ctx.db.prepare("UPDATE facturas SET estado = 'descartada', motivo = ?, actualizada_en = ? WHERE id = ? AND estado = 'borrador'").bind(e.motivo, ctx.ahora, f.id),
         sentenciaBitacora(ctx, { entidad: "factura", entidadId: f.id, accion: "descartada", motivo: e.motivo }),
@@ -409,7 +409,7 @@ export const accionesFacturacion = [
   accion({
     id: "facturas.publicar",
     modulo: "facturacion",
-    titulo: "Publicar factura",
+    titulo: "Emitir (publicar) una factura",
     descripcion: "Publica un borrador: recibe su número (FAC-000001, sin huecos) y queda CONGELADA. Lo sensible: si lo pide MCP o el agente, queda por confirmar hasta que una persona lo apruebe.",
     roles: PUBLICAN,
     escribe: true,
@@ -418,7 +418,7 @@ export const accionesFacturacion = [
     resumen: resumenFactura,
     resumenCon: async (ctx, e) => {
       const f = await uno<{ total: number; nombre: string }>(ctx.db, "SELECT f.total, c.nombre FROM facturas f JOIN contactos c ON c.id = f.contacto_id WHERE f.id = ?", e.id);
-      return f ? `Publicar la factura de ${f.nombre} por ${formatoDinero(f.total)}` : resumenFactura(e);
+      return f ? `Emitir la factura de ${f.nombre} por ${formatoDinero(f.total)}` : resumenFactura(e);
     },
     ejecutar: async (ctx, e, emp) => {
       const f = await publicarFactura(ctx, emp, e.id);
@@ -429,13 +429,13 @@ export const accionesFacturacion = [
   accion({
     id: "facturas.publicar_lote",
     modulo: "facturacion",
-    titulo: "Publicar varias facturas",
+    titulo: "Emitir (publicar) varias facturas",
     descripcion: "Publica de una vez varios borradores (p. ej. las igualas del mes). Cada una recibe su número en orden. Sensible: por MCP queda por confirmar.",
     roles: PUBLICAN,
     escribe: true,
     sensible: true,
     entrada: z.object({ ids: z.array(z.string().min(3)).min(1).max(200) }),
-    resumen: (e) => `Publicar ${e.ids.length} factura${e.ids.length === 1 ? "" : "s"} en borrador`,
+    resumen: (e) => `Emitir ${e.ids.length} factura${e.ids.length === 1 ? "" : "s"} en borrador`,
     ejecutar: async (ctx, e, emp) => {
       const hechas: { id: string; numero: string | null; total: number }[] = [];
       const fallidas: { id: string; motivo: string }[] = [];
@@ -465,7 +465,7 @@ export const accionesFacturacion = [
       const f = await exigirFactura(ctx, e.id);
       if (f.estado !== "publicada") throw new ErrorUsuario(f.estado === "borrador" ? "Un borrador se descarta, no se anula." : `Esa factura ya está ${f.estado}.`, "conflicto");
       if (f.tipo !== "factura") throw new ErrorUsuario("Una nota de crédito no se anula: emita una factura nueva.", "bloqueado");
-      if (f.pagado > 0) throw new ErrorUsuario("Esa factura ya tiene cobros validados: corríjala con una nota de crédito.", "bloqueado");
+      if (f.pagado > 0) throw new ErrorUsuario("Esa factura ya tiene pagos confirmados: corríjala con una nota de crédito.", "bloqueado");
       if (f.acreditado > 0) throw new ErrorUsuario("Esa factura ya tiene notas de crédito: corríjala con otra nota de crédito.", "bloqueado");
       if (f.cufe && f.fe_estado === "autorizada") throw new ErrorUsuario("Esa factura ya está autorizada por la DGI (tiene CUFE): se corrige con nota de crédito.", "bloqueado");
       exigirPeriodoAbierto(emp, f.fecha);
@@ -507,7 +507,7 @@ export const accionesFacturacion = [
     resumen: (e) => `Nota de crédito a ${e.factura_id}${e.lineas ? " (parcial)" : " (total)"}: ${e.motivo}`,
     ejecutar: async (ctx, e, emp) => {
       const f = await exigirFactura(ctx, e.factura_id);
-      if (f.estado !== "publicada" || f.tipo !== "factura") throw new ErrorUsuario("Solo se acredita una factura publicada.", "bloqueado");
+      if (f.estado !== "publicada" || f.tipo !== "factura") throw new ErrorUsuario("Solo se acredita una factura emitida.", "bloqueado");
       const fecha = hoyPanama(ctx.ahora);
       exigirPeriodoAbierto(emp, fecha);
       const nid = id("fac");
@@ -598,11 +598,11 @@ function sentenciasValidar(ctx: Ctx, cobroId: string): D1PreparedStatement[] {
 }
 
 async function validarCobro(ctx: Ctx, emp: Empresa, cobroId: string) {
-  if (!VALIDAN.includes(ctx.usuario.rol)) throw new ErrorUsuario("Un cobro lo valida Caja, Gerencia o Administración.", "prohibido");
+  if (!VALIDAN.includes(ctx.usuario.rol)) throw new ErrorUsuario("Un pago lo confirma Caja, Gerencia o Administración.", "prohibido");
   const c = await exigirCobro(ctx, cobroId);
   if (c.estado !== "propuesto") throw new ErrorUsuario(`Ese cobro ya está ${c.estado}.`, "conflicto");
   const f = await exigirFactura(ctx, c.factura_id);
-  if (f.estado !== "publicada") throw new ErrorUsuario("La factura de ese cobro ya no está publicada.", "conflicto");
+  if (f.estado !== "publicada") throw new ErrorUsuario("La factura de ese cobro ya no está emitida.", "conflicto");
   if (c.monto > saldoDe(f)) throw new ErrorUsuario(`El cobro (${formatoDinero(c.monto)}) pasa del saldo de la factura (${formatoDinero(saldoDe(f))}).`);
   exigirPeriodoAbierto(emp, c.fecha);
   const r = await ctx.db.batch([
@@ -671,7 +671,7 @@ export const accionesCobros = [
       const monto = aCentavos(e.monto);
       if (monto === null || monto <= 0) throw new ErrorUsuario("Escriba el monto como 535 o 535.00.");
       const f = await exigirFactura(ctx, e.factura_id);
-      if (f.estado !== "publicada" || f.tipo !== "factura") throw new ErrorUsuario("Solo se cobra una factura publicada.", "bloqueado");
+      if (f.estado !== "publicada" || f.tipo !== "factura") throw new ErrorUsuario("Solo se cobra una factura emitida.", "bloqueado");
       const saldo = saldoDe(f);
       if (saldo <= 0) throw new ErrorUsuario(`La factura ${f.numero} ya está pagada.`, "conflicto");
       if (monto > saldo) throw new ErrorUsuario(`El cobro (${formatoDinero(monto)}) pasa del saldo de la factura (${formatoDinero(saldo)}).`);
@@ -709,13 +709,13 @@ export const accionesCobros = [
       if (!hecho[0]?.meta.changes) await sentenciaAtender(ctx, "cobro", kid).run();
       if (!hecho[0]?.meta.changes) throw new ErrorUsuario("Esa factura se acaba de cobrar: el saldo ya no alcanza para este cobro.", "conflicto");
       const k = await exigirCobro(ctx, kid);
-      return { ...k, monto_texto: formatoDinero(k.monto), mensaje: k.estado === "validado" ? `Cobro validado (${k.numero}).` : "Cobro registrado. Queda por validar por Caja o Gerencia." };
+      return { ...k, monto_texto: formatoDinero(k.monto), mensaje: k.estado === "validado" ? `Pago confirmado (${k.numero}).` : "Pago anotado. Falta que Caja o Gerencia lo confirme." };
     },
   }),
   accion({
     id: "cobros.validar",
     modulo: "facturacion",
-    titulo: "Validar un cobro",
+    titulo: "Confirmar (validar) un pago",
     descripcion: "Una persona de Caja, Gerencia o Administración confirma que el dinero llegó. Recibe su número de recibo (REC-000001) y baja el saldo de la factura. Solo desde el panel (o Telegram): ni MCP ni el agente validan cobros.",
     roles: VALIDAN,
     escribe: true,
@@ -729,7 +729,7 @@ export const accionesCobros = [
   accion({
     id: "cobros.validar_lote",
     modulo: "facturacion",
-    titulo: "Validar varios cobros",
+    titulo: "Confirmar (validar) varios pagos",
     descripcion: "Una persona de Caja, Gerencia o Administración confirma de una vez que el dinero de varios cobros llegó. Cada uno recibe su recibo. Solo desde el panel: ni MCP ni el agente validan cobros.",
     roles: VALIDAN,
     escribe: true,
@@ -781,7 +781,7 @@ export const accionesCobros = [
     resumen: (e) => `Anular el cobro ${e.id}: ${e.motivo}`,
     ejecutar: async (ctx, e, emp) => {
       const k = await exigirCobro(ctx, e.id);
-      if (k.estado !== "validado") throw new ErrorUsuario("Solo se anula un cobro validado. Uno propuesto se rechaza.", "conflicto");
+      if (k.estado !== "validado") throw new ErrorUsuario("Solo se anula un pago confirmado. Uno por confirmar se rechaza.", "conflicto");
       exigirPeriodoAbierto(emp, k.fecha);
       await ctx.db.batch([
         ctx.db.prepare("UPDATE cobros SET estado = 'anulado', motivo = ?, actualizado_en = ? WHERE id = ? AND estado = 'validado'").bind(e.motivo, ctx.ahora, k.id),

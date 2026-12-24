@@ -157,14 +157,3 @@ export const accionesSistema = [
     },
   }),
 ];
-
-export async function contarPendientesFinanzas(db: D1Database) {
-  const r = await todos<{ k: string; n: number; s: number }>(
-    db,
-    `SELECT 'por_validar' AS k, COUNT(*) AS n, COALESCE(SUM(monto), 0) AS s FROM cobros WHERE estado = 'propuesto'
-     UNION ALL SELECT 'borradores', COUNT(*), COALESCE(SUM(total), 0) FROM facturas WHERE estado = 'borrador'
-     UNION ALL SELECT 'por_cobrar', COUNT(*), COALESCE(SUM(total - pagado - acreditado), 0) FROM facturas WHERE estado = 'publicada' AND tipo = 'factura' AND total - pagado - acreditado > 0`,
-  );
-  const m = Object.fromEntries(r.map((x) => [x.k, { n: x.n, s: x.s }]));
-  return { por_validar: m.por_validar ?? { n: 0, s: 0 }, borradores: m.borradores ?? { n: 0, s: 0 }, por_cobrar: m.por_cobrar ?? { n: 0, s: 0 } };
-}

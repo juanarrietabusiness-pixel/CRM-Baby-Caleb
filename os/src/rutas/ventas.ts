@@ -185,7 +185,7 @@ ventas.post("/ventas/:id/facturar", async (c) => {
   const r = await correrAccion(c, "ventas.facturar", { id: vid });
   const d = datosDe<{ id: string }>(r);
   if (d) {
-    avisar(c, facturaHoy(c) ? "Borrador de factura listo. Revíselo y publíquelo." : "Borrador de factura listo. Caja o Gerencia lo publica.");
+    avisar(c, facturaHoy(c) ? "Borrador de factura listo. Revíselo y emítalo." : "Borrador de factura listo. Caja o Gerencia lo emite.");
     return ir(c, `/facturas/${d.id}`);
   }
   avisar(c, r.ok ? "Listo." : r.mensaje, "bad");
@@ -224,14 +224,14 @@ ventas.get("/igualas", async (c) => {
     : "";
   const lista = d.filas.length
     ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th>Cliente</th><th>Servicio</th><th class="num">Precio sin ITBMS</th><th>Desde</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Cliente</th><th>Servicio</th><th class="num">Precio (sin impuesto)</th><th>Desde</th><th>Estado</th></tr></thead>
         <tbody>${d.filas.map((i) => h`<tr>
           <td data-label=""><a class="fila-enlace" href="/igualas/${i.id}">${i.cliente}</a></td>
           <td data-label="Servicio">${i.descripcion || i.servicio}</td>
           <td data-label="Precio" class="num">${i.precio_texto}${i.periodicidad !== "mensual" ? h` <span class="apagado">/${i.periodicidad}</span>` : ""}</td>
           <td data-label="Desde">${i.inicio}${i.fin ? ` → ${i.fin}` : ""}</td>
           <td data-label="Estado">${insignia(ESTADO_IGUALA[i.estado][0], ESTADO_IGUALA[i.estado][1])}</td></tr>`)}</tbody></table></div>
-      <p class="ayuda-texto">Igualas mensuales activas: <b class="mono">${d.mensual_texto}</b> al mes, sin ITBMS.</p>`
+      <p class="ayuda-texto">Igualas mensuales activas: <b class="mono">${d.mensual_texto}</b> al mes, sin impuesto.</p>`
     : vacio("calendar", "Todavía no hay igualas", "Una iguala es un servicio que se le cobra cada mes al mismo cliente.", mandan(c) ? h`<a class="btn btn-primario" href="/igualas/nueva">${ico("plus", 16)} Nueva iguala</a>` : undefined);
   const cuerpo = h`${mandan(c) && d.filas.length ? h`<div class="barra-lista"><a class="btn btn-primario" href="/igualas/nueva">${ico("plus", 16)} Nueva iguala</a></div>` : ""}${facturar}${lista}`;
   return html(c, pagina(c.get("marco"), { titulo: "Igualas", activo: "ventas", ruta: "/igualas", migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: "Igualas" }], cuerpo }));
@@ -243,7 +243,7 @@ ventas.post("/igualas/facturar", async (c) => {
   const r = await correrAccion(c, "igualas.facturar_mes", { periodo });
   const d = datosDe<{ creadas: unknown[]; omitidas: unknown[]; total_texto: string }>(r);
   if (d) {
-    avisar(c, d.creadas.length ? `${d.creadas.length} borrador${d.creadas.length === 1 ? "" : "es"} creado${d.creadas.length === 1 ? "" : "s"} por ${d.total_texto}. Revíselos y publíquelos.` : "No había igualas por facturar ese mes (o ya estaban facturadas).");
+    avisar(c, d.creadas.length ? `${d.creadas.length} borrador${d.creadas.length === 1 ? "" : "es"} creado${d.creadas.length === 1 ? "" : "s"} por ${d.total_texto}. Revíselos y emítalos.` : "No había igualas por facturar ese mes (o ya estaban facturadas).");
     return ir(c, d.creadas.length ? `/igualas/mes/${periodo}` : "/igualas");
   }
   avisar(c, r.ok ? "Listo." : r.mensaje, "bad");
@@ -261,14 +261,14 @@ ventas.get("/igualas/mes/:periodo", async (c) => {
   const borradores = filas.filter((f) => f.estado === "borrador");
   const total = filas.reduce((s, f) => s + f.total, 0);
   const cuerpo = h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-      <thead><tr><th>Cliente</th><th>Factura</th><th class="num">Total con ITBMS</th></tr></thead>
+      <thead><tr><th>Cliente</th><th>Factura</th><th class="num">Total (con impuesto)</th></tr></thead>
       <tbody>${filas.map((f) => h`<tr><td data-label=""><a class="fila-enlace" href="/facturas/${f.id}">${f.cliente}</a></td><td data-label="Factura" class="mono">${f.numero ?? insignia("Borrador", "dim")}</td><td data-label="Total" class="num">${formatoDinero(f.total)}</td></tr>`)}</tbody>
     </table></div>
     <p class="ayuda-texto">Total de ${nombrePeriodo(periodo)}: <b class="mono">${formatoDinero(total)}</b></p>
     ${borradores.length && facturaHoy(c)
       ? h`<form method="post" action="/igualas/mes/${periodo}/publicar" class="acciones">${borradores.map((f) => h`<input type="hidden" name="ids" value="${f.id}">`)}
-          <button class="btn btn-primario">${ico("send", 16)} Publicar ${borradores.length} factura${borradores.length === 1 ? "" : "s"}</button></form>
-          <p class="ayuda-texto">Al publicarlas reciben su número en orden y ya no se cambian. Si una está mal, ábrala y corríjala antes.</p>`
+          <button class="btn btn-primario">${ico("send", 16)} Emitir ${borradores.length} factura${borradores.length === 1 ? "" : "s"}</button></form>
+          <p class="ayuda-texto">Al emitirlas reciben su número en orden y ya no se cambian. Si una está mal, ábrala y corríjala antes.</p>`
       : ""}`;
   return html(c, pagina(c.get("marco"), { titulo: `Igualas de ${nombrePeriodo(periodo)}`, activo: "ventas", ruta: "/igualas", migas: [{ etiqueta: "Igualas", ruta: "/igualas" }, { etiqueta: nombrePeriodo(periodo) }], cuerpo }));
 });
@@ -281,7 +281,7 @@ ventas.post("/igualas/mes/:periodo/publicar", async (c) => {
   const r = await correrAccion(c, "facturas.publicar_lote", { ids });
   const d = datosDe<{ publicadas: { numero: string }[]; fallidas: { motivo: string }[] }>(r);
   if (r.ok && "porConfirmar" in r) avisar(c, `Quedó por confirmar: ${r.porConfirmar.resumen}`);
-  else if (d) avisar(c, `${d.publicadas.length} publicada${d.publicadas.length === 1 ? "" : "s"}${d.publicadas.length ? ` (${d.publicadas[0]!.numero} a ${d.publicadas.at(-1)!.numero})` : ""}.${d.fallidas.length ? ` ${d.fallidas.length} no: ${d.fallidas[0]!.motivo}` : ""}`, d.fallidas.length ? "bad" : "ok");
+  else if (d) avisar(c, `${d.publicadas.length} emitida${d.publicadas.length === 1 ? "" : "s"}${d.publicadas.length ? ` (${d.publicadas[0]!.numero} a ${d.publicadas.at(-1)!.numero})` : ""}.${d.fallidas.length ? ` ${d.fallidas.length} no: ${d.fallidas[0]!.motivo}` : ""}`, d.fallidas.length ? "bad" : "ok");
   else avisar(c, r.ok ? "Listo." : r.mensaje, "bad");
   return ir(c, `/igualas/mes/${periodo}`);
 });
@@ -301,7 +301,7 @@ async function formIguala(c: C, o: { url: string; v: Partial<Iguala> & { precio_
             : h`<div class="campo">${aviso(h`Cree primero el servicio en <a href="/articulos/nuevo?tipo=iguala">Productos y servicios</a>.`, "warn")}</div>`}
           ${campo({ nombre: "inicio", etiqueta: "Primer mes que se cobra", tipo: "month", valor: o.v.inicio ?? siguientePeriodo(hoy), requerido: true })}`
       : ""}
-    ${campo({ nombre: "precio", etiqueta: "Precio al mes sin ITBMS ($)", valor: o.v.precio_txt ?? dolares(o.v.precio), inputmode: "decimal", ayuda: "Vacío: el precio del servicio. Puede ser distinto para cada cliente." })}
+    ${campo({ nombre: "precio", etiqueta: "Precio al mes, sin impuesto ($)", valor: o.v.precio_txt ?? dolares(o.v.precio), inputmode: "decimal", ayuda: "Vacío: el precio del servicio. Puede ser distinto para cada cliente." })}
     ${campo({ nombre: "descripcion", etiqueta: "Cómo sale en la factura", valor: o.v.descripcion, placeholder: "Vacío: el nombre del servicio" })}
     ${campo({ nombre: "dias_credito", etiqueta: "Días para pagar", valor: String(o.v.dias_credito ?? 15), inputmode: "numeric" })}
     ${campo({ nombre: "fin", etiqueta: "Último mes (opcional)", tipo: "month", valor: o.v.fin ?? "" })}
