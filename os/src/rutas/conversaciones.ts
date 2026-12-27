@@ -170,7 +170,7 @@ conversaciones.post("/conversaciones/respuestas/:id/borrar", async (c) => {
 });
 
 // ── Probar el bot (sin mandar nada a nadie) ───────────────────────────────
-interface Prueba { respuesta: string; pasaria_a_persona: boolean; motivo: string | null; sabia: boolean; guardia: string[]; fichas: { id: string; titulo: string }[] }
+interface Prueba { respuesta: string; pasaria_a_persona: boolean; motivo: string | null; sabia: boolean; guardia: string[]; haria: string[]; fichas: { id: string; titulo: string }[] }
 
 function pantallaProbar(c: C, o: { pregunta?: string; prueba?: Prueba; error?: string; simulada?: string }): Response {
   const p = o.prueba;
@@ -194,6 +194,7 @@ function pantallaProbar(c: C, o: { pregunta?: string; prueba?: Prueba; error?: s
               <div><dt>¿Sabía?</dt><dd>${p.sabia ? insignia("Sí, de su conocimiento", "ok") : insignia("No: quedó en Preguntas sin respuesta", "warn")}</dd></div>
               <div><dt>¿Pasa a una persona?</dt><dd>${p.pasaria_a_persona ? insignia(p.motivo ?? "Sí", "naranja") : insignia("No", "dim")}</dd></div>
               ${p.guardia.length ? h`<div class="ancho"><dt>La guardia lo frenó</dt><dd>${p.guardia.join(" · ")}</dd></div>` : ""}
+              ${p.haria.length ? h`<div class="ancho"><dt>Qué haría de verdad</dt><dd>${p.haria.join(" ")}</dd></div>` : ""}
               <div class="ancho"><dt>Fichas que usó</dt><dd>${p.fichas.length ? p.fichas.map((f, i) => h`${i ? ", " : ""}<a href="/conocimiento/${f.id}">${f.titulo}</a>`) : "Ninguna"}</dd></div>
             </dl>
           </section>`
@@ -218,7 +219,7 @@ conversaciones.post("/conversaciones/probar", async (c) => {
 });
 
 // ── Una conversación ───────────────────────────────────────────────────────
-interface Mensaje { id: string; direccion: string; autor: string; quien: string | null; texto: string; adjunto: string | null; archivo_id: string | null; archivo_mime: string | null; archivo_nombre: string | null; envio: string; error: string | null; creado_en: number }
+interface Mensaje { id: string; direccion: string; autor: string; quien: string | null; texto: string; transcripcion?: string | null; adjunto: string | null; archivo_id: string | null; archivo_mime: string | null; archivo_nombre: string | null; envio: string; error: string | null; creado_en: number }
 interface VistaConversacion {
   id: string;
   nombre: string | null;
@@ -267,6 +268,7 @@ function burbuja(cid: string, m: Mensaje, conPago: boolean): Html {
   const quien = m.autor === "cliente" ? "" : m.autor === "bot" ? "Bot" : m.quien ?? "Equipo";
   return h`<div class="msj msj-${m.autor} ${m.envio === "fallido" ? "msj-fallido" : ""}" data-msj="${m.id}">
     ${m.adjunto ? adjuntoDe(cid, m, conPago) : ""}${m.texto && !(m.adjunto && soloEtiqueta(m.texto)) ? h`<p>${m.texto}</p>` : ""}
+    ${m.transcripcion ? h`<p class="apagado">«${m.transcripcion}»</p>` : ""}
     <div class="meta">${quien ? h`<b>${quien}</b>` : ""}<span>${cuando(m.creado_en)}</span>${m.direccion === "saliente" && ENVIO[m.envio] ? h`<span>${ENVIO[m.envio]}</span>` : ""}${m.error ? h`<span style="color:var(--bad)">${m.error}</span>` : ""}</div>
   </div>`;
 }

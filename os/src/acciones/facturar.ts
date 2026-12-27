@@ -75,16 +75,16 @@ type Destino = Pick<Contacto, "id" | "nombre" | "celular" | "correo">;
  * conectado) y, si no hay ninguno, WhatsApp con el mensaje escrito para que
  * la persona solo toque enviar.
  */
-async function mandarA(ctx: Ctx, emp: Empresa, c: Destino, texto: string, asunto: string, entidad: { tipo: string; id: string }): Promise<Envio> {
+async function mandarA(ctx: Ctx, emp: Empresa, c: Destino, texto: string, asunto: string, entidad: { tipo: string; id: string }, sigueElBot = false): Promise<Envio> {
   const whatsapp = c.celular ? enlaceWhatsapp(c.celular, texto) : undefined;
   let motivo = "";
   const v = await conversacionDe(ctx.db, c.id);
   if (v) {
     const canal = await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE id = ?", v.canal_id);
-    const r = await mandar(ctx, canal!, v, texto, ctx.usuario.rol === "agente" || ctx.canal === "sistema" ? "bot" : "persona");
+    const r = await mandar(ctx, canal!, v, texto, sigueElBot || ctx.usuario.rol === "agente" || ctx.canal === "sistema" ? "bot" : "persona");
     if (r.envio !== "fallido") {
-      // Si el cliente contesta a esto, contesta una persona: el bot no sabe de cobros.
-      await ctx.db.prepare("UPDATE conversaciones SET bot_callado_hasta = MAX(COALESCE(bot_callado_hasta, 0), ?) WHERE id = ?").bind(ctx.ahora + ajustesBot(emp).horas_callado * 3600_000, v.id).run();
+      // Si el cliente contesta a esto, contesta una persona. Menos cuando la venta la lleva el bot: él recibe el comprobante.
+      if (!sigueElBot) await ctx.db.prepare("UPDATE conversaciones SET bot_callado_hasta = MAX(COALESCE(bot_callado_hasta, 0), ?) WHERE id = ?").bind(ctx.ahora + ajustesBot(emp).horas_callado * 3600_000, v.id).run();
       const simulado = r.envio === "simulado";
       return { enviada: true, via: "chat", canal: v.nombre, ...(simulado ? { simulado, ...(whatsapp ? { whatsapp } : {}) } : {}) };
     }
@@ -120,12 +120,12 @@ export async function whatsappFactura(ctx: Ctx, f: Pick<Factura, "id" | "numero"
 }
 
 /** Manda una factura publicada. No lanza si no hay por dónde: lo dice. */
-export async function enviarFactura(ctx: Ctx, emp: Empresa, fid: string, mensaje?: string): Promise<Envio & { id: string; numero: string | null; cliente: string }> {
+export async function enviarFactura(ctx: Ctx, emp: Empresa, fid: string, mensaje?: string, sigueElBot = false): Promise<Envio & { id: string; numero: string | null; cliente: string }> {
   const f = await exigirFactura(ctx, fid);
   const c = await uno<Contacto>(ctx.db, "SELECT * FROM contactos WHERE id = ?", f.contacto_id);
   const quien = { id: f.id, numero: f.numero, cliente: c?.nombre ?? "" };
   if (f.estado !== "publicada") return { ...quien, enviada: false, via: null, motivo: "Todavía es borrador o está anulada: solo se manda una factura publicada." };
-  const r = await mandarA(ctx, emp, c!, await textoFactura(ctx, f, c!, mensaje), `${emp.nombre}: ${f.numero}`, { tipo: "factura", id: f.id });
+  const r = await mandarA(ctx, emp, c!, await textoFactura(ctx, f, c!, mensaje), `${emp.nombre}: ${f.numero}`, { tipo: "factura", id: f.id }, sigueElBot);
   await sentenciaBitacora(ctx, { entidad: "factura", entidadId: f.id, accion: r.enviada ? "enviada" : "envio_preparado", despues: { via: r.via, ...(r.motivo ? { motivo: r.motivo } : {}) } }).run();
   return { ...quien, ...r };
 }

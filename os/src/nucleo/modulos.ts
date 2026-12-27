@@ -93,6 +93,7 @@ export const MODULOS: readonly Modulo[] = [
       { etiqueta: "Mías", ruta: "/conversaciones?vista=mias" },
       { etiqueta: "Sin asignar", ruta: "/conversaciones?vista=sin_asignar" },
       { etiqueta: "Oportunidades", ruta: "/oportunidades" },
+      { etiqueta: "Mi bot", ruta: "/bot" },
       { etiqueta: "Probar el bot", ruta: "/conversaciones/probar" },
     ],
   },

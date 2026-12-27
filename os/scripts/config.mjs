@@ -81,6 +81,10 @@ crons = ["17 8 * * *", "41 13-23 * * *"]
 [vars]
 OS_VERSION = "0.1.0"
 
+# La IA de Cloudflare (Whisper): escribe lo que dice una nota de voz.
+[ai]
+binding = "AI"
+
 [[r2_buckets]]
 binding = "RESPALDOS"
 bucket_name = "juancitoads-os-respaldos"

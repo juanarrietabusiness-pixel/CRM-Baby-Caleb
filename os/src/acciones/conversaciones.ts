@@ -151,9 +151,9 @@ export const accionesConversaciones = [
     ejecutar: async (ctx, e) => {
       const c = await verConversacion(ctx, e.id);
       const [mensajes, contacto, oportunidades, asignada, cuenta, sinRespuesta] = await Promise.all([
-        todos<{ id: string; direccion: string; autor: string; quien: string | null; texto: string; adjunto: string | null; archivo_id: string | null; archivo_mime: string | null; archivo_nombre: string | null; envio: string; error: string | null; creado_en: number }>(
+        todos<{ id: string; direccion: string; autor: string; quien: string | null; texto: string; transcripcion: string | null; adjunto: string | null; archivo_id: string | null; archivo_mime: string | null; archivo_nombre: string | null; envio: string; error: string | null; creado_en: number }>(
           ctx.db,
-          `SELECT id, direccion, autor, quien, texto, adjunto, archivo_id, archivo_mime, archivo_nombre, envio, error, creado_en FROM (SELECT m.rowid AS orden, m.id, m.direccion, m.autor, u.nombre AS quien, m.texto, m.adjunto, m.archivo_id, a.tipo_mime AS archivo_mime, a.nombre AS archivo_nombre, m.envio, m.error, m.creado_en FROM mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id LEFT JOIN archivos a ON a.id = m.archivo_id
+          `SELECT id, direccion, autor, quien, texto, transcripcion, adjunto, archivo_id, archivo_mime, archivo_nombre, envio, error, creado_en FROM (SELECT m.rowid AS orden, m.id, m.direccion, m.autor, u.nombre AS quien, m.texto, m.transcripcion, m.adjunto, m.archivo_id, a.tipo_mime AS archivo_mime, a.nombre AS archivo_nombre, m.envio, m.error, m.creado_en FROM mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id LEFT JOIN archivos a ON a.id = m.archivo_id
            WHERE m.conversacion_id = ? ORDER BY m.creado_en DESC, m.rowid DESC LIMIT ?) ORDER BY creado_en, orden`,
           c.id,
           e.mensajes ?? 80,
@@ -389,13 +389,13 @@ export const accionesConversaciones = [
     id: "bot.probar",
     modulo: "crm",
     titulo: "Probar el bot",
-    descripcion: "Le hace una pregunta al bot como si fuera un cliente y devuelve lo que contestaría, las fichas que usó y si la guardia lo frenó. No manda nada a nadie.",
+    descripcion: "Le hace una pregunta al bot como si fuera un cliente y devuelve lo que contestaría, lo que haría (cotizar, guardar datos…), las fichas que usó y si la guardia lo frenó. No manda nada a nadie.",
     roles: CRM,
     escribe: false,
     entrada: z.object({ pregunta: z.string().trim().min(1).max(1000) }),
     ejecutar: async (ctx, e, emp) => {
       const r = await pensarRespuesta(ctx, emp, e.pregunta);
-      return { respuesta: r.texto, pasaria_a_persona: r.pasar, motivo: r.motivo ?? null, sabia: r.sabia, guardia: r.bloqueada, fichas: r.fichas };
+      return { respuesta: r.texto, pasaria_a_persona: r.pasar, motivo: r.motivo ?? null, sabia: r.sabia, guardia: r.bloqueada, fichas: r.fichas, haria: r.hechos };
     },
   }),
 ];
