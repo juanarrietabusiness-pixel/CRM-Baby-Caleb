@@ -127,7 +127,7 @@ contactos.get("/contactos", async (c) => {
       <tbody>${datos.filas.map(
         (x) => h`<tr>
           <td data-label=""><a class="fila-enlace" href="/contactos/${x.id}">${x.nombre}</a>${x.nombre_confirmado ? "" : h` <span class="apagado" title="Nombre sin confirmar">${ico("circle-help", 14)}</span>`}</td>
-          <td data-label="Debe" class="num">${debe.get(x.id) ? formatoDinero(debe.get(x.id)!) : "—"}</td>
+          <td data-label="Debe" class="num tc-der">${debe.get(x.id) ? formatoDinero(debe.get(x.id)!) : "—"}</td>
           <td data-label="Celular" class="mono">${celularBonito(x.celular) || "—"}</td>
           <td data-label="Correo" class="extra avz">${x.correo ?? "—"}</td>
           <td data-label="Es" class="extra">${x.es_cliente ? insignia("Cliente", "acento") : ""} ${x.es_proveedor ? insignia("Proveedor", "naranja") : ""}${!x.es_cliente && !x.es_proveedor ? h`<span class="apagado">Contacto</span>` : ""}</td>

@@ -507,7 +507,33 @@
     s.onload = dibujar; document.head.appendChild(s);
   }
 
-  function alCargar() { document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); cerrarCajon(); cerrarPaleta(); }
+  /* Teléfono: celdas vacías fuera, filtro activo a la vista y lo secundario de la barra detrás de «Más». */
+  function ordenarListas() {
+    document.querySelectorAll(".tablecards td").forEach(function (td) {
+      var t = td.textContent.trim();
+      if ((t === "" || t === "—") && !td.querySelector("input,button,a,svg,img")) td.classList.add("tc-vacio");
+    });
+    document.querySelectorAll(".chips [aria-current='true'], .chips [aria-current='page'], .chips [aria-pressed='true']").forEach(function (c) {
+      var f = c.closest(".chips"); if (f && f.scrollWidth > f.clientWidth) f.scrollLeft = Math.max(0, c.offsetLeft - f.offsetLeft - 14);
+    });
+    document.querySelectorAll(".barra-lista").forEach(function (b) {
+      if (b.querySelector("[data-mas-barra]")) return;
+      if (b.tagName === "FORM") return;
+      var sec = [].filter.call(b.children, function (x) { return x.matches("a.btn:not(.btn-primario), .chips, [data-sec]"); });
+      if (!sec.length) return;
+      sec.forEach(function (x) { x.classList.add("tc-sec"); });
+      var m = document.createElement("button");
+      m.type = "button"; m.className = "btn btn-icono m-only"; m.setAttribute("data-mas-barra", ""); m.setAttribute("aria-expanded", "false"); m.setAttribute("aria-label", "Más acciones"); m.title = "Más acciones";
+      m.innerHTML = '<svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>';
+      var f = b.querySelector("form"); if (f && f.nextSibling) b.insertBefore(m, f.nextSibling); else b.appendChild(m);
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    var m = ev.target.closest && ev.target.closest("[data-mas-barra]"); if (!m) return;
+    var ab = m.parentNode.classList.toggle("mas-abierto"); m.setAttribute("aria-expanded", ab ? "true" : "false");
+  });
+  document.addEventListener("htmx:afterSettle", ordenarListas);
+  function alCargar() { ordenarListas(); document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); cerrarCajon(); cerrarPaleta(); }
   document.addEventListener("DOMContentLoaded", alCargar);
   document.addEventListener("htmx:load", function () { document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); });
 

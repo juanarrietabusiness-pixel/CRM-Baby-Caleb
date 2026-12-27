@@ -743,16 +743,31 @@
   .cajon[hidden] { display: none; }
   .cajon :is(.app-enlace, .app-grupo > summary, .app-mas > summary, .submenu a) { min-height: 44px; font-size: 15px; }
   .cajon h2 { font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); margin: 18px 4px 6px; font-weight: 600; }
-  /* Tabla → tarjetas */
+  /* Tabla → dos renglones por registro: el nombre y la cifra arriba; lo demás, corrido, abajo. */
   .tablecards thead { display: none; }
-  .tablecards, .tablecards tbody, .tablecards tr, .tablecards td { display: block; width: 100%; }
-  .tablecards tr { border-top: 1px solid var(--line); padding: 10px 14px; }
+  .tablecards, .tablecards tbody { display: block; width: 100%; }
+  .tablecards tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; border-top: 1px solid var(--line); padding: 10px 14px; min-height: 56px; }
   .tablecards tr:first-child { border-top: 0; }
-  .tablecards td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; gap: 12px; text-align: right; }
-  .tablecards td::before { content: attr(data-label); color: var(--dim); font-size: 12px; text-align: left; flex: none; }
-  .tablecards td[data-label=""] { font-weight: 700; font-size: 15px; text-align: left; }
-  .tablecards td[data-label=""]::before { display: none; }
+  .tablecards tr::before { content: ""; flex: 0 0 100%; order: 0; height: 0; }
+  .tablecards td { order: 1; border: 0; padding: 0; display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; color: var(--muted); }
   .tablecards td.num { font-family: var(--font-mono); }
+  .tablecards td.num::before { content: attr(data-label); color: var(--dim); font-size: 12px; font-family: var(--font-body); }
+  .tablecards td[data-label=""] { order: -2; flex: 1 1 0; font-weight: 700; font-size: 15px; color: var(--cream); display: block; overflow-wrap: anywhere; }
+  .tablecards td.marca { order: -3; flex: none; width: 36px; }
+  .tablecards td.tc-der { order: -1; flex: none; margin-left: auto; font-size: 15px; font-weight: 600; color: var(--cream); }
+  .tablecards td.tc-der::before { display: none; }
+  .tablecards td.tc-vacio { display: none; }
+  .tablecards td:has(> form, > .btn, > .acciones) { flex: 1 1 100%; }
+  /* Filtros: una sola fila que se desliza. */
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -14px; padding-inline: 14px; scroll-padding-inline: 14px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips > * { flex: none; }
+  .tarjeta .chips, .modal .chips { margin-inline: 0; padding-inline: 0; }
+  /* Barra de la lista: lo secundario, detrás de «Más». */
+  .barra-lista form.buscar { flex: 1 1 150px; }
+  .barra-lista form.buscar:has(select, input[type="month"]) { flex: 1 1 100%; }
+  .barra-lista:not(.mas-abierto) > .tc-sec { display: none; }
+  .barra-lista.mas-abierto > [data-mas-barra] { background: var(--accent-soft); }
   .capa { padding: 0; align-items: flex-end; }
   .paleta, .modal { border-radius: 18px 18px 0 0; max-width: none; padding-bottom: env(safe-area-inset-bottom); }
   .capa-lado { align-items: flex-end; }

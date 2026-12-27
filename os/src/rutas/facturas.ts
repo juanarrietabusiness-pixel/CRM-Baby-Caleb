@@ -109,7 +109,7 @@ facturas.get("/facturas", async (c) => {
             <td data-label="">${f.cliente}${f.periodo ? h` <span class="apagado" style="font-size:12px">· iguala ${f.periodo}</span>` : ""}</td>
             <td data-label="Fecha" class="extra">${f.fecha}</td>
             <td data-label="Vence" class="extra avz">${f.tipo === "factura" ? f.vence : "—"}</td>
-            <td data-label="Total" class="num extra">${formatoDinero(f.total)}</td>
+            <td data-label="Total" class="num extra tc-der">${formatoDinero(f.total)}</td>
             <td data-label="Saldo" class="num avz">${f.estado === "publicada" && f.tipo === "factura" ? formatoDinero(f.saldo) : "—"}</td>
             <td data-label="Estado">${insigniaFactura(f)}</td>
           </tr>`,
@@ -263,7 +263,7 @@ facturas.get("/facturas/por-cobrar", async (c) => {
         <tbody>${d.clientes.map((x) => h`<tr>
           <td data-label=""><a class="fila-enlace" href="/contactos/${x.contacto_id}">${x.cliente}</a></td>
           <td data-label="Facturas" class="num avz">${x.facturas}</td>
-          <td data-label="Debe" class="num">${formatoDinero(x.saldo)}</td>
+          <td data-label="Debe" class="num tc-der">${formatoDinero(x.saldo)}</td>
           <td data-label="Vencido" class="num">${x.vencido ? formatoDinero(x.vencido) : "—"}</td>
           <td data-label="Desde" class="avz">${x.mas_vieja}</td>
           <td data-label="">${x.vencido && creaFacturas(c) ? h`<a class="btn" href="/facturas/recordar?contacto=${x.contacto_id}">${ico("bell", 16)} Recordar</a>` : ""}</td></tr>`)}</tbody></table></div>`
