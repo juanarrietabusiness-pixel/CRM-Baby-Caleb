@@ -59,6 +59,8 @@ async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<
       db.prepare("SELECT MAX(en) AS en FROM accesos WHERE evento IN ('ingreso', 'llave_mcp')"),
       db.prepare("SELECT id, tipo, modo, activo, (ultimo_error IS NOT NULL AND ultimo_error <> '') AS falla FROM canales"),
       db.prepare("SELECT creado_en, verificado FROM respaldos ORDER BY creado_en DESC LIMIT 1"),
+      db.prepare("SELECT COUNT(*) AS n FROM errores_del_sistema WHERE en >= ?").bind(ahora - 7 * DIA),
+      db.prepare("SELECT COUNT(*) AS n FROM soporte_entradas WHERE estado = 'permitida' AND vence_en > ?").bind(ahora),
     ]);
     const emp = r[0]!.results[0];
     if (!emp) return { ...base, contesta: false, avisos: ["Su base no tiene los datos de la empresa."] };
@@ -91,6 +93,9 @@ async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<
       if (dias === null) avisos.push("Nunca ha entrado.");
       else if (dias >= DIAS_AUSENTE) avisos.push(`Lleva ${dias} días sin entrar.`);
       if (!respaldoEn || ahora - respaldoEn > 2 * DIA || resp?.verificado !== 1) avisos.push("Su último respaldo no está al día.");
+      const fallas = Number(r[4]!.results[0]?.n ?? 0);
+      if (fallas) avisos.push(fallas === 1 ? "Se le cayó una pantalla esta semana." : `Se le cayó una pantalla ${fallas} veces esta semana.`);
+      if (Number(r[5]!.results[0]?.n ?? 0)) avisos.push("Le dio permiso a Soporte para entrar.");
     }
     return { ...base, nombre: String(emp.nombre || e.slug), instalada, servicio: emp.servicio as ClienteSistema["servicio"], dias_sin_entrar: dias, ultimo_ingreso_en: ingreso, whatsapp, otros_canales_caidos: otros, respaldo_en: respaldoEn, respaldo_bien: !!resp && resp.verificado === 1, avisos: e.propia ? [] : avisos };
   } catch (err) {

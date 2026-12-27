@@ -1,4 +1,5 @@
 import type { Ctx } from "../nucleo/contexto";
+import { iaIncluida } from "../plataforma/agencia";
 import type { Empresa } from "../nucleo/empresa";
 import { enPausa, moduloEncendido } from "../nucleo/empresa";
 import { id, todos, uno } from "../nucleo/db";
@@ -63,9 +64,14 @@ export function ajustesBot(e: Empresa): AjustesBot {
   };
 }
 
-export async function configCerebro(ctx: Pick<Ctx, "env">, e: Empresa): Promise<ConfigCerebro> {
+export async function configCerebro(ctx: Pick<Ctx, "env"> & Partial<Pick<Ctx, "db" | "ahora">>, e: Empresa): Promise<ConfigCerebro> {
   const a = ajustesBot(e);
-  if (a.proveedor !== "anthropic" || !a.llave) return { proveedor: "simulado", modelo: a.modelo };
+  if (a.proveedor !== "anthropic" || !a.llave) {
+    // Sin llave propia: si su plan trae la IA, va por cuenta de quien le alquila, hasta el tope del mes.
+    const inc = ctx.db ? await iaIncluida({ env: ctx.env, db: ctx.db, ...(ctx.ahora ? { ahora: ctx.ahora } : {}) }, e, a.modelo).catch(() => null) : null;
+    if (inc?.llave) return { proveedor: "anthropic", modelo: a.modelo, llave: inc.llave };
+    return { proveedor: "simulado", modelo: a.modelo, ...(inc?.fallo ? { fallo: inc.fallo } : {}) };
+  }
   try {
     return { proveedor: "anthropic", modelo: a.modelo, llave: await descifrar(a.llave, ctx.env.OS_MASTER_KEY) };
   } catch {

@@ -9,6 +9,8 @@ import { accionesDinero } from "./dinero";
 import { accionesIgualas, accionesVentas } from "./ventas";
 import { accionesGastos } from "./gastos";
 import { accionesEjemplos } from "./ejemplos";
+import { accionesAgencia } from "./agencia";
+import { accionesEntradaSoporte } from "./entrada-soporte";
 import { accionesSistema } from "./sistema";
 import { accionesInicio } from "./inicio";
 import { accionesAlquiler } from "./alquiler";
@@ -57,6 +59,8 @@ export const CATALOGO: readonly Accion[] = [
   ...accionesDinero,
   ...accionesGastos,
   ...accionesEjemplos,
+  ...accionesAgencia,
+  ...accionesEntradaSoporte,
   ...accionesSistema,
   ...accionesArchivos,
   ...accionesDocumentos,

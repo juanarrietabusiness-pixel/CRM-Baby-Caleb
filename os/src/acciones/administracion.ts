@@ -5,10 +5,12 @@ import { ADMIN, MANDAN, PERSONAS, ROLES, TODOS, esRol } from "../nucleo/roles";
 import { correr, id, jsonSeguro, todos, uno } from "../nucleo/db";
 import { anotar, leerBitacora, sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
+import { ID_SOPORTE, planDe } from "../nucleo/plan";
 import { correoValido } from "../nucleo/formatos";
 import { claveSegura, hashClave, sha256, token, verificarClave } from "../seguridad/cripto";
 import { cerrarTodas } from "../seguridad/sesiones";
 import type { Ctx } from "../nucleo/contexto";
+import type { Empresa } from "../nucleo/empresa";
 import { ejecutarAccion } from "./ejecutar";
 import { hacerRespaldo, listarRespaldos } from "../plataforma/respaldos";
 
@@ -135,13 +137,26 @@ export interface FilaUsuario {
 }
 
 async function exigirUsuario(ctx: Ctx, uid: string): Promise<FilaUsuario> {
+  if (uid === ID_SOPORTE) throw new ErrorUsuario("Esa es la cuenta con la que entra Soporte. Se permite o se termina en Ajustes › Soporte.", "prohibido");
   const u = await uno<FilaUsuario>(ctx.db, "SELECT id, nombre, correo, rol, activo, totp_activo, ultimo_acceso, creado_en FROM usuarios WHERE id = ?", uid);
   if (!u) throw new ErrorUsuario("No encontré ese usuario.", "no_encontrado");
   return u;
 }
 
+/** Las personas del negocio que pueden entrar (ni el agente de IA ni Soporte cuentan). */
+export async function personasActivas(db: D1Database): Promise<number> {
+  return (await uno<{ n: number }>(db, "SELECT COUNT(*) AS n FROM usuarios WHERE activo = 1 AND rol <> 'agente' AND id <> ?", ID_SOPORTE))?.n ?? 0;
+}
+
+/** El plan dice cuántas personas caben: una más no entra. */
+async function exigirCupo(ctx: Ctx, emp: Empresa): Promise<void> {
+  const tope = planDe(emp)?.usuarios;
+  if (!tope) return;
+  if ((await personasActivas(ctx.db)) >= tope) throw new ErrorUsuario(`Su plan permite ${tope === 1 ? "una persona" : `${tope} personas`} y ya ${tope === 1 ? "está" : "están"}. Desactive a alguien o pida un plan con más.`, "conflicto");
+}
+
 async function quedaOtroAdmin(ctx: Ctx, sinEste: string): Promise<boolean> {
-  const n = await uno<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM usuarios WHERE rol = 'administrador' AND activo = 1 AND id != ?", sinEste);
+  const n = await uno<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM usuarios WHERE rol = 'administrador' AND activo = 1 AND id != ? AND id <> 'usr_soporte'", sinEste);
   return (n?.n ?? 0) > 0;
 }
 
@@ -154,7 +169,7 @@ export const accionesUsuarios = [
     roles: MANDAN,
     escribe: false,
     entrada: z.object({}),
-    ejecutar: (ctx) => todos<FilaUsuario>(ctx.db, "SELECT id, nombre, correo, rol, activo, totp_activo, ultimo_acceso, creado_en, recibe_conversaciones, telegram_chat_id IS NOT NULL AS telegram_vinculado FROM usuarios ORDER BY activo DESC, nombre COLLATE NOCASE"),
+    ejecutar: (ctx) => todos<FilaUsuario>(ctx.db, "SELECT id, nombre, correo, rol, activo, totp_activo, ultimo_acceso, creado_en, recibe_conversaciones, telegram_chat_id IS NOT NULL AS telegram_vinculado FROM usuarios WHERE id <> 'usr_soporte' ORDER BY activo DESC, nombre COLLATE NOCASE"),
   }),
   accion({
     id: "usuarios.crear",
@@ -172,8 +187,9 @@ export const accionesUsuarios = [
       clave: z.string().min(10).max(200).optional(),
     }),
     resumen: (e) => `Crear el usuario ${e.nombre} (${e.rol})`,
-    ejecutar: async (ctx, e) => {
+    ejecutar: async (ctx, e, emp) => {
       if (!correoValido(e.correo)) throw new ErrorUsuario("Ese correo no parece válido.");
+      if (e.rol !== "agente") await exigirCupo(ctx, emp);
       let temporal: string | null = null;
       let hash: string | null = null;
       if (e.rol !== "agente") {
@@ -223,9 +239,10 @@ export const accionesUsuarios = [
     roles: ADMIN,
     escribe: true,
     entrada: z.object({ id: z.string().min(3), activo: z.boolean() }),
-    ejecutar: async (ctx, e) => {
+    ejecutar: async (ctx, e, emp) => {
       const u = await exigirUsuario(ctx, e.id);
       if (u.id === ctx.usuario.id && !e.activo) throw new ErrorUsuario("No puede desactivarse a sí mismo.");
+      if (e.activo && !u.activo && u.rol !== "agente") await exigirCupo(ctx, emp);
       if (!e.activo && u.rol === "administrador" && !(await quedaOtroAdmin(ctx, u.id))) throw new ErrorUsuario("Debe quedar al menos un administrador activo.");
       await ctx.db.batch([
         ctx.db.prepare("UPDATE usuarios SET activo = ?, actualizado_en = ? WHERE id = ?").bind(e.activo ? 1 : 0, ctx.ahora, e.id),

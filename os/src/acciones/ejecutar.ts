@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Ctx } from "../nucleo/contexto";
 import { id as nuevoId } from "../nucleo/db";
 import { enPausa, leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
+import { ID_SOPORTE } from "../nucleo/plan";
 import { ErrorUsuario } from "../nucleo/errores";
 import { anotar } from "../nucleo/bitacora";
 import { esSensible, type Accion } from "./registro";
@@ -55,6 +56,9 @@ function traducir(i: z.core.$ZodIssue): string {
   return i.message;
 }
 
+/** Lo que la cuenta de Soporte no puede hacer aunque entre con permiso. */
+const VEDADO_A_SOPORTE = /^(usuarios\.|llaves\.|cuenta\.(?!ver$|vista$|apariencia$)|seguridad\.|aprobaciones\.ajustar$|por_confirmar\.(?!listar$)|soporte\.(permitir|negar)_entrada$|oauth\.)/;
+
 /**
  * La única puerta para hacer algo en el sistema.
  *
@@ -76,6 +80,11 @@ export async function ejecutarAccion(
   if (!a.roles.includes(ctx.usuario.rol)) {
     return { ok: false, codigo: "prohibido", mensaje: "Su rol no permite hacer esto." };
   }
+  // Soporte entra a ayudar, no a mandar: no toca personas, llaves, la seguridad ni sus propios permisos.
+  const esSoporte = ctx.usuario.id === ID_SOPORTE;
+  if (esSoporte && VEDADO_A_SOPORTE.test(a.id)) {
+    return { ok: false, codigo: "prohibido", mensaje: "Eso lo hace una persona del negocio, no Soporte." };
+  }
   if (!moduloEncendido(empresa, a.modulo)) {
     return { ok: false, codigo: "apagado", mensaje: "Ese módulo está apagado en esta empresa. Se enciende en Ajustes." };
   }
@@ -94,7 +103,8 @@ export async function ejecutarAccion(
   // Freno de emergencia: con el freno puesto, el agente y MCP solo leen.
   // (Una persona en su Telegram vinculado no es una máquina: puede aprobar.)
   const esPersona = ctx.canal === "panel" || (ctx.canal === "telegram" && !!a.tambienTelegram);
-  const pideMaquinaAntes = !esPersona || ctx.usuario.rol === "agente";
+  // Lo sensible que pida Soporte queda por confirmar: lo aprueba una persona del negocio.
+  const pideMaquinaAntes = !esPersona || ctx.usuario.rol === "agente" || esSoporte;
   if (a.escribe && pideMaquinaAntes && !opciones.confirmada && frenoPuesto(empresa)) {
     return { ok: false, codigo: "bloqueado", mensaje: "El freno de emergencia está puesto: por ahora nada se cambia desde aquí. Una persona lo quita en Ajustes." };
   }

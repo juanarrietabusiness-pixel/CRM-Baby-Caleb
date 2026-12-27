@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { accion } from "./registro";
 import { ADMIN } from "../nucleo/roles";
-import { hoyPanama, todos, uno } from "../nucleo/db";
+import { hoyPanama, jsonSeguro, todos, uno } from "../nucleo/db";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { sentenciaAtender, sentenciaAviso } from "../nucleo/avisos";
 import { ErrorUsuario } from "../nucleo/errores";
@@ -13,6 +13,9 @@ import { buscarEmpresa } from "../plataforma/tenencia";
 import { EMPRESAS } from "../plataforma/empresas.gen";
 import { ajustesAlquiler, ctxEn, cuidarAlquiler, exigirNegocio, pedirAlta, ponerServicio, revisarAltas, type Alta } from "../plataforma/alquiler";
 import { hacer } from "./ejecutar";
+import { limitesDelPlan, plantillasDe, ponerLimites, sincronizarPlan } from "../plataforma/agencia";
+import { exigirModulos } from "./agencia";
+import { aCentavos } from "../nucleo/dinero";
 
 /**
  * Alquilar el sistema: planes y precios (vacíos hasta que alguien los ponga),
@@ -32,18 +35,25 @@ export interface Plan {
   precio_texto: string;
   periodicidad: keyof typeof CADA;
   negocios: number;
+  /** Los módulos que incluye. null = todos. */
+  modulos: string[] | null;
+  /** Cuántas personas pueden entrar. null = sin tope. */
+  usuarios: number | null;
+  ia_incluida: boolean;
+  /** Tope de la IA incluida, en centavos al mes. */
+  ia_tope: number | null;
 }
 
 export async function planesDe(db: D1Database): Promise<Plan[]> {
-  const filas = await todos<Omit<Plan, "precio_texto"> & { periodicidad: Plan["periodicidad"] | null }>(
+  const filas = await todos<Omit<Plan, "precio_texto" | "modulos" | "ia_incluida"> & { periodicidad: Plan["periodicidad"] | null; modulos: string | null; ia_incluida: number }>(
     db,
-    `SELECT p.articulo_id, a.nombre, p.incluye, a.precio, a.periodicidad,
+    `SELECT p.articulo_id, a.nombre, p.incluye, a.precio, a.periodicidad, p.modulos, p.usuarios, p.ia_incluida, p.ia_tope,
             (SELECT COUNT(*) FROM igualas_del_sistema x JOIN igualas i ON i.id = x.iguala_id WHERE i.articulo_id = p.articulo_id AND i.estado = 'activa') AS negocios
        FROM planes_alquiler p JOIN articulos a ON a.id = p.articulo_id WHERE p.activo = 1 AND a.activo = 1 ORDER BY a.precio, a.nombre`,
   );
   return filas.map((f) => {
     const periodicidad = f.periodicidad ?? "mensual";
-    return { ...f, periodicidad, precio_texto: `${formatoDinero(f.precio)} ${CADA[periodicidad]}` };
+    return { ...f, periodicidad, precio_texto: `${formatoDinero(f.precio)} ${CADA[periodicidad]}`, modulos: f.modulos ? jsonSeguro<string[] | null>(f.modulos, null) : null, ia_incluida: f.ia_incluida === 1 };
   });
 }
 
@@ -83,8 +93,14 @@ export const accionesAlquiler = [
       precio: PRECIO,
       periodicidad: z.enum(["mensual", "trimestral", "anual"]).optional(),
       incluye: z.string().trim().max(1000).optional(),
+      modulos: z.array(z.string()).max(40).nullable().optional().describe("Los módulos que incluye (ids de plataforma.plantillas). null = todos. Sin esto, queda como estaba."),
+      usuarios: z.number().int().min(1).max(500).nullable().optional().describe("Cuántas personas pueden entrar. null = sin tope."),
+      ia_incluida: z.boolean().optional().describe("La IA va por cuenta de la agencia (con su llave), hasta ia_tope al mes."),
+      ia_tope: PRECIO.nullable().optional().describe("Tope de la IA incluida por negocio, en dólares al mes. Obligatorio si ia_incluida."),
     }),
     ejecutar: async (ctx, e, emp) => {
+      const modulos = e.modulos ? exigirModulos(e.modulos) : e.modulos;
+      const tope = e.ia_tope === undefined || e.ia_tope === null ? e.ia_tope : aCentavos(e.ia_tope);
       if (emp.modo === "productos") throw new ErrorUsuario("Para alquilar el sistema su empresa tiene que vender servicios: se cambia en Ajustes › Su negocio.", "invalido");
       if (e.articulo_id) await exigirPlan(ctx, e.articulo_id);
       const ficha = { nombre: e.nombre, precio: e.precio, periodicidad: e.periodicidad ?? "mensual" };
@@ -96,6 +112,18 @@ export const accionesAlquiler = [
         ctx.db.prepare("INSERT INTO planes_alquiler (articulo_id, incluye, creado_en) VALUES (?, ?, ?) ON CONFLICT (articulo_id) DO UPDATE SET incluye = excluded.incluye, activo = 1").bind(aid, e.incluye ?? "", ctx.ahora),
         sentenciaBitacora(ctx, { entidad: "plan_de_alquiler", entidadId: aid, accion: e.articulo_id ? "cambiado" : "creado", despues: ficha }),
       ]);
+      // Lo que incluye: solo se toca lo que se mandó.
+      const antes = (await exigirPlan(ctx, aid));
+      const queda = {
+        modulos: modulos === undefined ? antes.modulos : modulos,
+        usuarios: e.usuarios === undefined ? antes.usuarios : e.usuarios,
+        ia_incluida: e.ia_incluida ?? antes.ia_incluida,
+        ia_tope: tope === undefined ? antes.ia_tope : tope,
+      };
+      if (queda.ia_incluida && !(queda.ia_tope && queda.ia_tope > 0)) throw new ErrorUsuario("Para incluir la IA diga el tope por negocio al mes: sin tope no se incluye.", "invalido");
+      await ctx.db.prepare("UPDATE planes_alquiler SET modulos = ?, usuarios = ?, ia_incluida = ?, ia_tope = ? WHERE articulo_id = ?")
+        .bind(queda.modulos ? JSON.stringify(queda.modulos) : null, queda.usuarios ?? null, queda.ia_incluida ? 1 : 0, queda.ia_tope ?? null, aid).run();
+      await sincronizarPlan(ctx, aid);
       return exigirPlan(ctx, aid);
     },
   }),
@@ -181,6 +209,7 @@ export const accionesAlquiler = [
       const terminar = async () => { if (activa) await hacer(ctx, "igualas.actualizar", { id: activa.id, estado: "terminada" }, { confirmada: true }); };
       if (!e.articulo_id) {
         await terminar();
+        await ponerLimites(ctx, exigirNegocio(e.slug), null);
         await cuidarAlquiler(ctx);
         return { slug: e.slug, plan: null };
       }
@@ -198,6 +227,7 @@ export const accionesAlquiler = [
         sentenciaBitacora(ctx, { entidad: "cliente_del_sistema", entidadId: e.slug, accion: "plan puesto", despues: { plan: plan.nombre, contacto_id: paga } }),
       ]);
       await terminar();
+      await ponerLimites(ctx, exigirNegocio(e.slug), await limitesDelPlan(ctx.db, plan.articulo_id));
       return { slug: e.slug, plan: plan.nombre, iguala_id: nueva.id };
     },
   }),
@@ -241,23 +271,28 @@ export const accionesAlquiler = [
     entrada: z.object({
       nombre: z.string().trim().min(2).max(120),
       slug: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9-]{1,30}$/, "Solo letras minúsculas, números y guiones; empieza con letra.").describe("El principio de su dirección, p. ej. feria-del-lente."),
-      modo: z.enum(["productos", "servicios", "ambos"]).describe("Qué vende."),
+      modo: z.enum(["productos", "servicios", "ambos"]).optional().describe("Qué vende. Con plantilla, sale de ella."),
+      plantilla_id: z.string().min(3).optional().describe("Con qué nace (de plataforma.plantillas): qué vende y sus módulos."),
       contacto_id: z.string().min(3).optional(),
       articulo_id: z.string().min(3).optional().describe("Su plan (de plataforma.planes)."),
     }),
     ejecutar: async (ctx, e, emp) => {
       if (RESERVADOS.has(e.slug) || EMPRESAS.some((x) => x.slug === e.slug)) throw new ErrorUsuario("Esa dirección ya está en uso. Escoja otra.", "conflicto");
       if (e.articulo_id && !e.contacto_id) throw new ErrorUsuario("Para ponerle un plan diga también quién paga.", "invalido");
+      const plantilla = e.plantilla_id ? (await plantillasDe(ctx.db)).find((x) => x.id === e.plantilla_id) : null;
+      if (e.plantilla_id && !plantilla) throw new ErrorUsuario("Esa plantilla no existe.", "no_encontrado");
+      const modo = plantilla?.modo ?? e.modo;
+      if (!modo) throw new ErrorUsuario("Diga qué vende el negocio o escoja una plantilla.", "invalido");
       if (e.articulo_id) await exigirPlan(ctx, e.articulo_id);
       if (e.contacto_id && !(await uno(ctx.db, "SELECT 1 FROM contactos WHERE id = ? AND archivado = 0", e.contacto_id))) throw new ErrorUsuario("Ese contacto no existe.", "no_encontrado");
       const otra = await uno<{ nombre: string }>(ctx.db, "SELECT nombre FROM altas_de_negocio WHERE estado = 'creando'");
       if (otra) throw new ErrorUsuario(`Todavía se está creando ${otra.nombre}. Espere a que termine.`, "conflicto");
-      await pedirAlta(ctx.env, emp, e.slug, e.modo);
+      await pedirAlta(ctx.env, emp, e.slug, modo);
       await ctx.db.batch([
-        ctx.db.prepare(`INSERT INTO altas_de_negocio (slug, nombre, modo, contacto_id, articulo_id, pedida_por, creada_en, actualizada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (slug) DO UPDATE SET nombre = excluded.nombre, modo = excluded.modo, contacto_id = excluded.contacto_id, articulo_id = excluded.articulo_id, estado = 'creando', detalle = '', pedida_por = excluded.pedida_por, creada_en = excluded.creada_en, actualizada_en = excluded.actualizada_en`)
-          .bind(e.slug, e.nombre, e.modo, e.contacto_id ?? null, e.articulo_id ?? null, ctx.usuario.id, ctx.ahora, ctx.ahora),
-        sentenciaBitacora(ctx, { entidad: "cliente_del_sistema", entidadId: e.slug, accion: "alta pedida", despues: { nombre: e.nombre, modo: e.modo } }),
+        ctx.db.prepare(`INSERT INTO altas_de_negocio (slug, nombre, modo, contacto_id, articulo_id, plantilla_id, pedida_por, creada_en, actualizada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (slug) DO UPDATE SET nombre = excluded.nombre, modo = excluded.modo, contacto_id = excluded.contacto_id, articulo_id = excluded.articulo_id, plantilla_id = excluded.plantilla_id, estado = 'creando', detalle = '', pedida_por = excluded.pedida_por, creada_en = excluded.creada_en, actualizada_en = excluded.actualizada_en`)
+          .bind(e.slug, e.nombre, modo, e.contacto_id ?? null, e.articulo_id ?? null, e.plantilla_id ?? null, ctx.usuario.id, ctx.ahora, ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "cliente_del_sistema", entidadId: e.slug, accion: "alta pedida", despues: { nombre: e.nombre, modo, ...(plantilla ? { plantilla: plantilla.nombre } : {}) } }),
       ]);
       return { slug: e.slug, estado: "creando", direccion: `https://${e.slug}crm.juancitoads.com` };
     },

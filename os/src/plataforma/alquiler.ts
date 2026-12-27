@@ -31,10 +31,10 @@ export interface AjustesAlquiler {
   dias_gracia: number | null;
 }
 
-type Guardado = Partial<AjustesAlquiler> & { github?: string };
-export function ajustesAlquiler(e: Pick<Empresa, "ajustes">): AjustesAlquiler & { github_conectado: boolean } {
+type Guardado = Partial<AjustesAlquiler> & { github?: string; ia?: string };
+export function ajustesAlquiler(e: Pick<Empresa, "ajustes">): AjustesAlquiler & { github_conectado: boolean; ia_conectada: boolean } {
   const a = (e.ajustes.alquiler ?? {}) as Guardado;
-  return { facturar: a.facturar === true, avisar: a.avisar !== false, suspender: a.suspender === true && !!a.dias_gracia, dias_gracia: a.dias_gracia ?? null, github_conectado: !!a.github };
+  return { facturar: a.facturar === true, avisar: a.avisar !== false, suspender: a.suspender === true && !!a.dias_gracia, dias_gracia: a.dias_gracia ?? null, github_conectado: !!a.github, ia_conectada: !!a.ia };
 }
 
 /** El contexto de otra empresa, para lo poco que se escribe en su base. */
@@ -209,7 +209,7 @@ export async function pedirAlta(env: Env, e: Empresa, slug: string, modo: string
   );
 }
 
-export interface Alta { slug: string; nombre: string; modo: string; contacto_id: string | null; articulo_id: string | null; estado: "creando" | "lista" | "fallo"; detalle: string; creada_en: number }
+export interface Alta { slug: string; nombre: string; modo: string; contacto_id: string | null; articulo_id: string | null; plantilla_id?: string | null; estado: "creando" | "lista" | "fallo"; detalle: string; creada_en: number }
 
 /** Mira cómo van las altas: la que ya existe se deja con su nombre y su plan; la que falló, se dice. */
 export async function revisarAltas(ctx: Ctx, e: Empresa): Promise<number> {
@@ -228,9 +228,14 @@ export async function revisarAltas(ctx: Ctx, e: Empresa): Promise<number> {
       const { db } = recursosDe(ctx.env, reg);
       await db.prepare("UPDATE empresa SET nombre = CASE WHEN nombre = '' THEN ? ELSE nombre END, modo = ? WHERE id = 1 AND instalada = 0").bind(a.nombre, a.modo).run();
       let detalle = "";
+      if (a.plantilla_id) {
+        const { aplicarPlantilla, plantillasDe } = await import("./agencia");
+        const pl = (await plantillasDe(ctx.db)).find((x) => x.id === a.plantilla_id);
+        if (pl) await aplicarPlantilla(ctx, reg, pl).catch((err) => { detalle = `Quedó creado, pero no se le pudo poner la plantilla: ${err instanceof Error ? err.message : err}`; });
+      }
       if (a.contacto_id) {
         const r = await ejecutarAccion({ ...ctx, canal: "sistema" }, a.articulo_id ? "plataforma.poner_plan" : "plataforma.a_quien_cobrar", { slug: a.slug, contacto_id: a.contacto_id, ...(a.articulo_id ? { articulo_id: a.articulo_id } : {}) }, { confirmada: true });
-        if (!r.ok) detalle = `Quedó creado, pero no se le pudo poner el plan: ${r.mensaje}`;
+        if (!r.ok) detalle = `${detalle ? `${detalle} ` : ""}Quedó creado, pero no se le pudo poner el plan: ${r.mensaje}`;
       }
       await cerrar("lista", detalle, `${a.nombre} ya está listo: mándele su enlace para crear la cuenta.`);
       continue;
