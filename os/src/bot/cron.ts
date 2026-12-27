@@ -4,7 +4,7 @@ import { recursosDe } from "../plataforma/tenencia";
 import { SISTEMA, type Ctx } from "../nucleo/contexto";
 import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { ejecutarAccion } from "../acciones/ejecutar";
-import { despacharAvisosTelegram, renovarTelegram } from "../acciones/conexiones";
+import { despacharAvisos, renovarTelegram } from "../acciones/conexiones";
 import type { Canal } from "../canales/conectores";
 import { todos } from "../nucleo/db";
 import { contestarLoQueQuedo, darSeguimiento } from "./motor";
@@ -48,7 +48,7 @@ export async function tareasDelBot(env: Env, reg: EmpresaRegistrada, ahora: numb
     if (n) console.log(`puntos ${reg.slug}: ${n} movimiento(s)`);
   }
   for (const k of await todos<Canal>(db, "SELECT * FROM canales WHERE tipo = 'telegram' AND modo = 'real' AND activo = 1")) await renovarTelegram(ctx, k).catch(() => undefined);
-  await despacharAvisosTelegram(ctx);
+  await despacharAvisos(ctx);
 }
 
 /**
@@ -70,6 +70,6 @@ export async function tareasDeCadaHora(env: Env, reg: EmpresaRegistrada, ahora: 
   if (new Date(ahora).getUTCHours() === 13 && moduloEncendido(e, "facturacion")) {
     await proponerRecordatorios(ctx, e).catch((err) => console.warn(`recordatorios ${reg.slug}: ${String(err)}`));
   }
-  await despacharAvisosTelegram(ctx);
+  await despacharAvisos(ctx);
   return r;
 }

@@ -15,6 +15,8 @@ import { ErrorUsuario } from "../nucleo/errores";
 import { DESCRIPCION_ROL, NOMBRE_ROL, ROLES, type Rol } from "../nucleo/roles";
 import { empresaPorHost } from "../plataforma/tenencia";
 import { logoDelFormulario } from "./inicio";
+import { llavesPush } from "../acciones/avisos-equipo";
+import { nombreEquipo } from "../seguridad/sesiones";
 import { paletaGuardada } from "../acciones/marca";
 import { paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
 import { apoyoLogo, coloresDelLogo } from "../ui/marca";
@@ -50,8 +52,13 @@ ajustes.get("/ajustes", async (c) => {
   const e = marco.empresa;
   const app = c.req.query("app");
   const esAdmin = marco.usuario.rol === "administrador";
-  const columnas = h`<nav class="ajustes-apps" aria-label="Ajustes por app">
-    <a href="/ajustes" ${!app ? raw('aria-current="page"') : ""}>${ico("building-2", 16)} General</a>
+  const secciones = SECCIONES.filter((x) => esAdmin || !x.admin);
+  const seccion = app ? undefined : secciones.find((x) => x.id === c.req.query("s"));
+  const columnas = h`<nav class="ajustes-apps" aria-label="Ajustes">
+    <a href="/ajustes" ${!app && !seccion ? raw('aria-current="page"') : ""}>${ico("settings", 16)} Todos los ajustes</a>
+    <span class="etiqueta-sec">General</span>
+    ${secciones.map((x) => h`<a href="/ajustes?s=${x.id}" ${seccion?.id === x.id ? raw('aria-current="page"') : ""}>${ico(x.icono, 16)} ${x.nombre}</a>`)}
+    <span class="etiqueta-sec">Módulos</span>
     ${modulosDe(e.modo).filter((m) => !m.fijo).map((m) => h`<a href="/ajustes?app=${m.id}" ${app === m.id ? raw('aria-current="page"') : ""}>${ico(m.icono, 16)} ${m.nombre}<span class="estado ${moduloEncendido(e, m.id) ? "on" : ""}" aria-label="${moduloEncendido(e, m.id) ? "encendido" : "apagado"}"></span></a>`)}
   </nav>`;
 
@@ -70,14 +77,59 @@ ajustes.get("/ajustes", async (c) => {
       </div>
       <p class="ayuda-texto">${m.descripcion}</p>
       ${!m.disponible ? aviso(`Este módulo todavía no está construido. Cuando llegue la fase ${m.fase}, se enciende aquí mismo.`, "info") : ""}
-      ${m.requiereProductos && e.modo === "servicios" ? aviso("Solo aplica si la empresa vende productos. Cambie el modo en General.", "warn") : ""}
+      ${m.requiereProductos && e.modo === "servicios" ? aviso("Solo aplica si la empresa vende productos. Cambie el modo en Ajustes › Su negocio.", "warn") : ""}
       ${!esAdmin ? h`<p class="ayuda-texto">Solo un administrador enciende o apaga módulos.</p>` : ""}
       <p class="ayuda-texto">Apagado, desaparece del menú, del Inicio, de MCP y del agente. Sus datos se quedan guardados.</p>
     </section>
     ${on ? ajustesDeApp(m.id, e) : ""}`;
   } else {
-    contenido = h`
-    <section class="tarjeta" aria-labelledby="t-datos">
+    contenido = seccion ? seccionGeneral(c, seccion.id) : portadaAjustes(c, secciones);
+  }
+  const donde = m ? m.nombre : seccion?.nombre;
+  const cuerpo = h`<div class="ajustes${donde ? "" : " portada"}">${columnas}<div style="display:flex;flex-direction:column;gap:18px;min-width:0">${contenido}</div></div>`;
+  return html(c, pagina(marco, { titulo: donde ?? "Ajustes", activo: "ajustes", ruta: "/ajustes", migas: donde ? MIGAS(donde) : [{ etiqueta: "Ajustes" }], cuerpo }));
+});
+
+/** Los ajustes generales, en pantallas cortas: cada una es una sola cosa. */
+interface Seccion { id: "negocio" | "marca" | "menu" | "seguridad" | "aprobaciones" | "cierre" | "freno" | "ia"; nombre: string; icono: string; que: string; admin?: boolean }
+const SECCIONES: readonly Seccion[] = [
+  { id: "negocio", nombre: "Su negocio", icono: "building-2", que: "Nombre, RUC, teléfono y qué vende" },
+  { id: "marca", nombre: "Marca", icono: "palette", que: "Su logo y su color" },
+  { id: "menu", nombre: "Menú", icono: "layout-grid", que: "Sencillo o completo", admin: true },
+  { id: "seguridad", nombre: "Seguridad", icono: "shield-check", que: "Cuándo se cierra la sesión", admin: true },
+  { id: "aprobaciones", nombre: "Qué pide aprobación", icono: "badge-check", que: "Lo que la IA no hace sin su permiso", admin: true },
+  { id: "cierre", nombre: "Cierre de mes", icono: "lock", que: "Que nadie cambie un mes ya cerrado" },
+  { id: "freno", nombre: "Freno de emergencia", icono: "octagon-alert", que: "Parar la IA de golpe" },
+  { id: "ia", nombre: "Conectar Claude", icono: "plug", que: "Manejar el sistema desde Claude u otra IA" },
+];
+const OTRAS: readonly { ruta: string; nombre: string; icono: string; que: string; modulo?: string }[] = [
+  { ruta: "/ajustes/usuarios", nombre: "Usuarios", icono: "users", que: "Quién entra y qué puede hacer" },
+  { ruta: "/ajustes/conexiones", nombre: "Conexiones", icono: "message-circle", que: "WhatsApp, Instagram, Telegram y la IA" },
+  { ruta: "/ajustes/factura-electronica", nombre: "Factura electrónica", icono: "receipt-text", que: "Facturar ante la DGI", modulo: "facturacion" },
+  { ruta: "/ajustes/numeracion", nombre: "Numeración", icono: "list-ordered", que: "En qué número va cada documento", modulo: "facturacion" },
+  { ruta: "/ajustes/cuenta", nombre: "Mi cuenta", icono: "user", que: "Apariencia, avisos, contraseña y llaves" },
+  { ruta: "/ajustes/respaldos", nombre: "Respaldos", icono: "database", que: "La copia de cada noche" },
+  { ruta: "/ajustes/bitacora", nombre: "Bitácora", icono: "history", que: "Quién hizo qué, y cuándo" },
+  { ruta: "/soporte", nombre: "Soporte", icono: "life-buoy", que: "Pedir ayuda" },
+];
+
+function portadaAjustes(c: C, secciones: readonly Seccion[]): Html {
+  const e = c.get("marco").empresa;
+  const ficha = (ruta: string, icono: string, nombre: string, que: string, extra: Html | string = "") => h`<a class="ajuste-ficha" href="${ruta}">${ico(icono, 20)}<span><b>${nombre}</b><small>${que}</small></span>${extra}</a>`;
+  const grupo = (titulo: string, dentro: Html[]) => h`<section><h2 class="etiqueta-sec" style="margin-bottom:10px">${titulo}</h2><div class="ajuste-fichas">${dentro}</div></section>`;
+  return h`${frenoPuesto(e) ? aviso(h`El <b>freno de emergencia</b> está puesto: la IA solo puede leer. <a href="/ajustes?s=freno">Quitarlo</a>`, "bad") : ""}
+    ${grupo("Lo de su negocio", secciones.map((x) => ficha(`/ajustes?s=${x.id}`, x.icono, x.nombre, x.que)))}
+    ${grupo("Personas, conexiones y registros", OTRAS.filter((x) => !x.modulo || moduloEncendido(e, x.modulo)).map((x) => ficha(x.ruta, x.icono, x.nombre, x.que)))}
+    ${grupo("Módulos: encender y apagar", modulosDe(e.modo).filter((m) => !m.fijo).map((m) => ficha(`/ajustes?app=${m.id}`, m.icono, m.nombre, moduloEncendido(e, m.id) ? "Encendido" : "Apagado", h`<span class="estado ${moduloEncendido(e, m.id) ? "on" : ""}" aria-hidden="true"></span>`)))}`;
+}
+
+function seccionGeneral(c: C, cual: Seccion["id"]): Html {
+  const marco = c.get("marco");
+  const e = marco.empresa;
+  const esAdmin = marco.usuario.rol === "administrador";
+  switch (cual) {
+    case "negocio":
+      return h`<section class="tarjeta" aria-labelledby="t-datos">
       <div class="tarjeta-titulo" id="t-datos">${ico("building-2", 18)} Datos de la empresa</div>
       <form method="post" action="/ajustes/datos" class="form">
         ${campo({ nombre: "nombre", etiqueta: "Nombre del negocio", valor: e.nombre, requerido: true, ancho: true })}
@@ -89,7 +141,15 @@ ajustes.get("/ajustes", async (c) => {
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
     </section>
-    <section class="tarjeta" aria-labelledby="t-marca">
+    <section class="tarjeta" aria-labelledby="t-modo">
+      <div class="tarjeta-titulo" id="t-modo">${ico("shapes", 18)} ¿Qué vende?</div>
+      <form method="post" action="/ajustes/modo" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        ${selector({ nombre: "modo", etiqueta: "Modo de la empresa", opciones: [["servicios", "Solo servicios"], ["productos", "Solo productos"], ["ambos", "Productos y servicios"]], valor: e.modo, ayuda: "Todo el sistema se adapta: el menú, los textos y el bot. Antes de cambiar le decimos qué se va a esconder." })}
+        ${esAdmin ? h`<button class="btn btn-primario">Cambiar</button>` : h`<span class="ayuda-texto">Solo un administrador lo cambia.</span>`}
+      </form>
+    </section>`;
+    case "marca":
+      return h`<section class="tarjeta" aria-labelledby="t-marca">
       <div class="tarjeta-titulo" id="t-marca">${ico("palette", 18)} Marca</div>
       <form method="post" action="/ajustes/marca" class="form" enctype="multipart/form-data" hx-boost="false">
         <div class="campo"><label for="f-logo">Logo (PNG, JPG, SVG o WEBP, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-colores-logo></div>
@@ -97,16 +157,10 @@ ajustes.get("/ajustes", async (c) => {
         ${apoyoLogo()}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar marca</button>${e.logo_archivo ? h`<img src="/archivos/logo" alt="Logo actual" style="height:40px;border-radius:8px">` : ""}</div>
       </form>
-      ${coloresDelLogo(paletaGuardada(e), e.color_acento, "/ajustes#t-marca")}
-    </section>
-    <section class="tarjeta" aria-labelledby="t-modo">
-      <div class="tarjeta-titulo" id="t-modo">${ico("shapes", 18)} ¿Qué vende?</div>
-      <form method="post" action="/ajustes/modo" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-        ${selector({ nombre: "modo", etiqueta: "Modo de la empresa", opciones: [["servicios", "Solo servicios"], ["productos", "Solo productos"], ["ambos", "Productos y servicios"]], valor: e.modo, ayuda: "Todo el sistema se adapta: el menú, los textos y el bot. Antes de cambiar le decimos qué se va a esconder." })}
-        ${esAdmin ? h`<button class="btn btn-primario">Cambiar</button>` : h`<span class="ayuda-texto">Solo un administrador lo cambia.</span>`}
-      </form>
-    </section>
-    ${esAdmin ? h`<section class="tarjeta" id="menu" aria-labelledby="t-menu">
+      ${coloresDelLogo(paletaGuardada(e), e.color_acento, "/ajustes?s=marca")}
+    </section>`;
+    case "menu":
+      return h`<section class="tarjeta" id="menu" aria-labelledby="t-menu">
       <div class="tarjeta-titulo" id="t-menu">${ico("layout-grid", 18)} Menú y primeros pasos</div>
       <div class="acciones" style="align-items:flex-end">
         <form method="post" action="/ajustes/menu" class="acciones" style="align-items:flex-end">
@@ -114,8 +168,9 @@ ajustes.get("/ajustes", async (c) => {
           <button class="btn btn-primario">Cambiar</button></form>
         ${e.ajustes.primeros_pasos?.ocultos ? h`<form method="post" action="/primeros-pasos/mostrar"><button class="btn">${ico("list-checks", 16)} Volver a mostrar los primeros pasos</button></form>` : ""}
       </div>
-    </section>
-    <section class="tarjeta" aria-labelledby="t-seg">
+    </section>`;
+    case "seguridad":
+      return h`<section class="tarjeta" aria-labelledby="t-seg">
       <div class="tarjeta-titulo" id="t-seg">${ico("shield-check", 18)} Seguridad</div>
       <form method="post" action="/ajustes/seguridad" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
         ${campo({ nombre: "inactividad_min", etiqueta: "Cerrar la sesión tras (minutos sin uso)", valor: String((e.ajustes.seguridad as { inactividad_min?: number } | undefined)?.inactividad_min ?? 30), tipo: "number", extra: 'min="5" max="240"' })}
@@ -127,16 +182,18 @@ ajustes.get("/ajustes", async (c) => {
         <li>${ico("check", 16)} Las llaves de las conexiones se guardan cifradas.</li>
         <li>${ico("check", 16)} Respaldo diario comprobado, y la base guarda 30 días para volver atrás.</li>
       </ul>
-    </section>
-    <section class="tarjeta" aria-labelledby="t-aprob">
+    </section>`;
+    case "aprobaciones":
+      return h`<section class="tarjeta" aria-labelledby="t-aprob">
       <div class="tarjeta-titulo" id="t-aprob">${ico("badge-check", 18)} Qué pide aprobación</div>
       <p class="ayuda-texto">Cuando lo pide el agente, una llave de MCP o el asistente de Telegram, lo marcado queda <b>por confirmar</b> hasta que Gerencia lo apruebe aquí o con un botón en Telegram, y queda en la bitácora. Lo que hace una persona en el panel no pide aprobación. Facturas, cobros, pagos de planilla y mensajes a clientes la piden siempre.</p>
       <form method="post" action="/ajustes/aprobaciones" class="form">
         ${gruposDe(e.modo).map((g) => h`<div class="ancho">${interruptor({ nombre: g.id, marcado: ajustesAprobacion(e)[g.id], etiqueta: g.titulo })}<p class="ayuda-texto">${g.detalle}</p></div>`)}
         <div class="ancho"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
-    </section>` : ""}
-    <section class="tarjeta" aria-labelledby="t-cierre">
+    </section>`;
+    case "cierre":
+      return h`<section class="tarjeta" aria-labelledby="t-cierre">
       <div class="tarjeta-titulo" id="t-cierre">${ico("lock", 18)} Cierre de mes</div>
       <p class="ayuda-texto">${e.fecha_bloqueo ? h`Cerrado hasta el <b>${e.fecha_bloqueo}</b>: lo de esa fecha o antes ya no se crea, emite, anula ni corrige.` : "Ningún periodo cerrado todavía."} Antes de cerrar, emita o descarte los borradores y confirme los pagos de ese mes.</p>
       <form method="post" action="/ajustes/cierre" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
@@ -144,23 +201,23 @@ ajustes.get("/ajustes", async (c) => {
         ${campo({ nombre: "motivo", etiqueta: "Motivo (solo para reabrir)", placeholder: "Opcional" })}
         <button class="btn btn-primario">${ico("lock", 16)} Cerrar</button>
       </form>
-    </section>
-    <section class="tarjeta" aria-labelledby="t-freno" style="${frenoPuesto(e) ? "border-color:var(--bad)" : ""}">
+    </section>`;
+    case "freno":
+      return h`<section class="tarjeta" aria-labelledby="t-freno" style="${frenoPuesto(e) ? "border-color:var(--bad)" : ""}">
       <div class="tarjeta-titulo" id="t-freno">${ico("octagon-alert", 18)} Freno de emergencia</div>
       <p class="ayuda-texto">${frenoPuesto(e) ? h`<b style="color:var(--bad)">El freno está puesto.</b> El agente y las llaves de MCP solo pueden leer.` : "Si algo raro pasa con el agente o una llave, póngalo: el agente y MCP quedan solo leyendo hasta que una persona lo quite."}</p>
       <form method="post" action="/ajustes/freno" class="acciones"><input type="hidden" name="puesto" value="${frenoPuesto(e) ? "0" : "1"}">
         <button class="btn ${frenoPuesto(e) ? "btn-primario" : "btn-peligro"}">${frenoPuesto(e) ? "Quitar el freno" : "Poner el freno"}</button></form>
-    </section>
-    <section class="tarjeta" aria-labelledby="t-mcp">
+    </section>`;
+    case "ia":
+      return h`<section class="tarjeta" aria-labelledby="t-mcp">
       <div class="tarjeta-titulo" id="t-mcp">${ico("plug", 18)} Conectar Claude u otra IA (MCP)</div>
       <p class="ayuda-texto">Todo lo que se hace en estas pantallas también se puede hacer por MCP, con los permisos de quien crea la llave.</p>
       <p><span class="etiqueta-sec">Dirección de MCP</span><br><code class="mono" style="word-break:break-all">${urlMcp(c)}</code></p>
       <a class="btn" href="/ajustes/cuenta#llaves">${ico("key-round", 16)} Crear una llave</a>
     </section>`;
   }
-  const cuerpo = h`<div class="ajustes">${columnas}<div style="display:flex;flex-direction:column;gap:18px;min-width:0">${contenido}</div></div>`;
-  return html(c, pagina(marco, { titulo: m ? `Ajustes · ${m.nombre}` : "Ajustes", activo: "ajustes", ruta: "/ajustes", migas: MIGAS(m ? m.nombre : "General"), cuerpo }));
-});
+}
 
 function ultimoDiaMesPasado(): string {
   const hoy = hoyPanama();
@@ -222,7 +279,7 @@ ajustes.post("/ajustes/cierre", async (c) => {
   const b = await formulario(c);
   const r = await correrAccion(c, "periodo.cerrar", { hasta: txt(b, "hasta") ?? "", ...(txt(b, "motivo") ? { motivo: txt(b, "motivo") } : {}) });
   avisar(c, r.ok ? `Periodo cerrado hasta el ${String((r as { datos: { fecha_bloqueo: string } }).datos.fecha_bloqueo)}.` : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes?s=cierre");
 });
 
 ajustes.post("/ajustes/freno", async (c) => {
@@ -230,7 +287,7 @@ ajustes.post("/ajustes/freno", async (c) => {
   const puesto = txt(b, "puesto") === "1";
   const r = await correrAccion(c, "sistema.freno", { puesto });
   avisar(c, r.ok ? (puesto ? "Freno puesto: el agente y MCP solo leen." : "Freno quitado.") : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes?s=freno");
 });
 
 ajustes.post("/ajustes/modulo/:id", async (c) => {
@@ -248,21 +305,21 @@ ajustes.post("/ajustes/datos", async (c) => {
     direccion: txt(b, "direccion") ?? "", ...(txt(b, "correo") ? { correo: txt(b, "correo") } : {}),
   });
   avisar(c, r.ok ? "Datos guardados." : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes?s=negocio");
 });
 
 ajustes.post("/ajustes/marca", async (c) => {
   const b = await formulario(c);
   const r = await correrAccion(c, "empresa.actualizar", { color_acento: txt(b, "color_acento") });
-  if (!r.ok) { avisar(c, r.mensaje, "bad"); return ir(c, "/ajustes"); }
+  if (!r.ok) { avisar(c, r.mensaje, "bad"); return ir(c, "/ajustes?s=marca"); }
   const logo = b.logo;
   if (logo instanceof File && logo.size > 0) {
     if (!["gerencia", "administrador"].includes(c.get("marco").usuario.rol)) throw new ErrorUsuario("Su rol no permite cambiar el logo.", "prohibido");
     const m = await logoDelFormulario(c, logo, txt(b, "pixeles_logo"));
-    if (m) { avisar(c, m, "bad"); return ir(c, "/ajustes"); }
+    if (m) { avisar(c, m, "bad"); return ir(c, "/ajustes?s=marca"); }
   }
   avisar(c, "Marca guardada.");
-  return ir(c, "/ajustes#t-marca");
+  return ir(c, "/ajustes?s=marca");
 });
 
 // Los colores de un logo recién escogido, antes de guardarlo (lo pide os.js).
@@ -277,7 +334,7 @@ ajustes.post("/ajustes/marca/usar", async (c) => {
   const b = await formulario(c);
   const r = await correrAccion(c, "marca.usar_color_del_logo", { color: txt(b, "color") });
   avisar(c, r.ok ? "Listo: el panel ya usa ese color." : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, rutaSegura(txt(b, "volver"), "/ajustes#t-marca"));
+  return ir(c, rutaSegura(txt(b, "volver"), "/ajustes?s=marca"));
 });
 
 ajustes.post("/ajustes/modo", async (c) => {
@@ -287,14 +344,14 @@ ajustes.post("/ajustes/modo", async (c) => {
   if (v?.cambia && v.se_esconde.length && txt(b, "seguro") !== "1") return ir(c, `/ajustes/modo?a=${v.a}`);
   const r = await correrAccion(c, "empresa.cambiar_modo", { modo });
   avisar(c, r.ok ? "Listo: el sistema ya habla como su negocio." : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes?s=negocio");
 });
 
 // Antes de cambiar de giro: qué se esconde, qué aparece y qué se queda por fuera.
 ajustes.get("/ajustes/modo", async (c) => {
   exigirRol(c, ["administrador"]);
   const v = datosDe<VistaModo>(await correrAccion(c, "empresa.ver_cambio_de_modo", { modo: c.req.query("a") }));
-  if (!v) return ir(c, "/ajustes");
+  if (!v) return ir(c, "/ajustes?s=negocio");
   const lista = (t: string, icono: string, x: string[]) => (x.length ? h`<div><b>${ico(icono, 16)} ${t}</b><ul class="lista-simple">${x.map((y) => h`<li>${y}</li>`)}</ul></div>` : "");
   const cuerpo = h`<section class="tarjeta" style="max-width:760px;display:flex;flex-direction:column;gap:14px">
     <h2 style="font-size:18px;font-weight:700">Pasar a: ${v.a_texto}</h2>
@@ -302,7 +359,7 @@ ajustes.get("/ajustes/modo", async (c) => {
     ${v.articulos_fuera ? aviso(h`Quedan por fuera <b>${v.articulos_fuera}</b> de su catálogo${v.ejemplos.length ? `: ${v.ejemplos.join(", ")}${v.articulos_fuera > v.ejemplos.length ? "…" : ""}` : ""}. No salen en facturas nuevas ni en el bot.`, "warn") : ""}
     ${v.igualas_activas ? aviso(h`Tiene <b>${v.igualas_activas}</b> ${v.igualas_activas === 1 ? "iguala activa" : "igualas activas"}: <b>dejan de facturarse</b> mientras esté en este modo.`, "bad") : ""}
     <p class="ayuda-texto">Nada se borra. Si vuelve al modo de antes, todo aparece otra vez igual.</p>
-    <form method="post" action="/ajustes/modo" class="acciones"><input type="hidden" name="modo" value="${v.a}"><input type="hidden" name="seguro" value="1"><a class="btn" href="/ajustes">Dejarlo como está</a><button class="btn btn-primario">Sí, cambiar</button></form>
+    <form method="post" action="/ajustes/modo" class="acciones"><input type="hidden" name="modo" value="${v.a}"><input type="hidden" name="seguro" value="1"><a class="btn" href="/ajustes?s=negocio">Dejarlo como está</a><button class="btn btn-primario">Sí, cambiar</button></form>
   </section>`;
   return html(c, pagina(c.get("marco"), { titulo: "Cambiar lo que vende", activo: "ajustes", ruta: "/ajustes", migas: [{ etiqueta: "Ajustes", ruta: "/ajustes" }, { etiqueta: "Lo que vende" }], cuerpo }));
 });
@@ -310,20 +367,20 @@ ajustes.get("/ajustes/modo", async (c) => {
 ajustes.post("/ajustes/menu", async (c) => {
   const r = await correrAccion(c, "empresa.menu", { menu: txt(await formulario(c), "menu") });
   avisar(c, r.ok ? "Menú cambiado." : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes#menu");
+  return ir(c, "/ajustes?s=menu");
 });
 
 ajustes.post("/ajustes/seguridad", async (c) => {
   const r = await correrAccion(c, "seguridad.ajustar", { inactividad_min: Number(txt(await formulario(c), "inactividad_min")) });
   avisar(c, r.ok ? "Seguridad guardada." : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes?s=seguridad");
 });
 
 ajustes.post("/ajustes/aprobaciones", async (c) => {
   const b = await formulario(c);
   const r = await correrAccion(c, "aprobaciones.ajustar", Object.fromEntries(gruposDe(c.get("marco").empresa.modo).map((g) => [g.id, txt(b, g.id) === "1"])));
   avisar(c, r.ok ? "Guardado: así se aprueba desde ahora." : r.mensaje, r.ok ? "ok" : "bad");
-  return ir(c, "/ajustes");
+  return ir(c, "/ajustes?s=aprobaciones");
 });
 
 // ── Usuarios ─────────────────────────────────────────────────────────────
@@ -451,6 +508,7 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
   const quedan = fila?.totp_activo ? await codigosQueQuedan(db, u.id) : 0;
   const llaves = datosDe<FilaLlave[]>(await correrAccion(c, "llaves.listar", {})) ?? [];
   const equipos = datosDe<{ id: string; nombre: string; usado_en: number; vence_en: number }[]>(await correrAccion(c, "cuenta.equipos", {})) ?? [];
+  const avisan = datosDe<{ filas: { id: string; nombre: string; creado_en: number; ultimo_en: number | null }[] }>(await correrAccion(c, "avisos.equipos", {}))?.filas ?? [];
   const esAdmin = u.rol === "administrador";
   const agentes = esAdmin ? ((await db.prepare("SELECT id, nombre FROM usuarios WHERE rol = 'agente' AND activo = 1 ORDER BY nombre").all<{ id: string; nombre: string }>()).results ?? []) : [];
   const cuerpo = h`${extra ?? ""}
@@ -463,6 +521,17 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
       ${equipos.length ? h`<p class="etiqueta-sec" style="margin-top:14px">Equipos recordados</p><div class="pila">${equipos.map((q) => h`<div class="ficha-mini" style="flex-direction:row;align-items:center;gap:10px">${ico("smartphone", 18)}<span style="flex:1"><b>${q.nombre}</b><br><span class="ayuda-texto" style="font-size:12px">Usado ${cuando(q.usado_en)} · no pide el código hasta ${cuando(q.vence_en)}</span></span>
         <form method="post" action="/ajustes/cuenta/equipos/olvidar"><input type="hidden" name="id" value="${q.id}"><button class="btn">Olvidar</button></form></div>`)}</div>
         <form method="post" action="/ajustes/cuenta/equipos/olvidar" style="margin-top:8px"><button class="btn btn-peligro">Olvidar todos</button></form>` : fila?.totp_activo ? h`<p class="ayuda-texto">Al escribir el código puede marcar «Recordar este equipo 30 días».</p>` : ""}
+    </section>
+    <section class="tarjeta" id="apariencia" aria-labelledby="t-tema"><div class="tarjeta-titulo" id="t-tema">${ico("contrast", 18)} Apariencia</div>
+      <form method="post" action="/ajustes/cuenta/apariencia" class="acciones" hx-boost="false">${([["claro", "Claro"], ["oscuro", "Oscuro"], ["equipo", "Como mi equipo"]] as const).map(([k, t]) => h`<button class="btn" name="tema" value="${k}" aria-pressed="${(marco.tema ?? "oscuro") === k}">${(marco.tema ?? "oscuro") === k ? ico("check", 16) : ""} ${t}</button>`)}</form>
+      <p class="ayuda-texto" style="margin-top:8px">Solo cambia lo que ve usted.</p>
+    </section>
+    <section class="tarjeta" id="avisos" aria-labelledby="t-avisos"><div class="tarjeta-titulo" id="t-avisos">${ico("bell", 18)} Avisos en este equipo</div>
+      <p class="ayuda-texto">Suena aunque el sistema esté cerrado: cuando un cliente espera a una persona o algo pide su aprobación. En Android puede contestarle desde el mismo aviso. En iPhone, primero instale el sistema: Compartir › Agregar a inicio.</p>
+      <div class="acciones" style="margin-top:10px"><button type="button" class="btn" data-avisos aria-pressed="false">${ico("bell", 16)} <span>Avisarme aquí</span></button>
+        ${avisan.length ? h`<form method="post" action="/avisos/probar"><button class="btn">${ico("send", 16)} Mandarme uno de prueba</button></form>` : ""}</div>
+      ${avisan.length ? h`<div class="pila" style="margin-top:12px">${avisan.map((q) => h`<div class="ficha-mini" style="flex-direction:row;align-items:center;gap:10px">${ico("smartphone", 18)}<span style="flex:1"><b>${q.nombre || "Un equipo"}</b><br><span class="ayuda-texto" style="font-size:12px">Encendido ${cuando(q.creado_en)}${q.ultimo_en ? h` · último aviso ${cuando(q.ultimo_en)}` : ""}</span></span>
+        <form method="post" action="/avisos/equipo/quitar"><input type="hidden" name="id" value="${q.id}"><button class="btn">Apagar</button></form></div>`)}</div>` : ""}
     </section>
     <section class="tarjeta" id="telegram" aria-labelledby="t-tg"><div class="tarjeta-titulo" id="t-tg">${ico("send", 18)} Avisos por Telegram</div>
       ${fila?.telegram_chat_id ? h`<p>${insignia("Vinculado", "ok")} Los avisos para su rol le llegan a Telegram.</p>` : h`<p class="ayuda-texto">Reciba en Telegram los avisos del sistema (pagos por confirmar, clientes que esperan a una persona).</p>`}
@@ -504,6 +573,34 @@ const paginaCodigos = (c: C, codigos: string[]) => {
   c.header("Cache-Control", "no-store");
   return html(c, pagina(c.get("marco"), { titulo: "Códigos de respaldo", activo: "ajustes", ruta: "/ajustes/cuenta", migas: MIGAS("Códigos de respaldo"), cuerpo: h`<div class="tarjeta" style="max-width:520px">${cajaCodigos(codigos, "/ajustes/cuenta", "Ya los guardé")}</div>` }));
 };
+
+ajustes.post("/ajustes/cuenta/apariencia", async (c) => {
+  const r = await correrAccion(c, "cuenta.apariencia", { tema: txt(await formulario(c), "tema") });
+  if (!r.ok) avisar(c, r.mensaje, "bad");
+  // Vuelve a la pantalla donde estaba (el botón del menú sale en todas).
+  const de = c.req.header("referer");
+  const u = de && URL.canParse(de) ? new URL(de) : null;
+  return ir(c, u && u.host === new URL(c.req.url).host ? rutaSegura(u.pathname + u.search, "/") : "/ajustes/cuenta#apariencia");
+});
+
+// ── Avisos al teléfono: lo piden os.js y public/sw.js ─────────────────────
+ajustes.get("/avisos/llave", async (c) => c.json({ publica: (await llavesPush(c.get("ctx"))).publica }));
+ajustes.post("/avisos/equipo", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "avisos.encender_equipo", { endpoint: txt(b, "endpoint"), p256dh: txt(b, "p256dh"), auth: txt(b, "auth"), nombre: nombreEquipo(c.req.header("user-agent") ?? null) });
+  return c.json(r.ok ? { ok: true } : { ok: false, mensaje: r.mensaje }, r.ok ? 200 : 422);
+});
+ajustes.post("/avisos/equipo/quitar", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "avisos.quitar_equipo", { ...(txt(b, "id") ? { id: txt(b, "id") } : {}), ...(txt(b, "endpoint") ? { endpoint: txt(b, "endpoint") } : {}) });
+  avisar(c, r.ok ? "Listo: ahí ya no suena." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes/cuenta#avisos");
+});
+ajustes.post("/avisos/probar", async (c) => {
+  const r = await correrAccion(c, "avisos.probar", {});
+  avisar(c, r.ok ? "Mandado: debe sonar en unos segundos." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes/cuenta#avisos");
+});
 
 ajustes.post("/ajustes/cuenta/codigos", async (c) => {
   const r = await correrAccion(c, "cuenta.codigos_respaldo", {});
@@ -750,7 +847,7 @@ ajustes.get("/ajustes/factura-electronica", async (c) => {
   const conPac = d.proveedor === "facturafacil" || d.proveedor === "thefactory";
   const cuerpo = h`
     ${aviso(d.nota, d.validez_fiscal && d.tiene_credenciales ? "ok" : d.proveedor === "simulado" ? "warn" : "info")}
-    ${!d.ruc_listo ? aviso(h`Falta el RUC y el DV de la empresa: sin ellos no sale ninguna factura electrónica. <a href="/ajustes">Ponerlos en Ajustes › General</a>.`, "warn") : ""}
+    ${!d.ruc_listo ? aviso(h`Falta el RUC y el DV de la empresa: sin ellos no sale ninguna factura electrónica. <a href="/ajustes?s=negocio">Ponerlos en Ajustes › Su negocio</a>.`, "warn") : ""}
     ${d.sin_cufe ? h`<p class="ayuda-texto">${d.sin_cufe} documento(s) emitidos siguen sin CUFE. Se reenvían desde cada factura con «Enviar a la DGI».</p>` : ""}
     <form method="post" action="/ajustes/factura-electronica" class="form tarjeta" autocomplete="off">
       ${selector({ nombre: "proveedor", etiqueta: "Proveedor (PAC)", opciones: PROVEEDORES_FE.map((p) => [p, NOMBRE_PROVEEDOR_FE[p]]), valor: d.proveedor, ayuda: "Simulado: CUFE de prueba (empieza con SIM), sin validez ante la DGI. Factura Fácil es el principal; The Factory HKA, la alternativa." })}

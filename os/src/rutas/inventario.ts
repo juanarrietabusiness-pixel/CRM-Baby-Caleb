@@ -106,15 +106,15 @@ inventario.get("/inventario", async (c) => {
       <a class="chip" href="${q("agotados")}" aria-current="${filtro === "agotados"}">Agotados</a>
     </div>
     ${filas.length
-      ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-          <thead><tr><th>Producto</th><th>Categoría</th><th class="num">Hay</th><th class="num">Mínimo</th>${veCosto(c) ? h`<th class="num">Costo</th><th class="num">Vale</th>` : ""}<th>Estado</th></tr></thead>
+      ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+          <thead><tr><th>Producto</th><th class="extra">Categoría</th><th class="num">Hay</th><th class="num extra">Mínimo</th>${veCosto(c) ? h`<th class="num extra">Costo</th><th class="num extra">Vale</th>` : ""}<th>Estado</th></tr></thead>
           <tbody>${filas.map((f) => h`<tr>
             <td data-label=""><a class="fila-enlace" href="/inventario/${f.id}">${f.nombre}</a>${f.codigo ? h` <span class="apagado mono" style="font-size:12px">${f.codigo}</span>` : ""}</td>
-            <td data-label="Categoría">${f.categoria || "—"}</td>
+            <td data-label="Categoría" class="extra">${f.categoria || "—"}</td>
             <td data-label="Hay" class="num">${f.existencia_texto} <span class="apagado">${f.unidad}</span></td>
-            <td data-label="Mínimo" class="num">${f.minimo ? f.minimo_texto : "—"}</td>
-            ${veCosto(c) ? h`<td data-label="Costo" class="num">${f.costo_texto ?? ""}</td><td data-label="Vale" class="num">${f.valor_texto ?? ""}</td>` : ""}
-            <td data-label="Estado">${estadoStock(f)}</td></tr>`)}</tbody></table></div>`
+            <td data-label="Mínimo" class="num extra">${f.minimo ? f.minimo_texto : "—"}</td>
+            ${veCosto(c) ? h`<td data-label="Costo" class="num extra">${f.costo_texto ?? ""}</td><td data-label="Vale" class="num extra">${f.valor_texto ?? ""}</td>` : ""}
+            <td data-label="Estado">${estadoStock(f)}</td></tr>`)}</tbody></table></div></div>`
       : vacio("warehouse", texto || filtro !== "todos" ? "Nada con ese filtro" : "Todavía no hay productos con inventario", texto || filtro !== "todos" ? undefined : "En Productos, marque «lleva inventario» y cargue lo que ya tiene con «Inventario inicial» en la ficha del producto.", h`<a class="btn" href="/articulos">${ico("package", 16)} Ir a Productos</a>`)}
     ${paginador({ total: d?.total ?? 0, pagina: pag, porPagina: 50, base: q(filtro) })}`;
   const etiqueta = filtro === "bajo_minimo" ? "Llegaron al mínimo" : filtro === "agotados" ? "Agotados" : "Existencias";

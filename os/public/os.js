@@ -589,7 +589,8 @@
     var aqui = !document.hidden && $("#chat") && $("#chat").dataset.conv === u.id;
     if (aqui || guardado("os-avisos") !== "1") return;
     sonar();
-    if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+    // Con los avisos del teléfono encendidos, el aviso lo pone sw.js: aquí solo suena.
+    if (guardado("os-push") === "1" || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
     var o = { body: u.texto, tag: "conv-" + u.id, icon: "/icono-192.png", data: { url: "/conversaciones/" + u.id } };
     if (navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { return r.showNotification(u.nombre, o); }).catch(function () {});
   }
@@ -613,13 +614,54 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-avisos]"); if (!b) return;
     var si = guardado("os-avisos") !== "1"; guardado("os-avisos", si ? "1" : "0"); pintarAvisos();
-    if (!si) return decir("Avisos apagados en este equipo.");
+    if (!si) { apagarPush(); return decir("Avisos apagados en este equipo."); }
     sonar();
-    if (!("Notification" in window)) return decir("Le va a sonar cuando escriban. Este navegador no muestra avisos.");
+    var iphone = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
+    if (!("Notification" in window)) return decir(iphone ? "Le suena con el sistema abierto. Para que suene cerrado, instálelo: Compartir › Agregar a inicio." : "Le va a sonar cuando escriban. Este navegador no muestra avisos.");
     Notification.requestPermission().then(function (p) {
-      decir(p === "granted" ? "Listo: suena y sale un aviso cuando alguien escriba." : "Le va a sonar, pero el navegador no dejó mostrar avisos. Puede permitirlos en el candado, junto a la dirección.");
+      if (p !== "granted") return decir("Le va a sonar, pero el navegador no dejó mostrar avisos. Puede permitirlos en el candado, junto a la dirección.");
+      return encenderPush().then(function (ok) { decir(ok ? "Listo: le avisa aunque el sistema esté cerrado." : "Listo: suena y sale un aviso mientras el sistema esté abierto."); });
     });
   });
+
+  // ── Avisos aunque el sistema esté cerrado (web push) ──
+  function bytes(s) { var b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, function (x) { return x.charCodeAt(0); }); }
+  function mandarForma(url, datos, sigue) {
+    return fetch(url, { method: "POST", credentials: "same-origin", redirect: "manual", keepalive: !!sigue, headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Vivo": "1" }, body: new URLSearchParams(datos).toString() });
+  }
+  function encenderPush() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return Promise.resolve(false);
+    return Promise.all([navigator.serviceWorker.ready, fetch("/avisos/llave", { credentials: "same-origin", redirect: "manual", headers: { "X-Vivo": "1" } }).then(function (r) { if (!r.ok) throw 0; return r.json(); })]).then(function (x) {
+      var pm = x[0].pushManager, llave = bytes(x[1].publica);
+      return pm.getSubscription().then(function (s) {
+        var igual = s && s.options.applicationServerKey && new Uint8Array(s.options.applicationServerKey).join() === llave.join();
+        if (igual) return s;
+        return (s ? s.unsubscribe() : Promise.resolve()).then(function () { return pm.subscribe({ userVisibleOnly: true, applicationServerKey: llave }); });
+      });
+    }).then(function (s) {
+      var j = s.toJSON();
+      return mandarForma("/avisos/equipo", { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    }).then(function (r) { var ok = r.ok && r.type !== "opaqueredirect"; guardado("os-push", ok ? "1" : "0"); return ok; }).catch(function () { guardado("os-push", "0"); return false; });
+  }
+  function apagarPush(sigue) {
+    guardado("os-push", "0"); if (!("serviceWorker" in navigator)) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration().then(function (r) { return r && r.pushManager ? r.pushManager.getSubscription() : null; }).then(function (s) {
+      if (s) return mandarForma("/avisos/equipo/quitar", { endpoint: s.endpoint }, sigue);
+    }).catch(function () {});
+  }
+  // Una vez por visita se confirma que sigue anotado a nombre de quien entró.
+  function repasarPush() {
+    if (!document.querySelector(".app") || guardado("os-avisos") !== "1" || !("Notification" in window) || Notification.permission !== "granted") return;
+    try { if (sessionStorage.getItem("os-push-visto")) return; sessionStorage.setItem("os-push-visto", "1"); } catch (_) {}
+    encenderPush();
+  }
+  // Al cerrar sesión, este equipo deja de mostrar lo de los clientes.
+  document.addEventListener("submit", function (e) {
+    var f = e.target; if (!f || f.getAttribute("action") !== "/salir" || guardado("os-push") !== "1") return;
+    e.preventDefault(); try { sessionStorage.removeItem("os-push-visto"); } catch (_) {}
+    var ya = false, salir = function () { if (!ya) { ya = true; f.submit(); } };
+    apagarPush(true).then(salir); setTimeout(salir, 1500);
+  }, true);
 
   // ── Instalar como aplicación ──
   var instalar = null;
@@ -633,7 +675,7 @@
   if ("serviceWorker" in navigator) window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () {}); });
 
   function pintarChat() { abrirChat(); pintarAvisos(); pintarInstalar(); pintarSinLeer(); }
-  document.addEventListener("DOMContentLoaded", function () { pintarChat(); novedades(); });
+  document.addEventListener("DOMContentLoaded", function () { pintarChat(); novedades(); repasarPush(); });
   document.addEventListener("htmx:load", pintarChat);
   document.addEventListener("htmx:beforeSwap", function (e) {
     var t = e.detail.target;

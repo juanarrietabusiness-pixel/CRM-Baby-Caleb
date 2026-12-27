@@ -50,13 +50,13 @@ ventas.get("/ventas", async (c) => {
     </div>
     <div class="chips" role="group" aria-label="Estado">${ESTADOS.map(([k, t]) => h`<a class="chip" href="${base(k)}" aria-current="${estado === k}">${t}</a>`)}</div>
     ${d.filas.length
-      ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-          <thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th class="num">Total</th><th>Estado</th></tr></thead>
+      ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+          <thead><tr><th>Número</th><th>Cliente</th><th class="extra">Fecha</th><th class="num">Total</th><th>Estado</th></tr></thead>
           <tbody>${d.filas.map((v) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/ventas/${v.id}">${v.numero}</a></td>
-            <td data-label="">${v.cliente}</td><td data-label="Fecha">${v.fecha}</td>
+            <td data-label="">${v.cliente}</td><td data-label="Fecha" class="extra">${v.fecha}</td>
             <td data-label="Total" class="num">${formatoDinero(v.total)}</td>
-            <td data-label="Estado">${insignia(NOMBRE_ESTADO_VENTA[v.estado], TONO[v.estado])}</td></tr>`)}</tbody></table></div>`
+            <td data-label="Estado">${insignia(NOMBRE_ESTADO_VENTA[v.estado], TONO[v.estado])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("handshake", texto || estado ? "Nada con ese filtro" : "Todavía no hay cotizaciones", texto || estado ? undefined : "Arme la primera aquí, por MCP o desde el chat.", vende(c) ? h`<a class="btn btn-primario" href="/ventas/nueva">${ico("plus", 16)} Nueva cotización</a>` : undefined)}
     ${paginador({ total: d.total, pagina: pag, porPagina: 50, base: base(estado) })}`;
   return html(c, pagina(c.get("marco"), { titulo: "Ventas", activo: "ventas", ruta: estado ? `/ventas?estado=${estado}` : "/ventas", migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: ESTADOS.find(([k]) => k === estado)![1] }], cuerpo }));

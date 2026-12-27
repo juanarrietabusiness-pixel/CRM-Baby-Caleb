@@ -7,7 +7,7 @@ import { anotar } from "../nucleo/bitacora";
 import { esSensible, type Accion } from "./registro";
 import { CATALOGO } from "./catalogo";
 import { frenoPuesto } from "./sistema";
-import { despacharAvisosTelegram } from "./conexiones";
+import { despacharAvisos } from "./conexiones";
 import { sentenciaAviso } from "../nucleo/avisos";
 import { asentarPendientes, faltaAsentar } from "../contabilidad/motor";
 import { sha256 } from "../seguridad/cripto";
@@ -118,7 +118,7 @@ export async function ejecutarAccion(
     // Le avisa a Gerencia; por Telegram le llega con los botones Aprobar / Rechazar.
     const por = ctx.canal === "agente" ? `el agente, para ${ctx.usuario.nombre}` : `${ctx.usuario.nombre} por ${ctx.canal.toUpperCase()}`;
     await sentenciaAviso(ctx, { para: ["gerencia", "administrador"], tipo: "por_confirmar", texto: `Por confirmar: ${resumen}. Lo pidió ${por}.`, enlace: "/ajustes/por-confirmar", entidad: "por_confirmar", entidadId: id }).run();
-    await despacharAvisosTelegram(ctx).catch(() => 0);
+    await despacharAvisos(ctx).catch(() => 0);
     return { ok: true, porConfirmar: { id, resumen } };
   }
 
@@ -167,7 +167,7 @@ const LEE_LIBROS = new Set(["contabilidad", "estadisticas"]);
 async function cerrar(ctx: Ctx, asienta: boolean): Promise<void> {
   // Se asienta solo con cada cambio (y cada noche, completo, por si acaso).
   if (asienta) await asentarPendientes(ctx).catch((err) => console.error("contabilidad: la pasada falló", err));
-  await despacharAvisosTelegram(ctx).catch(() => 0);
+  await despacharAvisos(ctx).catch(() => 0);
 }
 
 const huellaDeOrden = (ctx: Ctx, accion: string, args: unknown) => sha256(`${ctx.usuario.id}|${accion}|${JSON.stringify(args ?? {})}`);

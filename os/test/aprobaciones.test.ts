@@ -62,7 +62,7 @@ describe("qué pide aprobación: lo decide cada empresa (por defecto, sí)", () 
     // El administrador la quita en el panel, solo para gastos.
     const nav = navegadorAgencia();
     await nav.entrar(admin);
-    const pag = await (await nav.ir("/ajustes")).text();
+    const pag = await (await nav.ir("/ajustes?s=aprobaciones")).text();
     expect(pag).toContain("Qué pide aprobación");
     expect(pag).not.toMatch(/100vh|min-width:\s*\d+px/);
     const r = await nav.enviar("/ajustes/aprobaciones", { nomina: "1", igualas: "1", modulos: "1" });

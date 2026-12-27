@@ -71,16 +71,16 @@ envios.get("/envios", async (c) => {
     </div>
     <div class="chips" role="group" aria-label="Estado">${ESTADOS.map(([k, t]) => h`<a class="chip" href="${base(k)}" aria-current="${estado === k}">${t}</a>`)}</div>
     ${d.filas.length
-      ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-          <thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Zona</th><th>Repartidor</th><th class="num">Cobrar</th><th>Estado</th></tr></thead>
+      ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+          <thead><tr><th>Número</th><th>Cliente</th><th class="extra">Fecha</th><th class="extra">Zona</th><th class="extra">Repartidor</th><th class="num">Cobrar</th><th>Estado</th></tr></thead>
           <tbody>${d.filas.map((e) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/envios/${e.id}">${e.numero}</a></td>
             <td data-label="">${e.cliente} <span class="apagado" style="font-size:12px">· ${e.direccion}</span></td>
-            <td data-label="Fecha">${e.fecha}</td>
-            <td data-label="Zona">${e.zona ?? "—"}</td>
-            <td data-label="Repartidor">${e.repartidor ?? h`<span class="apagado">Sin asignar</span>`}</td>
+            <td data-label="Fecha" class="extra">${e.fecha}</td>
+            <td data-label="Zona" class="extra">${e.zona ?? "—"}</td>
+            <td data-label="Repartidor" class="extra">${e.repartidor ?? h`<span class="apagado">Sin asignar</span>`}</td>
             <td data-label="Cobrar" class="num">${e.cobrar ? e.cobrar_texto : "—"}</td>
-            <td data-label="Estado">${insignia(NOMBRE_ESTADO_ENTREGA[e.estado], TONO[e.estado])}</td></tr>`)}</tbody></table></div>`
+            <td data-label="Estado">${insignia(NOMBRE_ESTADO_ENTREGA[e.estado], TONO[e.estado])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("truck", texto ? "Nada con ese filtro" : "No hay entregas aquí", texto ? undefined : "Una entrega nace de una venta (botón «Crear entrega» en la venta) o sola, cuando un pedido de la tienda web trae dirección.", nueva)}
     ${paginador({ total: d.total, pagina: pag, porPagina: 50, base: base(estado) })}`;
   return html(c, pagina(c.get("marco"), { titulo: "Envíos", activo: "envios", ruta: "/envios", migas: [{ etiqueta: "Envíos", ruta: "/envios" }, { etiqueta: ESTADOS.find(([k]) => k === estado)![1] }], cuerpo }));

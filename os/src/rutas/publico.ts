@@ -9,7 +9,7 @@ import { SISTEMA, type Ctx } from "../nucleo/contexto";
 import { uno } from "../nucleo/db";
 import { credencialesDe, firmaMetaValida, leerMeta, leerPuenteQr, leerTelegram, type Canal, type Entrante } from "../canales/conectores";
 import { procesarEntrante } from "../bot/motor";
-import { despacharAvisosTelegram, telegramDelEquipo } from "../acciones/conexiones";
+import { despacharAvisos, telegramDelEquipo } from "../acciones/conexiones";
 import { leerEnlace } from "../seguridad/enlaces";
 import { facturaCompleta, type Factura } from "../acciones/facturacion";
 import { ventaCompleta, type Venta } from "../acciones/ventas";
@@ -114,7 +114,7 @@ async function recibir(ctx: Ctx, canal: Canal, entrantes: Entrante[]): Promise<v
         }
       }
     }),
-  ).then(() => despacharAvisosTelegram(ctx).catch(() => 0));
+  ).then(() => despacharAvisos(ctx).catch(() => 0));
   // Si el canal corta la llamada antes de tiempo, el trabajo termina igual.
   ctx.despues?.(trabajo);
   await trabajo;

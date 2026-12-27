@@ -27,6 +27,7 @@ import { MODELOS, MODELO_POR_DEFECTO, responderSaludo } from "../bot/cerebro";
 import { datoVivoEn } from "../bot/conocimiento";
 import { ajustesBot, procesarEntrante } from "../bot/motor";
 import { CRM } from "./conversaciones";
+import { despacharAvisosPush } from "./avisos-equipo";
 import { puenteDe } from "../canales/puente";
 import { MANDAN, MANDAN_Y_AGENTE } from "../nucleo/roles";
 
@@ -72,8 +73,13 @@ async function verCanal(ctx: Ctx, cid: string): Promise<Canal> {
   return k;
 }
 
-/** Manda por Telegram los avisos pendientes a las personas que vincularon su Telegram. */
-export async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
+/** Los avisos pendientes salen a los teléfonos con los avisos encendidos y a los Telegram vinculados. Devuelve los que salieron por Telegram. */
+export async function despacharAvisos(ctx: Ctx): Promise<number> {
+  const [n] = await Promise.all([despacharAvisosTelegram(ctx), despacharAvisosPush(ctx).catch((err) => (console.warn(`avisos al teléfono ${ctx.empresa.slug}: ${String(err)}`), 0))]);
+  return n;
+}
+
+async function despacharAvisosTelegram(ctx: Ctx): Promise<number> {
   const bot = await uno<Canal>(ctx.db, "SELECT * FROM canales WHERE tipo = 'telegram' AND activo = 1 ORDER BY creado_en LIMIT 1");
   const pendientes = await todos<{ id: string; para_roles: string; texto: string; enlace: string | null; tipo: string; entidad_id: string | null }>(ctx.db, "SELECT id, para_roles, texto, enlace, tipo, entidad_id FROM avisos WHERE telegram = 'pendiente' ORDER BY creado_en LIMIT 20");
   if (!pendientes.length) return 0;
