@@ -110,6 +110,7 @@ const TONO_TICKET: Record<Ticket["estado"], "warn" | "info" | "dim"> = { abierto
 socios.get("/soporte", async (c) => {
   const filas = datosDe<{ tickets: Ticket[] }>(await correrAccion(c, "soporte.buscar", {}))?.tickets ?? [];
   const cuerpo = h`
+    ${c.get("marco").plataforma ? "" : h`<p class="ayuda-texto">Le llega a quien le alquila el sistema. No escriba contraseñas ni datos de sus clientes.</p>`}
     <form method="post" action="/soporte" class="form tarjeta">
       ${campo({ nombre: "asunto", etiqueta: "¿Qué necesita?", requerido: true, ancho: true })}
       ${campo({ nombre: "detalle", etiqueta: "Cuéntenos qué pasó", tipo: "textarea", ancho: true })}

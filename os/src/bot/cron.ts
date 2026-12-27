@@ -2,7 +2,7 @@ import type { Env } from "../env";
 import type { EmpresaRegistrada } from "../plataforma/empresas.gen";
 import { recursosDe } from "../plataforma/tenencia";
 import { SISTEMA, type Ctx } from "../nucleo/contexto";
-import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
+import { enPausa, leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { ejecutarAccion } from "../acciones/ejecutar";
 import { despacharAvisos, renovarTelegram } from "../acciones/conexiones";
 import type { Canal } from "../canales/conectores";
@@ -12,6 +12,7 @@ import { asentarPendientes } from "../contabilidad/motor";
 import { enviarEventosMeta } from "../web/meta";
 import { enviarTandasCampanas } from "../acciones/marketing";
 import { proponerRecordatorios } from "../acciones/facturar";
+import { cuidarAlquiler, facturarMensualidades, revisarAltas, subirSoporte } from "../plataforma/alquiler";
 import { acreditarPuntos } from "../acciones/socios";
 
 /** El cron de cada hora (UTC): de 8 a. m. a 6 p. m. en Panamá (13–23 UTC). Debe coincidir con wrangler.toml. */
@@ -61,6 +62,17 @@ export async function tareasDeCadaHora(env: Env, reg: EmpresaRegistrada, ahora: 
   if (!e.instalada) return { enviados: 0, fallidos: 0 };
   const host = reg.hosts[0];
   const ctx: Ctx = { env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora, ...(host ? { origen: `https://${host}` } : {}) };
+  const alquiler = async (que: string, p: Promise<unknown>) => void (await p.catch((err) => console.warn(`${que} ${reg.slug}: ${String(err)}`)));
+  if (reg.plataforma) {
+    if (new Date(ahora).getUTCHours() === 13) await alquiler("mensualidades", facturarMensualidades(ctx, e));
+    await alquiler("altas", revisarAltas(ctx, e));
+    await alquiler("alquiler", cuidarAlquiler(ctx));
+  } else await alquiler("soporte", subirSoporte(ctx, e.nombre));
+  // En pausa por falta de pago: ni el bot ni las campañas le escriben a nadie.
+  if (enPausa(e)) {
+    await despacharAvisos(ctx);
+    return { enviados: 0, fallidos: 0 };
+  }
   if (moduloEncendido(e, "crm")) {
     await contestarLoQueQuedo(ctx, e).catch((err) => console.warn(`sin contestar ${reg.slug}: ${String(err)}`));
     await darSeguimiento(ctx, e).catch((err) => console.warn(`seguimiento ${reg.slug}: ${String(err)}`));

@@ -39,7 +39,7 @@ export function pantallaDe(ruta: string): Pantalla | undefined {
 }
 
 export const pantallaVisible = (p: Pantalla, q: QuienMira): boolean =>
-  moduloEncendido(q.empresa, p.modulo) && cabeEnModo(p.solo, q.empresa.modo) && (p.ruta !== "/mis-clientes" || (!!q.plataforma && q.rol === "administrador")) && puedeAbrir(p.modulo, p.ruta, q.rol);
+  moduloEncendido(q.empresa, p.modulo) && cabeEnModo(p.solo, q.empresa.modo) && (!p.ruta.startsWith("/mis-clientes") || (!!q.plataforma && q.rol === "administrador")) && puedeAbrir(p.modulo, p.ruta, q.rol);
 
 /** La primera frase, para una persona: lo demás de la descripción es para quien usa la herramienta. */
 export function primeraFrase(s: string): string {

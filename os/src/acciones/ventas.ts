@@ -488,6 +488,7 @@ export const accionesIgualas = [
     entrada: z.object({
       periodo: PERIODO.describe("El mes que se cobra, p. ej. 2027-01."),
       fecha: FECHA.optional().describe("Fecha de las facturas. Por defecto, hoy (o el día 1 del mes si el mes aún no empieza)."),
+      solo: z.array(z.string().min(3)).max(500).optional().describe("Solo estas igualas (igu_…). Sin esto, todas."),
     }),
     ejecutar: async (ctx, e, emp) => {
       if (!moduloEncendido(emp, "facturacion")) throw new ErrorUsuario("Encienda Facturación en Ajustes para facturar las igualas.", "apagado");
@@ -507,6 +508,7 @@ export const accionesIgualas = [
       const creadas: { factura_id: string; cliente: string; total: number; total_texto: string }[] = [];
       const omitidas: { iguala_id: string; cliente: string; motivo: string }[] = [];
       for (const i of activas) {
+        if (e.solo && !e.solo.includes(i.id)) continue;
         if (!tocaEn(i, e.periodo)) continue;
         if (ya.has(i.id)) { omitidas.push({ iguala_id: i.id, cliente: i.cliente, motivo: "ya facturada ese mes" }); continue; }
         if (i.archivado) { omitidas.push({ iguala_id: i.id, cliente: i.cliente, motivo: "el cliente está archivado" }); continue; }

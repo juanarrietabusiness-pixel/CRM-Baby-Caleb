@@ -89,6 +89,6 @@ export function armarMenu(emp: Empresa, rol: Rol, plataforma: boolean): { princi
   const mas: Grupo[] = [...mod.values()]
     .filter((m) => !usados.has(m.id))
     .map((m) => ({ id: m.id, nombre: m.nombre, icono: m.icono, activos: [m.id], entradas: menuDe(m, rol) }));
-  if (plataforma && rol === "administrador") mas.unshift({ id: "plataforma", nombre: "Mis clientes del sistema", icono: "building-2", activos: ["plataforma"], entradas: [{ etiqueta: "Mis clientes del sistema", ruta: "/mis-clientes" }] });
+  if (plataforma && rol === "administrador") mas.unshift({ id: "plataforma", nombre: "Mis clientes del sistema", icono: "building-2", activos: ["plataforma"], entradas: [{ etiqueta: "Todos los negocios", ruta: "/mis-clientes" }, { etiqueta: "Nuevo negocio", ruta: "/mis-clientes/nuevo" }, { etiqueta: "Planes y cobro", ruta: "/mis-clientes/planes" }, { etiqueta: "Piden ayuda", ruta: "/mis-clientes/soporte" }] });
   return { principales, mas, sencillo };
 }

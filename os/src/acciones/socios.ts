@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { subirSoporte } from "../plataforma/alquiler";
 import { accion } from "./registro";
 import type { Ctx } from "../nucleo/contexto";
 import { moduloEncendido, type Empresa } from "../nucleo/empresa";
@@ -291,20 +292,22 @@ export const accionesSoporte = [
     id: "soporte.crear",
     modulo: "ajustes",
     titulo: "Pedir ayuda",
-    descripcion: "Abre un pedido de ayuda: qué pasó y en qué pantalla. Le llega a Administración por aviso (y por Telegram si está vinculado).",
+    descripcion: "Abre un pedido de ayuda: qué pasó y en qué pantalla. Le llega a Administración y a quien le alquila el sistema.",
     roles: ["vendedor", "caja", "contador", "gerencia", "administrador", "agente"],
     escribe: true,
     sinRepetir: 10,
     entrada: z.object({ asunto: z.string().trim().min(3).max(120), detalle: z.string().trim().max(3000).optional(), pantalla: z.string().trim().max(200).optional() }),
-    ejecutar: async (ctx, e) => {
+    ejecutar: async (ctx, e, emp) => {
       const tid = nuevoId("sop");
       await ctx.db.batch([
         subirContador(ctx.db, "soporte"),
         ctx.db
-          .prepare(`INSERT INTO soporte_tickets (id, numero, asunto, detalle, pantalla, creado_por, quien, creado_en, actualizado_en) VALUES (?, ${NUMERO_TOMADO}, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(tid, "soporte", e.asunto, e.detalle ?? "", e.pantalla ?? "", ctx.usuario.id, ctx.usuario.nombre, ctx.ahora, ctx.ahora),
+          .prepare(`INSERT INTO soporte_tickets (id, numero, asunto, detalle, pantalla, creado_por, quien, creado_en, actualizado_en, enviado) VALUES (?, ${NUMERO_TOMADO}, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(tid, "soporte", e.asunto, e.detalle ?? "", e.pantalla ?? "", ctx.usuario.id, ctx.usuario.nombre, ctx.ahora, ctx.ahora, ctx.empresa.plataforma ? 1 : 0),
         sentenciaAviso(ctx, { para: ["administrador"], tipo: "soporte", texto: `Pedido de ayuda de ${ctx.usuario.nombre}: ${e.asunto}`, enlace: "/soporte", entidad: "soporte", entidadId: tid }),
       ]);
+      // Si ahora no se puede, sube solo en la próxima hora.
+      await subirSoporte(ctx, emp.nombre).catch((err) => console.warn(`soporte ${ctx.empresa.slug}: ${String(err)}`));
       const t = await uno<Ticket>(ctx.db, "SELECT * FROM soporte_tickets WHERE id = ?", tid);
       return t!;
     },
@@ -318,18 +321,19 @@ export const accionesSoporte = [
     escribe: true,
     sinRepetir: 5,
     entrada: z.object({ ticket_id: z.string(), respuesta: z.string().trim().min(2).max(3000), cerrar: z.boolean().optional() }),
-    ejecutar: async (ctx, e) => {
+    ejecutar: async (ctx, e, emp) => {
       const t = await uno<Ticket & { creado_por: string | null }>(ctx.db, "SELECT * FROM soporte_tickets WHERE id = ? OR numero = ?", e.ticket_id, e.ticket_id);
       if (!t) throw new ErrorUsuario("No encontré ese pedido de ayuda.", "no_encontrado");
       if (t.estado === "cerrado") throw new ErrorUsuario("Ese pedido ya está cerrado.", "invalido");
       const estado = e.cerrar ? "cerrado" : "respondido";
       const sent: D1PreparedStatement[] = [
-        ctx.db.prepare("UPDATE soporte_tickets SET respuesta = ?, estado = ?, actualizado_en = ? WHERE id = ?").bind(e.respuesta, estado, ctx.ahora, t.id),
+        ctx.db.prepare("UPDATE soporte_tickets SET respuesta = ?, estado = ?, actualizado_en = ?, enviado = ? WHERE id = ?").bind(e.respuesta, estado, ctx.ahora, ctx.empresa.plataforma ? 1 : 0, t.id),
         sentenciaBitacora(ctx, { entidad: "soporte", entidadId: t.id, accion: "respuesta", despues: { estado } }),
       ];
       const quien = t.creado_por ? await uno<{ rol: Rol }>(ctx.db, "SELECT rol FROM usuarios WHERE id = ?", t.creado_por) : null;
       if (quien) sent.push(sentenciaAviso(ctx, { para: [quien.rol], tipo: "soporte", texto: `Respondieron su pedido ${t.numero}: ${e.respuesta.slice(0, 120)}`, enlace: "/soporte", entidad: "soporte", entidadId: t.id }));
       await ctx.db.batch(sent);
+      await subirSoporte(ctx, emp.nombre).catch((err) => console.warn(`soporte ${ctx.empresa.slug}: ${String(err)}`));
       return { numero: t.numero, estado };
     },
   }),

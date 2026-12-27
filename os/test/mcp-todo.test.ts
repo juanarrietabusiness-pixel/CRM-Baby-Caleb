@@ -37,6 +37,7 @@ describe("todo por MCP", () => {
     expect(CATALOGO.filter((a) => a.soloPanel).map((a) => a.id).sort()).toEqual([
       "agente.conversar", "avisos.encender_equipo", "ayudante.preguntar", "bot.ajustes", "canales.configurar", "cobros.validar", "cobros.validar_lote",
       "cuenta.cambiar_clave", "cuenta.clave_nueva", "cuenta.codigos_respaldo", "llaves.crear", "nomina.confirmar_tasas",
+      "plataforma.conectar_github", "plataforma.enlace_de_cuenta",
       "por_confirmar.decidir", "por_confirmar.decidir_varias", "telegram.codigo", "usuarios.restablecer", "web.generar_llave",
     ]);
   });

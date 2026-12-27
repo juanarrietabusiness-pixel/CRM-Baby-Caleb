@@ -361,6 +361,8 @@
   .aviso { border-radius: 12px; padding: 12px 14px; font-size: 14px; display: flex; gap: 10px; align-items: flex-start; border: 1px solid; }
   .aviso-bad { border-color: rgba(244, 54, 76, 0.5); background: rgba(244, 54, 76, 0.08); }
   .aviso-ok { border-color: rgba(87, 201, 138, 0.5); background: rgba(87, 201, 138, 0.08); }
+  .aviso a:not(.btn), ol a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+  .check input, .casilla input { flex: none; }
   .aviso-warn { border-color: rgba(242, 204, 63, 0.5); background: rgba(242, 204, 63, 0.07); }
   .aviso-info { border-color: var(--linelit); background: var(--accent-soft); }
 

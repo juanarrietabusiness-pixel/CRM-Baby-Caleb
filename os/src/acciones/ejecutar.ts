@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Ctx } from "../nucleo/contexto";
 import { id as nuevoId } from "../nucleo/db";
-import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
+import { enPausa, leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
 import { ErrorUsuario } from "../nucleo/errores";
 import { anotar } from "../nucleo/bitacora";
 import { esSensible, type Accion } from "./registro";
@@ -86,6 +86,11 @@ export async function ejecutarAccion(
     return { ok: false, codigo: "prohibido", mensaje: "Esto solo se puede hacer desde el panel, por una persona." };
   }
 
+  // En pausa por falta de pago: se ve y se descarga todo; lo único que se puede hacer es pedir ayuda y cuidar la cuenta.
+  if (a.escribe && enPausa(empresa) && !ctx.empresa.plataforma && !SIGUE_EN_PAUSA.test(a.id)) {
+    return { ok: false, codigo: "bloqueado", mensaje: `${empresa.servicio_texto || "Su servicio está en pausa."} Por ahora no se puede cambiar nada. Si necesita algo, escriba en Ajustes › Soporte.` };
+  }
+
   // Freno de emergencia: con el freno puesto, el agente y MCP solo leen.
   // (Una persona en su Telegram vinculado no es una máquina: puede aprobar.)
   const esPersona = ctx.canal === "panel" || (ctx.canal === "telegram" && !!a.tambienTelegram);
@@ -159,6 +164,8 @@ export async function ejecutarAccion(
   }
 }
 
+const SIGUE_EN_PAUSA = /^(soporte\.|cuenta\.|llaves\.revocar$|respaldos\.|avisos\.|usuarios\.activar$)/;
+
 /** Módulos que no mueven dinero: después de ellos no hay asientos que pasar. */
 const SIN_LIBROS = new Set(["inicio", "contactos", "crm", "conocimiento", "marketing", "agente", "articulos", "estadisticas", "ajustes"]);
 const LEE_LIBROS = new Set(["contabilidad", "estadisticas"]);
@@ -167,6 +174,8 @@ const LEE_LIBROS = new Set(["contabilidad", "estadisticas"]);
 async function cerrar(ctx: Ctx, asienta: boolean): Promise<void> {
   // Se asienta solo con cada cambio (y cada noche, completo, por si acaso).
   if (asienta) await asentarPendientes(ctx).catch((err) => console.error("contabilidad: la pasada falló", err));
+  // En la agencia, un pago recibido reactiva solo al negocio que estaba en pausa.
+  if (asienta && ctx.empresa.plataforma) await (await import("../plataforma/alquiler")).cuidarAlquiler(ctx).catch((err) => console.error("alquiler: la revisión falló", err));
   await despacharAvisos(ctx).catch(() => 0);
 }
 

@@ -23,7 +23,14 @@ export interface FilaEmpresa {
   codigo_instalacion_vence: number | null;
   creada_en: number;
   actualizada_en: number;
+  /** Cómo está su servicio con quien le alquila el sistema. */
+  servicio: "activo" | "por_pagar" | "suspendido";
+  servicio_texto: string;
+  servicio_enlace: string | null;
 }
+
+/** En pausa por falta de pago: se puede ver y descargar todo, pero nada cambia ni contesta el bot. */
+export const enPausa = (e: Pick<FilaEmpresa, "servicio">): boolean => e.servicio === "suspendido";
 
 export interface Empresa extends Omit<FilaEmpresa, "modulos" | "ajustes"> {
   modulos: Record<string, boolean>;

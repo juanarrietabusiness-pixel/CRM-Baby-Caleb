@@ -39,6 +39,8 @@ export interface ClienteSistema {
   avisos: string[];
   /** false = su base no contestó. */
   contesta: boolean;
+  servicio: "activo" | "por_pagar" | "suspendido";
+  plan: { nombre: string; precio_texto: string } | null;
   cobro: { contacto_id: string; cliente: string; debe: number; debe_texto: string; vencido: number; vencido_texto: string } | null;
 }
 
@@ -48,12 +50,12 @@ export const DIAS_AUSENTE = 7;
 
 const aTiempo = <T>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), ms))]);
 
-async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<Omit<ClienteSistema, "cobro">> {
-  const base = { slug: e.slug, nombre: e.slug, direccion: e.hosts[0] ? `https://${e.hosts[0]}` : null, instalada: false, propia: e.propia, dias_sin_entrar: null, ultimo_ingreso_en: null, whatsapp: "sin_conectar" as EstadoCanal, otros_canales_caidos: 0, respaldo_en: null, respaldo_bien: false, avisos: [] as string[], contesta: true };
+async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<Omit<ClienteSistema, "cobro" | "plan">> {
+  const base = { slug: e.slug, nombre: e.slug, direccion: e.hosts[0] ? `https://${e.hosts[0]}` : null, instalada: false, servicio: "activo" as ClienteSistema["servicio"], propia: e.propia, dias_sin_entrar: null, ultimo_ingreso_en: null, whatsapp: "sin_conectar" as EstadoCanal, otros_canales_caidos: 0, respaldo_en: null, respaldo_bien: false, avisos: [] as string[], contesta: true };
   try {
     const { db } = recursosDe(env, e);
     const r = await db.batch<Record<string, unknown>>([
-      db.prepare("SELECT nombre, instalada FROM empresa WHERE id = 1"),
+      db.prepare("SELECT nombre, instalada, servicio FROM empresa WHERE id = 1"),
       db.prepare("SELECT MAX(en) AS en FROM accesos WHERE evento IN ('ingreso', 'llave_mcp')"),
       db.prepare("SELECT id, tipo, modo, activo, (ultimo_error IS NOT NULL AND ultimo_error <> '') AS falla FROM canales"),
       db.prepare("SELECT creado_en, verificado FROM respaldos ORDER BY creado_en DESC LIMIT 1"),
@@ -80,8 +82,9 @@ async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<
     const dias = ingreso ? Math.floor((ahora - ingreso) / DIA) : null;
     const respaldoEn = resp ? Number(resp.creado_en) : null;
     const avisos: string[] = [];
-    if (!instalada) avisos.push("Todavía no crea su cuenta: mándele el enlace de instalación.");
+    if (!instalada) avisos.push("Todavía no crea su cuenta: mándele su enlace.");
     else {
+      if (emp.servicio === "suspendido") avisos.push("Su servicio está en pausa.");
       if (whatsapp === "caido") avisos.push("Se le cayó el WhatsApp.");
       if (whatsapp === "apagado") avisos.push("Tiene el WhatsApp apagado.");
       if (otros) avisos.push(`${otros === 1 ? "Otro canal tiene" : `${otros} canales tienen`} un problema.`);
@@ -89,7 +92,7 @@ async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<
       else if (dias >= DIAS_AUSENTE) avisos.push(`Lleva ${dias} días sin entrar.`);
       if (!respaldoEn || ahora - respaldoEn > 2 * DIA || resp?.verificado !== 1) avisos.push("Su último respaldo no está al día.");
     }
-    return { ...base, nombre: String(emp.nombre || e.slug), instalada, dias_sin_entrar: dias, ultimo_ingreso_en: ingreso, whatsapp, otros_canales_caidos: otros, respaldo_en: respaldoEn, respaldo_bien: !!resp && resp.verificado === 1, avisos: e.propia ? [] : avisos };
+    return { ...base, nombre: String(emp.nombre || e.slug), instalada, servicio: emp.servicio as ClienteSistema["servicio"], dias_sin_entrar: dias, ultimo_ingreso_en: ingreso, whatsapp, otros_canales_caidos: otros, respaldo_en: respaldoEn, respaldo_bien: !!resp && resp.verificado === 1, avisos: e.propia ? [] : avisos };
   } catch (err) {
     console.error("mis clientes: una base no contestó", e.slug, err);
     return { ...base, contesta: false, avisos: ["Su base no contesta."] };
@@ -98,7 +101,7 @@ async function estadoDe(env: Env, e: EmpresaRegistrada, ahora: number): Promise<
 
 async function misClientes(ctx: Ctx): Promise<ClienteSistema[]> {
   const negocios = EMPRESAS.filter((e) => !e.plataforma);
-  const [estados, cobros] = await Promise.all([
+  const [estados, cobros, planes] = await Promise.all([
     Promise.all(negocios.map((e) => estadoDe(ctx.env, e, ctx.ahora))),
     todos<{ slug: string; contacto_id: string; cliente: string; debe: number; vencido: number }>(
       ctx.db,
@@ -110,13 +113,15 @@ async function misClientes(ctx: Ctx): Promise<ClienteSistema[]> {
         GROUP BY x.slug`,
       hoyPanama(ctx.ahora),
     ),
+    todos<{ slug: string; nombre: string; precio: number }>(ctx.db, "SELECT x.slug, a.nombre, i.precio FROM igualas_del_sistema x JOIN igualas i ON i.id = x.iguala_id AND i.estado = 'activa' JOIN articulos a ON a.id = i.articulo_id"),
   ]);
+  const plan = new Map(planes.map((p) => [p.slug, { nombre: p.nombre, precio_texto: formatoDinero(p.precio) }]));
   const de = new Map(cobros.map((k) => [k.slug, k]));
   return estados
     .map((e) => {
       const k = de.get(e.slug);
       const cobro = k ? { contacto_id: k.contacto_id, cliente: k.cliente, debe: k.debe, debe_texto: formatoDinero(k.debe), vencido: k.vencido, vencido_texto: formatoDinero(k.vencido) } : null;
-      return { ...e, avisos: k?.vencido ? [`Le debe ${formatoDinero(k.vencido)} vencidos.`, ...e.avisos] : e.avisos, cobro };
+      return { ...e, avisos: k?.vencido ? [`Le debe ${formatoDinero(k.vencido)} vencidos.`, ...e.avisos] : e.avisos, plan: plan.get(e.slug) ?? null, cobro };
     })
     .sort((a, b) => Number(a.propia) - Number(b.propia) || b.avisos.length - a.avisos.length || a.nombre.localeCompare(b.nombre));
 }
@@ -127,7 +132,7 @@ export const accionesPlataforma = [
     modulo: "inicio",
     titulo: "Mis clientes (los negocios que alquilan el sistema)",
     descripcion:
-      "Cada negocio que usa el sistema con su ESTADO: si ya se instaló, hace cuántos días entró alguien, si su WhatsApp está conectado o se cayó, si su respaldo está al día y cuánto le debe a la agencia. Nunca trae contactos, mensajes ni montos de esos negocios.",
+      "Cada negocio que usa el sistema con su ESTADO: si ya se instaló, hace cuántos días entró alguien, si su WhatsApp está conectado o se cayó, si su respaldo está al día, qué plan tiene, si está en pausa y cuánto le debe a la agencia. Nunca trae contactos, mensajes ni montos de esos negocios.",
     roles: ADMIN,
     soloPlataforma: true,
     escribe: false,
