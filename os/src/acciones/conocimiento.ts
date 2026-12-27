@@ -342,7 +342,7 @@ export const accionesConocimiento = [
     id: "preguntas.ensenar",
     modulo: "conocimiento",
     titulo: "Enseñarle al bot la respuesta",
-    descripcion: "De una pregunta que el bot no supo (id de preguntas_listar): escribe la respuesta, crea la ficha y marca la pregunta como resuelta, en un solo paso. Hecho por Gerencia en el panel, el bot la usa enseguida; por MCP o el agente la ficha queda en borrador. Sin precios: esos los lee de los productos.",
+    descripcion: "De una pregunta que el bot no supo (id de preguntas_listar): escribe la respuesta, crea la ficha y marca la pregunta como resuelta, en un solo paso. Hecho por Gerencia en el panel, el bot la usa enseguida; por MCP o el agente la ficha queda en borrador. Sin precios: esos los lee del catálogo.",
     roles: ESCRIBEN,
     escribe: true,
     sinRepetir: 15,

@@ -17,6 +17,8 @@ import type { Envio, PorRecordar } from "../acciones/facturar";
 import { INTRO_RECORDATORIO } from "../acciones/facturar";
 import { ajustesFacturacion } from "../acciones/sistema";
 import type { Contacto } from "../acciones/contactos";
+import { decir, ejemplosDe, sqlDelModo } from "../nucleo/giro";
+import type { Modo } from "../nucleo/modulos";
 
 /** Facturar en tres preguntas, repetir las del mes pasado, mandarlas y recordar lo vencido. */
 export const facturar = new Hono<App>();
@@ -82,7 +84,7 @@ facturar.get("/facturas/articulos", async (c) => {
       if (filas.length) titulo = "Lo último que le vendió";
     }
     if (!filas.length) {
-      filas = await todos<Opcion>(db, "SELECT a.id, a.nombre, a.precio, a.impuesto FROM articulos a LEFT JOIN lineas l ON l.articulo_id = a.id WHERE a.activo = 1 GROUP BY a.id ORDER BY COUNT(l.id) DESC, a.nombre COLLATE NOCASE LIMIT 6");
+      filas = await todos<Opcion>(db, `SELECT a.id, a.nombre, a.precio, a.impuesto FROM articulos a LEFT JOIN lineas l ON l.articulo_id = a.id WHERE a.activo = 1 AND ${sqlDelModo(c.get("marco").empresa.modo, "a.tipo")} GROUP BY a.id ORDER BY COUNT(l.id) DESC, a.nombre COLLATE NOCASE LIMIT 6`);
       if (filas.length) titulo = "Lo que más vende";
     }
   }
@@ -103,9 +105,9 @@ interface Valores {
   lineas: LineaRapida[]; itbms: ModoItbms; fecha: string; dias: string; descuento: string; nota: string;
 }
 
-function filaRapida(l: LineaRapida, n: number | string): Html {
+function filaRapida(l: LineaRapida, n: number | string, modo: Modo): Html {
   return h`<div class="rapida-linea" data-linea><input type="hidden" name="l_impuesto" value="${l.impuesto ?? ""}" data-impuesto>
-    ${buscador({ ruta: "/facturas/articulos", con: "contacto_id", nombre: "l_descripcion", idNombre: "l_articulo", etiqueta: "Producto o servicio", texto: l.descripcion, id: l.articulo_id, pista: "p. ej. Mensualidad de redes", n: `-${n}`, clase: "rapida-que" })}
+    ${buscador({ ruta: "/facturas/articulos", con: "contacto_id", nombre: "l_descripcion", idNombre: "l_articulo", etiqueta: decir(modo, "Producto o servicio"), texto: l.descripcion, id: l.articulo_id, pista: ejemplosDe(modo).vendido, n: `-${n}`, clase: "rapida-que" })}
     <div class="campo"><label for="r-cant-${n}">Cantidad</label><input id="r-cant-${n}" name="l_cantidad" value="${l.cantidad}" inputmode="decimal" placeholder="1"></div>
     <div class="campo"><label for="r-pre-${n}">Precio ($)${l.impuesto === "exento" ? h` <small data-exento>sin ITBMS</small>` : ""}</label><input id="r-pre-${n}" name="l_precio" value="${l.precio}" inputmode="decimal" placeholder="0.00" data-monto></div>
     <button type="button" class="btn btn-icono linea-quitar" data-quitar aria-label="Quitar esta línea">${ico("trash-2", 16)}</button>
@@ -163,6 +165,7 @@ async function previa(c: C, v: Valores, lineas: Record<string, unknown>[]): Prom
 }
 
 async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, status = 200) {
+  const modo = c.get("marco").empresa.modo;
   const con = !!v.contacto_id || v.nuevo;
   const lineas = v.lineas.length ? v.lineas : [{ descripcion: "", cantidad: "", precio: "" }];
   const { lineas: ls } = leer(c, { l_descripcion: v.lineas.map((l) => l.descripcion), l_articulo: v.lineas.map((l) => l.articulo_id ?? ""), l_cantidad: v.lineas.map((l) => l.cantidad), l_precio: v.lineas.map((l) => l.precio), l_impuesto: v.lineas.map((l) => l.impuesto ?? ""), itbms: v.itbms, descuento: v.descuento });
@@ -188,8 +191,8 @@ async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, 
       <section class="tarjeta paso">
         <h2><span class="paso-n">2</span> ¿Qué le vendió y a cuánto?</h2>
         <div data-lineas>
-          <div data-filas class="rapida-filas">${lineas.map((l, i) => filaRapida(l, i))}</div>
-          <template data-plantilla>${filaRapida({ descripcion: "", cantidad: "", precio: "" }, 999)}</template>
+          <div data-filas class="rapida-filas">${lineas.map((l, i) => filaRapida(l, i, modo))}</div>
+          <template data-plantilla>${filaRapida({ descripcion: "", cantidad: "", precio: "" }, 999, modo)}</template>
           <button type="button" class="btn" data-agregar style="margin-top:10px">${ico("plus", 16)} Otra cosa</button>
         </div>
         ${errores.lineas ? h`<span class="err">${errores.lineas}</span>` : ""}
@@ -348,7 +351,7 @@ facturar.get("/facturas/repetir", async (c) => {
             <td data-label="Qué">${f.que}</td>
             <td data-label="Factura" class="mono"><a href="/facturas/${f.id}">${f.numero}</a> · ${f.fecha}</td>
             <td data-label="Total" class="num">${formatoDinero(f.total)}</td></tr>`)}</tbody></table></div>`
-      : vacio("copy", `No hay facturas de ${d.periodo ? mesBonito(d.periodo) : "ese mes"} para repetir`, "Escoja otro mes arriba. Las igualas no salen aquí: esas se facturan solas en Ventas › Igualas.")}`;
+      : vacio("copy", `No hay facturas de ${d.periodo ? mesBonito(d.periodo) : "ese mes"} para repetir`, c.get("marco").empresa.modo === "productos" ? "Escoja otro mes arriba." : "Escoja otro mes arriba. Las igualas no salen aquí: esas se facturan solas en Ventas › Igualas.")}`;
   return html(c, pagina(c.get("marco"), { titulo: "Repetir facturas", activo: "facturacion", ruta: "/facturas/repetir", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Repetir" }], cuerpo }));
 });
 

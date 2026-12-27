@@ -1,4 +1,5 @@
 import type { Empresa } from "./empresa";
+import type { Modo } from "./modulos";
 
 /**
  * Aprobaciones que cada empresa decide.
@@ -15,8 +16,11 @@ export const GRUPOS_APROBACION = [
   { id: "gastos", titulo: "Registrar, cambiar o pagar gastos", detalle: "Gastos nuevos, sus cambios, marcarlos pagados y registrar un cargo del banco como gasto." },
   { id: "nomina", titulo: "Salarios y empleados", detalle: "Dar de alta o cambiar un empleado (su salario), las tasas de la planilla y las líneas de una planilla." },
   { id: "igualas", titulo: "Igualas (contratos mensuales)", detalle: "Crear una iguala o cambiar su precio, su día o su estado." },
-  { id: "modulos", titulo: "Encender o apagar módulos", detalle: "Prender o apagar un módulo y cambiar si la empresa vende productos, servicios o ambos." },
+  { id: "modulos", titulo: "Encender o apagar módulos", detalle: "Prender o apagar un módulo y cambiar lo que vende la empresa." },
 ] as const;
+
+/** Sin igualas no hay nada que aprobar de igualas. */
+export const gruposDe = (modo: Modo) => GRUPOS_APROBACION.filter((g) => !(g.id === "igualas" && modo === "productos"));
 
 export type GrupoAprobacion = (typeof GRUPOS_APROBACION)[number]["id"];
 

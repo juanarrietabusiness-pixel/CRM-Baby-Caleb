@@ -191,9 +191,11 @@ export const accionesContabilidad = [
     roles: VEN,
     escribe: false,
     entrada: z.object({ hasta: FECHA.optional() }),
-    ejecutar: async (ctx, e) => {
+    ejecutar: async (ctx, e, emp) => {
       const hasta = e.hasta ?? hoyPanama(ctx.ahora);
-      return { hasta, cuentas: await saldos(ctx.db, hasta) };
+      // Las cuentas del otro giro solo salen si tienen movimientos.
+      const ajenas = emp.modo === "servicios" ? ["1130", "4101", "5101", "5102"] : emp.modo === "productos" ? ["4102"] : [];
+      return { hasta, cuentas: (await saldos(ctx.db, hasta)).filter((k) => k.debe || k.haber || !ajenas.includes(k.codigo)) };
     },
   }),
   accion({

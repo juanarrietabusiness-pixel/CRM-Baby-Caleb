@@ -220,7 +220,8 @@ export function leerMeta(cuerpo: unknown): Entrante[] {
         const tipo = String(m.type ?? "");
         const media = m[tipo] as { id?: string; caption?: string; filename?: string } | undefined;
         const texto = media?.caption ? String(media.caption) : tipo === "text" ? String((m.text as { body?: string } | undefined)?.body ?? "") : tipo === "button" ? String((m.button as { text?: string } | undefined)?.text ?? "") : tipo === "interactive" ? String(((m.interactive as Record<string, { title?: string }> | undefined)?.button_reply ?? (m.interactive as Record<string, { title?: string }> | undefined)?.list_reply)?.title ?? "") : "";
-        if (!de) continue;
+        // Un corazón a un mensaje o algo que Meta no sabe entregar no es algo que contestar.
+        if (!de || tipo === "reaction" || tipo === "unsupported" || tipo === "system") continue;
         res.push({ externo: de, nombre: nombres.get(de) || undefined, texto, externo_id: String(m.id ?? ""), ...(tipo !== "text" && (!texto || media?.id) ? { adjunto: tipo } : {}), ...(media?.id ? { archivo: { media_id: String(media.id), ...(media.filename ? { nombre: String(media.filename) } : {}) } } : {}) } as Entrante);
       }
     }
@@ -258,6 +259,7 @@ export function leerPuenteQr(cuerpo: unknown): Entrante[] {
   return lista.flatMap((x) => {
     const m = x as { de?: string; nombre?: string; texto?: string; id?: string; desdeMi?: boolean; adjunto?: string; media?: { mime?: string; base64?: string } };
     if (!m?.de || (!m.texto && !m.adjunto)) return [];
+    if (!m.texto && /reaction|protocol|edited|pollUpdate|senderKey/i.test(m.adjunto ?? "")) return [];
     const externo = externoDeWhatsapp(m.de);
     if (!externo || externo === "lid:") return [];
     return [{ externo, texto: String(m.texto ?? ""), ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.id ? { externo_id: m.id } : {}), ...(m.adjunto ? { adjunto: m.adjunto } : {}), ...(m.media?.base64 ? { archivo: { mime: String(m.media.mime ?? ""), base64: m.media.base64 } } : {}), ...(m.desdeMi ? { desdeLaEmpresa: true } : {}) }];

@@ -9,6 +9,8 @@ import { accionesPara, ejecutarAccion } from "../acciones/ejecutar";
 import { esSensible, nombreMcp, type Accion } from "../acciones/registro";
 import { buscarEnGuia } from "../ui/guia";
 import { MODELO_POR_DEFECTO } from "../bot/cerebro";
+import { decir, loQueVende } from "../nucleo/giro";
+import { anotarUso } from "../nucleo/ia";
 
 /**
  * EL AGENTE: un solo asistente interno que trabaja con las mismas acciones
@@ -56,27 +58,17 @@ export interface CerebroAgente {
 export const MAX_VUELTAS = 8;
 
 /** Precios por millón de tokens (USD, entrada / salida), lista de precios de Anthropic al 2026-11. */
-const PRECIOS: Record<string, [number, number]> = {
-  "claude-opus-5-5": [4, 20],
-  "claude-sonnet-5-5": [2, 10],
-  "claude-haiku-5-5": [0.1, 0.5],
-};
-/** Costo en millonésimas de dólar ($/MTok × tokens = µ$). */
-export function costoMicro(modelo: string, entrada: number, salida: number): number {
-  const p = PRECIOS[modelo];
-  return p ? Math.round(entrada * p[0] + salida * p[1]) : 0;
-}
 
 // ── Las herramientas que ve la IA ──────────────────────────────────────────
 function catalogoTexto(acciones: Accion[], emp: Empresa): string {
-  return acciones.map((a) => `- ${nombreMcp(a.id)}: ${a.titulo}${esSensible(a, emp) ? " (queda por confirmar)" : ""}`).join("\n");
+  return acciones.map((a) => `- ${nombreMcp(a.id)}: ${decir(emp.modo, a.titulo)}${esSensible(a, emp) ? " (queda por confirmar)" : ""}`).join("\n");
 }
 
 function fichaHerramienta(a: Accion, emp?: Empresa) {
   return {
     nombre: nombreMcp(a.id),
     titulo: a.titulo,
-    descripcion: a.descripcion,
+    descripcion: emp ? decir(emp.modo, a.descripcion) : a.descripcion,
     cambia_algo: a.escribe,
     queda_por_confirmar: emp ? esSensible(a, emp) : !!a.sensible || !!a.aprobacion,
     datos: z.toJSONSchema(a.entrada, { io: "input", unrepresentable: "any" }),
@@ -130,7 +122,7 @@ export function sistemaAgente(emp: Empresa, ctx: Ctx, acciones: Accion[]): strin
     "Hace el trabajo con herramientas del sistema: búsquelas con buscar_herramientas (le da sus datos) y córralas con usar_herramienta. Use solo lo que devuelven: nunca invente un monto, un precio, un cliente ni un número de documento.",
     "Lo marcado «queda por confirmar» no se hace solo: queda esperando a que Gerencia lo apruebe (en el panel o con un botón en Telegram). Cuando pase, dígalo claro.",
     "Si le falta un dato para hacer algo (a qué cliente, cuántos, qué artículo), pregúntelo en vez de suponer. Responda corto, en español de Panamá, sin markdown.",
-    `Hoy es ${hoyPanama(ctx.ahora)}. Módulos encendidos: ${emp.encendidos.map((m) => m.nombre).join(", ")}.`,
+    `${loQueVende(emp.modo)} Hoy es ${hoyPanama(ctx.ahora)}. Módulos encendidos: ${emp.encendidos.map((m) => m.nombre).join(", ")}.`,
     `Herramientas que puede usar (nombre: qué hace):\n${catalogoTexto(acciones, emp)}`,
   ].join("\n\n");
 }
@@ -292,10 +284,7 @@ export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: st
       break;
     }
     if (paso.uso) {
-      await ctx.db
-        .prepare("INSERT INTO ia_consumo (id, uso, modelo, tokens_entrada, tokens_salida, costo_micro, usuario_id, creado_en) VALUES (?, 'agente', ?, ?, ?, ?, ?, ?)")
-        .bind(nuevoId("iac"), paso.uso.modelo, paso.uso.entrada, paso.uso.salida, costoMicro(paso.uso.modelo, paso.uso.entrada, paso.uso.salida), ctx.usuario.id, Date.now())
-        .run();
+      await anotarUso(ctx, "agente", paso.uso);
     }
     if (!paso.llamadas.length) {
       texto = paso.texto;

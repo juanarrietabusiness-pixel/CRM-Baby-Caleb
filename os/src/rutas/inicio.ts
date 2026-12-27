@@ -7,7 +7,7 @@ import { aviso, campo, cuando, insignia, selector, vacio } from "../ui/component
 import { buscarEnGuia, sinTildes, tareasVisibles } from "../ui/guia";
 import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { todos, uno } from "../nucleo/db";
-import { MODULOS } from "../nucleo/modulos";
+import { MODULOS, modulosDe } from "../nucleo/modulos";
 import { formatoDinero } from "../nucleo/dinero";
 import { celularBonito } from "../nucleo/formatos";
 import { REQUISITOS } from "../plataforma/requisitos";
@@ -18,6 +18,7 @@ import { verArchivo } from "../acciones/archivos";
 import { paletaGuardada, sentenciaPaleta } from "../acciones/marca";
 import { paletaDeArchivo, paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
 import { apoyoLogo, coloresDelLogo } from "../ui/marca";
+import { decir } from "../nucleo/giro";
 
 export const inicio = new Hono<App>();
 
@@ -127,7 +128,7 @@ inicio.get("/buscar", async (c) => {
       const r = await correrAccion(c, "articulos.buscar", { texto: q, por_pagina: 6 });
       const filas = r.ok && "datos" in r ? (r.datos as { filas: { id: string; nombre: string; codigo: string; precio: number }[] }).filas : [];
       if (filas.length)
-        grupos.push(h`<div class="grupo">Productos y servicios</div>${filas.map((f) => h`<a href="/articulos/${f.id}" role="option">${ico("package", 16)}<span>${f.nombre}</span><small>${f.codigo} · ${formatoDinero(f.precio)}</small></a>`)}`);
+        grupos.push(h`<div class="grupo">${decir(e.modo, "Productos y servicios")}</div>${filas.map((f) => h`<a href="/articulos/${f.id}" role="option">${ico("package", 16)}<span>${f.nombre}</span><small>${f.codigo} · ${formatoDinero(f.precio)}</small></a>`)}`);
     }
     const apps = e.encendidos.filter((m) => sinTildes(m.nombre).includes(sinTildes(q)));
     if (apps.length) grupos.push(h`<div class="grupo">Ir a</div>${apps.map((m) => h`<a href="${m.menu[0]?.ruta ?? "/"}" role="option">${ico(m.icono, 16)}<span>${m.nombre}</span></a>`)}`);
@@ -153,7 +154,7 @@ inicio.get("/guia", async (c) => {
     </form>
     ${!q && g.frecuentes.length ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("star", 18)} En su puesto lo que más se usa</div><div style="display:flex;flex-direction:column;gap:8px">${g.frecuentes.map(fila)}</div></section>` : ""}
     <section class="tarjeta"><div class="tarjeta-titulo">${ico("compass", 18)} ${q ? `Resultados para «${q}»` : "Todo lo que se puede hacer"}</div>
-      ${g.resultados.length ? h`<div style="display:flex;flex-direction:column;gap:8px">${g.resultados.map(fila)}</div>` : vacio("search", "No encontré esa tarea", "Pruebe con otras palabras, o con Ctrl K para buscar contactos y productos.")}
+      ${g.resultados.length ? h`<div style="display:flex;flex-direction:column;gap:8px">${g.resultados.map(fila)}</div>` : vacio("search", "No encontré esa tarea", decir(marco.empresa.modo, "Pruebe con otras palabras, o con Ctrl K para buscar contactos y productos."))}
     </section>
     <p class="ayuda-texto">Con el teclado: <span class="tecla">N</span> crear lo de esta pantalla · <span class="tecla">/</span> buscar · <span class="tecla">↑</span> <span class="tecla">↓</span> recorrer la lista · <span class="tecla">Enter</span> abrir · <span class="tecla">Esc</span> cerrar · <span class="tecla">Ctrl K</span> buscar en todo · <span class="tecla">Ctrl J</span> esta Guía.</p>`;
   return html(c, pagina(marco, { titulo: "Guía", activo: "guia", ruta: "/guia", migas: [{ etiqueta: "Inicio", ruta: "/" }, { etiqueta: "Guía" }], cuerpo }));
@@ -245,8 +246,8 @@ inicio.get("/asistente", async (c) => {
     const op = (v: string, t: string, d: string) =>
       h`<label class="opcion"><input type="radio" name="modo" value="${v}" ${e.modo === v ? raw("checked") : ""}><span><b>${t}</b><br><span class="ayuda-texto">${d}</span></span></label>`;
     contenido = h`<form method="post" action="/asistente/3" style="display:flex;flex-direction:column;gap:10px">
-      ${op("servicios", "Vendo servicios", "Agencias, consultorías, talleres. Se esconden existencias, bodega y envíos; aparecen igualas mensuales.")}
-      ${op("productos", "Vendo productos", "Tiendas y distribuidoras. Existencias, kits, códigos de barras y envíos.")}
+      ${op("servicios", "Vendo servicios", "Agencias, consultorías, talleres. Con igualas mensuales; sin existencias, bodega ni envíos.")}
+      ${op("productos", "Vendo productos", "Tiendas y distribuidoras. Existencias, kits, códigos de barras y envíos; sin igualas.")}
       ${op("ambos", "Vendo los dos", "Todo disponible.")}
       <div class="acciones"><a class="btn" href="/asistente?paso=2">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
   } else if (paso === 4) {
@@ -256,7 +257,7 @@ inicio.get("/asistente", async (c) => {
       ${op("sencillo", sencillo, "Sencillo (recomendado)", "Cinco botones: Inicio, Chats, Facturar, Clientes y Mi dinero. Lo demás queda guardado en «Ver todo».")}
       ${op("completo", !sencillo, "Completo", "Todo a la vista, con sus submenús. Para quien ya usó un sistema así.")}
       <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Escoger función por función (se puede cambiar después)</summary>
-      <div style="display:flex;flex-direction:column;gap:6px">${MODULOS.filter((m) => !m.fijo).map((m) => {
+      <div style="display:flex;flex-direction:column;gap:6px">${modulosDe(e.modo).filter((m) => !m.fijo).map((m) => {
         const posible = m.disponible && !(m.requiereProductos && e.modo === "servicios");
         const on = posible && (e.modulos[m.id] ?? m.porDefecto);
         return h`<label class="opcion" style="${posible ? "" : "opacity:.6;cursor:default"}"><input type="checkbox" name="mod_${m.id}" value="1" ${on ? raw("checked") : ""} ${posible ? "" : raw("disabled")}>
@@ -265,8 +266,8 @@ inicio.get("/asistente", async (c) => {
       <div class="acciones" style="margin-top:8px"><a class="btn" href="/asistente?paso=3">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
   } else {
     contenido = h`<div style="display:flex;flex-direction:column;gap:14px">
-      ${aviso("¡Listo! El sistema ya funciona. En el Inicio le espera una lista corta: su primer producto o servicio, su primer cliente, su primera factura y su WhatsApp.", "ok")}
-      <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Lo que hace falta para conectar cada cosa</summary><ul class="requisitos">${REQUISITOS.map((r) => h`<li>${ico(r.icono, 18)}<div><b>${r.n}. ${r.titulo}</b> <span class="apagado">· ${r.quien}${r.costo ? ` · ${r.costo}` : ""}</span><div class="ayuda-texto">${r.detalle}</div></div></li>`)}</ul></details>
+      ${aviso(decir(e.modo, "¡Listo! El sistema ya funciona. En el Inicio le espera una lista corta: su primer producto o servicio, su primer cliente, su primera factura y su WhatsApp."), "ok")}
+      <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Lo que hace falta para conectar cada cosa</summary><ul class="requisitos">${REQUISITOS.map((r) => h`<li>${ico(r.icono, 18)}<div><b>${r.n}. ${decir(e.modo, r.titulo)}</b> <span class="apagado">· ${r.quien}${r.costo ? ` · ${r.costo}` : ""}</span><div class="ayuda-texto">${r.detalle}</div></div></li>`)}</ul></details>
       <form method="post" action="/asistente/5"><button class="btn btn-primario">${ico("check", 16)} Terminar e ir al Inicio</button></form></div>`;
   }
   const cuerpo = h`<section class="tarjeta" style="max-width:760px;display:flex;flex-direction:column;gap:14px">${barra}${contenido}</section>`;

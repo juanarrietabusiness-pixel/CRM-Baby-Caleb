@@ -8,6 +8,7 @@ import { NOMBRE_TIPO, TIPOS, tiposDelModo, type Articulo, type TipoArticulo } fr
 import { formatoDinero, impuestoDe } from "../nucleo/dinero";
 import { todos, uno } from "../nucleo/db";
 import { exigirModulo } from "../nucleo/empresa";
+import { decir, ejemplosDe } from "../nucleo/giro";
 
 export const articulos = new Hono<App>();
 
@@ -71,7 +72,7 @@ articulos.get("/articulos", async (c) => {
     ${mandan(c) ? h`<a class="btn btn-primario" href="/articulos/nuevo${tipo ? `?tipo=${tipo}` : ""}">${ico("plus", 16)} Nuevo</a>` : ""}
     <form class="buscar" method="get" action="/articulos" role="search">
       ${tipo ? h`<input type="hidden" name="tipo" value="${tipo}">` : ""}
-      <input name="q" value="${texto ?? ""}" placeholder="Nombre, código, código de barras o categoría" aria-label="Buscar productos y servicios">
+      <input name="q" value="${texto ?? ""}" placeholder="${decir(e.modo, "Nombre, código, código de barras o categoría")}" aria-label="${decir(e.modo, "Buscar productos y servicios")}">
       <button class="btn btn-icono" aria-label="Buscar">${ico("search", 18)}</button>
     </form>
   </div>
@@ -95,38 +96,42 @@ articulos.get("/articulos", async (c) => {
         )}</tbody></table></div>`
     : texto || tipo || inactivos
       ? vacio("search", "Nada con ese filtro", "Pruebe con otras palabras o quite el filtro.")
-      : vacio("package", e.modo === "servicios" ? "Todavía no hay servicios" : "Todavía no hay productos ni servicios", "Cree el primero aquí o cárguelos por MCP.", mandan(c) ? h`<a class="btn btn-primario" href="/articulos/nuevo">${ico("plus", 16)} Nuevo</a>` : undefined);
-  const titulo = tipo ? (tipo === "iguala" ? "Igualas" : `${NOMBRE_TIPO[tipo]}s`) : "Productos y servicios";
+      : vacio("package", e.modo === "ambos" ? "Todavía no hay productos ni servicios" : `Todavía no hay ${e.modo}`, "Cree el primero aquí o cárguelos por MCP.", mandan(c) ? h`<a class="btn btn-primario" href="/articulos/nuevo">${ico("plus", 16)} Nuevo</a>` : undefined);
+  const titulo = tipo ? (tipo === "iguala" ? "Igualas" : `${NOMBRE_TIPO[tipo]}s`) : decir(e.modo, "Productos y servicios");
   const cuerpo = h`${barra}${lista}${paginador({ total: d.total, pagina: pag, porPagina: 50, base: `/articulos${q({})}` })}`;
-  return html(c, pagina(marco, { titulo, activo: "articulos", ruta: `/articulos${tipo ? `?tipo=${tipo}` : ""}`, migas: [{ etiqueta: "Productos y servicios", ruta: "/articulos" }, { etiqueta: titulo }], cuerpo }));
+  return html(c, pagina(marco, { titulo, activo: "articulos", ruta: `/articulos${tipo ? `?tipo=${tipo}` : ""}`, migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: titulo }], cuerpo }));
 });
 
 function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores?: Record<string, string>; nuevo: boolean }): Html {
   const e = c.get("marco").empresa;
   const v = o.v;
   const err = o.errores ?? {};
-  const tipos = tiposDelModo(e.modo);
+  const permitidos = tiposDelModo(e.modo);
+  // Un artículo de antes de cambiar de giro conserva su tipo: guardarlo no lo convierte en otra cosa.
+  const ajeno = !!v.tipo && !o.nuevo && !permitidos.includes(v.tipo);
+  const tipos = ajeno ? [v.tipo!, ...permitidos] : permitidos;
+  const ej = ejemplosDe(e.modo);
   const soloLectura = !mandan(c);
   const conCosto = veCosto(c);
   const precio = v.precio ?? 0;
   const imp = impuestoDe(precio, v.impuesto ?? "itbms7");
-  return h`<form method="post" action="${o.url}" class="form tarjeta">
+  return h`${ajeno ? aviso(`Es de tipo «${NOMBRE_TIPO[v.tipo!]}» y su negocio ahora vende solo ${e.modo}: no sale en las listas, en las facturas nuevas ni en el bot. Sus facturas de antes siguen igual.`, "warn") : ""}<form method="post" action="${o.url}" class="form tarjeta">
     <fieldset ${soloLectura ? raw("disabled") : ""} style="display:contents;border:0">
-    ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: tipos.map((t) => [t, NOMBRE_TIPO[t]]), valor: v.tipo ?? tipos[0], ayuda: "Iguala mensual: un servicio que se cobra cada mes al mismo cliente." })}
+    ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: tipos.map((t) => [t, NOMBRE_TIPO[t]]), valor: v.tipo ?? tipos[0]!, ...(tipos.includes("iguala") ? { ayuda: "Iguala mensual: un servicio que se cobra cada mes al mismo cliente." } : {}) })}
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre })}
     ${campo({ nombre: "precio", etiqueta: "Precio sin impuesto ($)", valor: dolares(v.precio) || "", requerido: true, inputmode: "decimal", error: err.precio, ayuda: "Lo que cobra antes del impuesto. El ITBMS se suma solo en la cotización y la factura." })}
     ${selector({ nombre: "impuesto", etiqueta: "Impuesto", opciones: IMPUESTOS, valor: v.impuesto ?? "itbms7" })}
     ${conCosto ? campo({ nombre: "costo", etiqueta: "Costo ($)", valor: dolares(v.costo) || "", inputmode: "decimal", error: err.costo, ayuda: "Lo que le cuesta. Solo lo ven Contador, Gerencia y Administrador; nunca el cliente ni el bot." }) : ""}
-    ${campo({ nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: "p. ej. Redes sociales" })}
-    ${campo({ nombre: "unidad", etiqueta: "Unidad", valor: v.unidad, placeholder: "unidad, hora, mes…" })}
+    ${campo({ nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: ej.categoria })}
+    ${campo({ nombre: "unidad", etiqueta: "Unidad", valor: v.unidad, placeholder: ej.unidad })}
     ${e.modo !== "servicios" ? campo({ nombre: "codigo_barras", etiqueta: "Código de barras", valor: v.codigo_barras, inputmode: "numeric" }) : ""}
     ${tipos.includes("iguala") ? selector({ nombre: "periodicidad", etiqueta: "Se cobra (solo igualas)", opciones: PERIODOS, valor: v.periodicidad ?? "mensual" }) : ""}
     ${campo({ nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, tipo: "textarea", ancho: true, ayuda: "Sale en la cotización. Escriba lo que incluye." })}
-    ${e.modo !== "servicios" ? h`<div class="ancho">${casilla({ nombre: "lleva_inventario", etiqueta: "Lleva existencias (inventario)", marcada: v.lleva_inventario === undefined ? true : v.lleva_inventario === 1, ayuda: "Los servicios e igualas nunca llevan." })}</div>` : ""}
+    ${e.modo !== "servicios" ? h`<div class="ancho">${casilla({ nombre: "lleva_inventario", etiqueta: "Lleva existencias (inventario)", marcada: v.lleva_inventario === undefined ? true : v.lleva_inventario === 1, ...(e.modo === "ambos" ? { ayuda: "Los servicios e igualas nunca llevan." } : {}) })}</div>` : ""}
     </fieldset>
     ${!o.nuevo && precio ? h`<p class="ancho ayuda-texto">Con impuesto: <b class="mono">${formatoDinero(precio + imp)}</b> (${formatoDinero(precio)} + ${formatoDinero(imp)}).</p>` : ""}
     ${err._ ? h`<div class="ancho">${aviso(err._, "bad")}</div>` : ""}
-    ${soloLectura ? h`<p class="ancho ayuda-texto">Solo Gerencia y Administración cambian precios y productos.</p>` : h`<div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/articulos" : `/articulos/${v.id}`}">Cancelar</a></div>`}
+    ${soloLectura ? h`<p class="ancho ayuda-texto">${decir(e.modo, "Solo Gerencia y Administración cambian precios y productos.")}</p>` : h`<div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/articulos" : `/articulos/${v.id}`}">Cancelar</a></div>`}
   </form>`;
 }
 
@@ -156,7 +161,7 @@ articulos.get("/articulos/nuevo", (c) => {
   const t = c.req.query("tipo");
   const v: Partial<ArticuloVisto> = TIPOS.includes(t as TipoArticulo) ? { tipo: t as TipoArticulo } : {};
   const cuerpo = formArticulo(c, { url: "/articulos/nuevo", v, nuevo: true });
-  return html(c, pagina(marco, { titulo: "Nuevo producto o servicio", activo: "articulos", ruta: "/articulos/nuevo", migas: [{ etiqueta: "Productos y servicios", ruta: "/articulos" }, { etiqueta: "Nuevo" }], cuerpo }));
+  return html(c, pagina(marco, { titulo: decir(marco.empresa.modo, "Nuevo producto o servicio"), activo: "articulos", ruta: "/articulos/nuevo", migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: "Nuevo" }], cuerpo }));
 });
 
 articulos.post("/articulos/nuevo", async (c) => {
@@ -169,7 +174,7 @@ articulos.post("/articulos/nuevo", async (c) => {
     return ir(c, `/articulos/${d.id}`);
   }
   const cuerpo = formArticulo(c, { url: "/articulos/nuevo", v: { ...e, precio: undefined, costo: undefined } as Partial<ArticuloVisto>, errores: r.ok ? {} : errores(r), nuevo: true });
-  return html(c, pagina(marco, { titulo: "Nuevo producto o servicio", activo: "articulos", ruta: "/articulos/nuevo", migas: [{ etiqueta: "Productos y servicios", ruta: "/articulos" }, { etiqueta: "Nuevo" }], cuerpo }), 422);
+  return html(c, pagina(marco, { titulo: decir(marco.empresa.modo, "Nuevo producto o servicio"), activo: "articulos", ruta: "/articulos/nuevo", migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: "Nuevo" }], cuerpo }), 422);
 });
 
 async function ficha(c: C, a: ArticuloVisto, errs?: Record<string, string>): Promise<Html> {
@@ -187,7 +192,7 @@ async function ficha(c: C, a: ArticuloVisto, errs?: Record<string, string>): Pro
     ...(puedeBitacora ? [{ icono: "history", etiqueta: "Cambios", n: nCambios, ruta: `/ajustes/bitacora?entidad=articulo&entidad_id=${a.id}` }] : []),
   ]);
   const cuerpo = h`${cabeza}${botones}${formArticulo(c, { url: `/articulos/${a.id}`, v: a, ...(errs ? { errores: errs } : {}), nuevo: false })}${hilo("articulo", a.id, notas, `/articulos/${a.id}`)}`;
-  return pagina(marco, { titulo: a.nombre, activo: "articulos", ruta: `/articulos/${a.id}`, migas: [{ etiqueta: "Productos y servicios", ruta: "/articulos" }, { etiqueta: a.nombre }], cuerpo });
+  return pagina(marco, { titulo: a.nombre, activo: "articulos", ruta: `/articulos/${a.id}`, migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: a.nombre }], cuerpo });
 }
 
 articulos.get("/articulos/:id", async (c) => {

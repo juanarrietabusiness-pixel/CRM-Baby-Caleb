@@ -8,7 +8,7 @@ import { dolares } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { hoyPanama, todos } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
-import { CATEGORIAS_GASTO, METODOS_GASTO, NOMBRE_METODO_GASTO, type Gasto } from "../acciones/gastos";
+import { CATEGORIAS_GASTO, categoriasDe, METODOS_GASTO, NOMBRE_METODO_GASTO, type Gasto } from "../acciones/gastos";
 import { guardarArchivo } from "../acciones/archivos";
 import { ErrorUsuario } from "../nucleo/errores";
 
@@ -69,7 +69,7 @@ async function formGasto(c: C, o: { url: string; v: Partial<Gasto> & { subtotal_
   const v = o.v;
   return h`<form method="post" action="${o.url}" class="form tarjeta" enctype="multipart/form-data" data-hx-boost="false">
     ${campo({ nombre: "fecha", etiqueta: "Fecha del recibo", tipo: "date", valor: v.fecha ?? hoyPanama(), requerido: true })}
-    ${selector({ nombre: "categoria", etiqueta: "Categoría", opciones: CATEGORIAS_GASTO.map(([k, t]) => [k, t]), valor: v.categoria ?? "otros", ayuda: "Cada categoría cae sola en su cuenta contable. No hay que escoger cuentas." })}
+    ${selector({ nombre: "categoria", etiqueta: "Categoría", opciones: categoriasDe(v.categoria === "mercancia" ? "ambos" : c.get("marco").empresa.modo), valor: v.categoria ?? "otros", ayuda: "Cada categoría cae sola en su cuenta contable. No hay que escoger cuentas." })}
     ${campo({ nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, requerido: true, ancho: true, placeholder: "p. ej. Pauta en Meta de enero" })}
     <div class="campo"><label for="f-proveedor_id">Proveedor</label>
       <select id="f-proveedor_id" name="proveedor_id"><option value="">— Sin proveedor —</option>${proveedores.map((p) => h`<option value="${p.id}" ${p.id === v.proveedor_id ? raw("selected") : ""}>${p.nombre}</option>`)}</select></div>

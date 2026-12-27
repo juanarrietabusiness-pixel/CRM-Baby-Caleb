@@ -16,7 +16,9 @@ export const ventas = new Hono<App>();
 
 for (const ruta of ["/ventas", "/ventas/*", "/igualas", "/igualas/*"]) {
   ventas.use(ruta, async (c, next) => {
-    exigirModulo(c.get("marco").empresa, "ventas");
+    const emp = c.get("marco").empresa;
+    exigirModulo(emp, "ventas");
+    if (ruta.startsWith("/igualas") && emp.modo === "productos") return c.notFound();
     await next();
   });
 }
@@ -62,10 +64,10 @@ ventas.get("/ventas", async (c) => {
 
 async function formVenta(c: C, o: { url: string; v: { contacto_id?: string; nota?: string; lineas: LineaForm[] }; error?: string; nuevo: boolean }): Promise<Html> {
   const db = c.get("db");
-  const [clientes, arts] = await Promise.all([clientesParaSelector(db), articulosParaSelector(db)]);
+  const [clientes, arts] = await Promise.all([clientesParaSelector(db), articulosParaSelector(db, c.get("marco").empresa.modo)]);
   return h`<form method="post" action="${o.url}" class="form tarjeta">
     ${clientes.length ? selectorContacto(clientes, o.v.contacto_id) : h`<div class="ancho">${aviso(h`Primero cree un cliente en <a href="/contactos/nuevo">Contactos</a>.`, "warn")}</div>`}
-    ${editorLineas(arts, o.v.lineas)}
+    ${editorLineas(arts, o.v.lineas, undefined, {}, c.get("marco").empresa.modo)}
     ${campo({ nombre: "nota", etiqueta: "Condiciones y detalle (sale en la cotización)", tipo: "textarea", ancho: true, valor: o.v.nota })}
     ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
     <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear cotización" : "Guardar cambios"}</button><a class="btn" href="/ventas">Cancelar</a></div>

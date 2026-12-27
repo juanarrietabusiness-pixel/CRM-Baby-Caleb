@@ -11,6 +11,7 @@ import { anotar } from "../nucleo/bitacora";
 import { accionesPara, buscarAccion, ejecutarAccion } from "../acciones/ejecutar";
 import { esSensible, nombreMcp } from "../acciones/registro";
 import { CATALOGO } from "../acciones/catalogo";
+import { decir, loQueVende } from "../nucleo/giro";
 
 /**
  * El servidor MCP de cada empresa.
@@ -132,7 +133,7 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
           serverInfo: { name: `juancitoads-os-${quien.empresa.slug}`, title: `Juancito Ads OS · ${emp.nombre || quien.empresa.slug}`, version: env.OS_VERSION ?? "dev" },
           instructions:
             `Sistema de gestión de ${emp.nombre || "esta empresa"} (Juancito Ads OS). Conectado como ${quien.usuario.nombre} (${quien.usuario.rol}). ` +
-            "Precios SIN ITBMS y en centavos en los campos numéricos (precio_texto trae el texto). Los datos vivos (precios, existencias) salen siempre de las herramientas, nunca de la memoria. " +
+            "Precios SIN ITBMS y en centavos en los campos numéricos (precio_texto trae el texto). " + decir(emp.modo, "Los datos vivos (precios, existencias) salen siempre de las herramientas, nunca de la memoria. ") + loQueVende(emp.modo) + " " +
             "Lo sensible (precios en bloque, crear usuarios, y en fases siguientes publicar facturas, registrar pagos o escribir a clientes) queda POR CONFIRMAR hasta que una persona lo apruebe: no lo dé por hecho. " +
             "Para saber dónde se hace algo en el panel, use guia_buscar. Hable de usted con los clientes.",
         }),
@@ -147,8 +148,8 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
       const emp = await leerEmpresa(ctx.db);
       const tools = accionesPara(ctx, emp).map((a) => ({
         name: nombreMcp(a.id),
-        title: a.titulo,
-        description: a.descripcion + (esSensible(a, emp) ? " [SENSIBLE: queda por confirmar]" : ""),
+        title: decir(emp.modo, a.titulo),
+        description: decir(emp.modo, a.descripcion) + (esSensible(a, emp) ? " [SENSIBLE: queda por confirmar]" : ""),
         inputSchema: z.toJSONSchema(a.entrada, { io: "input", unrepresentable: "any" }),
         annotations: { readOnlyHint: !a.escribe, destructiveHint: false },
       }));

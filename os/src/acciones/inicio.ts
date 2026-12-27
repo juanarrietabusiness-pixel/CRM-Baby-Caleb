@@ -9,6 +9,7 @@ import { formatoDinero } from "../nucleo/dinero";
 import type { Ctx } from "../nucleo/contexto";
 import { tocaEn, type Iguala } from "./ventas";
 import { VALIDAN } from "./facturacion";
+import { sqlDelModo } from "../nucleo/giro";
 
 /** Una cosa que hacer hoy, con el botón que la resuelve. */
 export interface Pendiente {
@@ -57,7 +58,7 @@ export async function paraHoy(ctx: Ctx, emp: Empresa): Promise<Pendiente[]> {
     "SELECT COUNT(DISTINCT contacto_id) AS n, COALESCE(SUM(total - pagado - acreditado), 0) AS s FROM facturas WHERE estado = 'publicada' AND tipo = 'factura' AND total - pagado - acreditado > 0 AND vence < ?", hoy);
   pedir(manda, "confirmar", "SELECT COUNT(*) AS n, MAX(resumen) AS uno FROM acciones_por_confirmar WHERE estado = 'pendiente' AND vence_en > ?", ctx.ahora);
   pedir(enc("facturacion") && es("caja", "gerencia", "administrador", "agente"), "borradores", "SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS s FROM facturas WHERE estado = 'borrador'");
-  const igualas = enc("ventas") && enc("facturacion") && es("caja", "gerencia", "administrador", "agente");
+  const igualas = emp.modo !== "productos" && enc("ventas") && enc("facturacion") && es("caja", "gerencia", "administrador", "agente");
   pedir(igualas, "igualas", `SELECT i.inicio, i.fin, i.periodicidad, i.estado FROM igualas i JOIN contactos c ON c.id = i.contacto_id WHERE i.estado = 'activa' AND c.archivado = 0
       AND NOT EXISTS (SELECT 1 FROM facturas f WHERE f.origen_tipo = 'iguala' AND f.origen_id = i.id AND f.periodo = ? AND f.estado IN ('borrador', 'publicada'))`, periodo);
   pedir(enc("envios"), "entregas", "SELECT COUNT(*) AS n FROM entregas WHERE estado IN ('pendiente', 'en_ruta') AND fecha <= ?", hoy);
@@ -108,7 +109,7 @@ export async function primerosPasos(ctx: Ctx, emp: Empresa): Promise<Paso[]> {
   const enc = (m: string) => moduloEncendido(emp, m);
   const f = (await todos<Record<string, number>>(
     ctx.db,
-    `SELECT EXISTS (SELECT 1 FROM articulos) AS articulo,
+    `SELECT EXISTS (SELECT 1 FROM articulos WHERE ${sqlDelModo(emp.modo)}) AS articulo,
             EXISTS (SELECT 1 FROM contactos WHERE es_cliente = 1) AS cliente,
             EXISTS (SELECT 1 FROM facturas WHERE estado <> 'borrador') AS factura,
             EXISTS (SELECT 1 FROM canales WHERE modo = 'real' AND activo = 1 AND tipo IN ('whatsapp_qr', 'whatsapp_api')) AS whatsapp,
@@ -119,7 +120,7 @@ export async function primerosPasos(ctx: Ctx, emp: Empresa): Promise<Paso[]> {
   const pasos: (Paso & { si: boolean })[] = [
     { si: true, id: "datos", titulo: "Los datos de su negocio", detalle: "Nombre, RUC y teléfono: salen en sus facturas.", boton: "Llenarlos", ruta: configurada ? "/ajustes" : "/asistente", hecho: datos },
     { si: true, id: "logo", titulo: "Su logo", detalle: "El sistema toma sus colores de ahí.", boton: "Ponerlo", ruta: configurada ? "/ajustes" : "/asistente?paso=2", hecho: !!emp.logo_archivo },
-    { si: enc("articulos"), id: "articulo", titulo: emp.modo === "servicios" ? "Un servicio que usted vende" : "Algo que usted vende", detalle: "Con su precio. Uno basta para empezar.", boton: "Crearlo", ruta: "/articulos/nuevo", hecho: !!f.articulo },
+    { si: enc("articulos"), id: "articulo", titulo: emp.modo === "servicios" ? "Un servicio que usted vende" : emp.modo === "productos" ? "Un producto que usted vende" : "Algo que usted vende", detalle: "Con su precio. Uno basta para empezar.", boton: "Crearlo", ruta: "/articulos/nuevo", hecho: !!f.articulo },
     { si: enc("contactos"), id: "cliente", titulo: "Su primer cliente", detalle: "El nombre y el celular alcanzan.", boton: "Crearlo", ruta: "/contactos/nuevo?cliente=1", hecho: !!f.cliente },
     { si: enc("facturacion"), id: "factura", titulo: "Su primera factura", detalle: "Tres preguntas: a quién, qué y si lleva impuesto.", boton: "Hacerla", ruta: "/facturas/nueva", hecho: !!f.factura },
     { si: enc("crm"), id: "whatsapp", titulo: "Conectar su WhatsApp", detalle: "Escanee un código con el teléfono, como en WhatsApp Web.", boton: "Conectarlo", ruta: "/ajustes/conexiones", hecho: !!f.whatsapp },

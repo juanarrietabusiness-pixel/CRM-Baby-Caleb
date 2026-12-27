@@ -9,17 +9,12 @@ import { NUMERO_TOMADO, subirContador } from "../nucleo/secuencias";
 import type { Ctx } from "../nucleo/contexto";
 import type { Empresa } from "../nucleo/empresa";
 import type { Modo } from "../nucleo/modulos";
+import { TIPOS, type TipoArticulo, tiposDelModo } from "../nucleo/giro";
 
-export const TIPOS = ["producto", "servicio", "kit", "iguala"] as const;
-export type TipoArticulo = (typeof TIPOS)[number];
+export { TIPOS, type TipoArticulo, tiposDelModo };
+
 export const NOMBRE_TIPO: Record<TipoArticulo, string> = { producto: "Producto", servicio: "Servicio", kit: "Kit", iguala: "Iguala mensual" };
 
-/** Qué tipos tienen sentido en cada modo de la empresa. */
-export function tiposDelModo(modo: Modo): TipoArticulo[] {
-  if (modo === "productos") return ["producto", "kit"];
-  if (modo === "servicios") return ["servicio", "iguala"];
-  return [...TIPOS];
-}
 
 export interface Articulo {
   id: string;
@@ -199,7 +194,7 @@ export const accionesArticulos = [
     }) as z.ZodType<{ id: string } & Partial<{ [K in keyof typeof campos]: z.infer<(typeof campos)[K]> }>>,
     ejecutar: async (ctx, e, emp) => {
       const antes = await exigirArticulo(ctx, e.id);
-      if (e.tipo) validarTipo(emp, e.tipo);
+      if (e.tipo && e.tipo !== antes.tipo) validarTipo(emp, e.tipo);
       const nuevo: Partial<Articulo> = {
         nombre: e.nombre,
         tipo: e.tipo,

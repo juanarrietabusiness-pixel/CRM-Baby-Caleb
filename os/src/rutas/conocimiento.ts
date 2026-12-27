@@ -6,8 +6,10 @@ import { pagina } from "../ui/layout";
 import { aviso, campo, casilla, cuando, insignia, selector, vacio } from "../ui/componentes";
 import { exigirModulo } from "../nucleo/empresa";
 import { todos, uno } from "../nucleo/db";
-import { TIPOS_FICHA } from "../bot/conocimiento";
+import { tiposDeFicha } from "../bot/conocimiento";
 import type { Ficha, ResultadoPrueba } from "../acciones/conocimiento";
+import { decir, ejemplosDe, sqlDelModo } from "../nucleo/giro";
+import type { Modo } from "../nucleo/modulos";
 
 export const conocimiento = new Hono<App>();
 
@@ -32,8 +34,8 @@ function pag(c: C, titulo: string, ruta: string, migas: { etiqueta: string; ruta
   return html(c, pagina(c.get("marco"), { titulo, activo: "conocimiento", ruta, migas: [{ etiqueta: "Conocimiento", ruta: "/conocimiento" }, ...migas], cuerpo }), status);
 }
 
-const LEYENDA = aviso(
-  h`<b>Aquí no van precios ni existencias.</b> El bot los lee del catálogo en el momento, así nunca dice un precio viejo. Si una ficha trae un monto, el sistema la rechaza.`,
+const leyenda = (modo: Modo) => aviso(
+  h`<b>${decir(modo, "Aquí no van precios ni existencias.")}</b> El bot los lee del catálogo en el momento, así nunca dice un precio viejo. Si una ficha trae un monto, el sistema la rechaza.`,
   "info",
 );
 
@@ -74,7 +76,7 @@ conocimiento.get("/conocimiento", async (c) => {
         : vacio(
             "book-open",
             texto || estado ? "Nada con ese filtro" : "El bot todavía no sabe nada de su empresa",
-            texto || estado ? undefined : "Empiece por una ficha «Empresa» (quiénes son, horario, cómo atienden) y una por cada servicio. Cada empresa empieza en blanco: no se copia nada de nadie.",
+            texto || estado ? undefined : `Empiece por una ficha «Empresa» (quiénes son, horario, cómo atienden) y una por cada ${c.get("marco").empresa.modo === "productos" ? "producto" : "servicio"}. Cada empresa empieza en blanco: no se copia nada de nadie.`,
             escribe(c) && !texto && !estado ? h`<a class="btn btn-primario" href="/conocimiento/nueva">${ico("plus", 16)} Primera ficha</a>` : undefined,
           )
     }`;
@@ -84,15 +86,17 @@ conocimiento.get("/conocimiento", async (c) => {
 interface ValoresFicha { tipo?: string; titulo?: string; contenido?: string; palabras?: string; articulo_id?: string | null }
 
 async function formFicha(c: C, o: { url: string; v: ValoresFicha; error?: string; nueva: boolean; pregunta?: string }): Promise<Html> {
-  const arts = await todos<{ id: string; nombre: string }>(c.get("db"), "SELECT id, nombre FROM articulos WHERE activo = 1 ORDER BY nombre COLLATE NOCASE LIMIT 500");
+  const modo = c.get("marco").empresa.modo;
+  const ej = ejemplosDe(modo);
+  const arts = await todos<{ id: string; nombre: string }>(c.get("db"), `SELECT id, nombre FROM articulos WHERE activo = 1 AND ${sqlDelModo(modo)} ORDER BY nombre COLLATE NOCASE LIMIT 500`);
   const v = o.v;
-  return h`${LEYENDA}<form method="post" action="${o.url}" class="form tarjeta">
+  return h`${leyenda(modo)}<form method="post" action="${o.url}" class="form tarjeta">
     ${o.pregunta ? h`<input type="hidden" name="pregunta_id" value="${o.pregunta}">` : ""}
-    ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: TIPOS_FICHA.map(([k, t]) => [k, t] as [string, string]), valor: v.tipo ?? "servicio" })}
-    ${campo({ nombre: "titulo", etiqueta: "Título", valor: v.titulo, requerido: true, placeholder: "p. ej. Plan mensual de redes sociales" })}
-    ${campo({ nombre: "contenido", etiqueta: "Lo que el bot debe saber", tipo: "textarea", valor: v.contenido, requerido: true, ancho: true, placeholder: "Qué incluye, para quién es, cómo se contrata, qué no incluye…", ayuda: "Escriba como se lo explicaría a una vendedora nueva. Sin precios: esos salen del catálogo." })}
-    ${campo({ nombre: "palabras", etiqueta: "Cómo pregunta la gente", valor: v.palabras, ancho: true, placeholder: "redes, community manager, manejo de instagram", ayuda: "Palabras o frases separadas por coma. Ayudan a que el bot encuentre esta ficha." })}
-    <div class="campo"><label for="f-articulo_id">Producto o servicio del catálogo</label>
+    ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: tiposDeFicha(modo), valor: v.tipo ?? (modo === "productos" ? "producto" : "servicio") })}
+    ${campo({ nombre: "titulo", etiqueta: "Título", valor: v.titulo, requerido: true, placeholder: ej.ficha })}
+    ${campo({ nombre: "contenido", etiqueta: "Lo que el bot debe saber", tipo: "textarea", valor: v.contenido, requerido: true, ancho: true, placeholder: ej.fichaContenido, ayuda: "Escriba como se lo explicaría a una vendedora nueva. Sin precios: esos salen del catálogo." })}
+    ${campo({ nombre: "palabras", etiqueta: "Cómo pregunta la gente", valor: v.palabras, ancho: true, placeholder: ej.fichaPalabras, ayuda: "Palabras o frases separadas por coma. Ayudan a que el bot encuentre esta ficha." })}
+    <div class="campo"><label for="f-articulo_id">${decir(modo, "Producto o servicio")} del catálogo</label>
       <select id="f-articulo_id" name="articulo_id"><option value="">— Ninguno —</option>${arts.map((a) => h`<option value="${a.id}" ${a.id === v.articulo_id ? raw("selected") : ""}>${a.nombre}</option>`)}</select>
       <span class="ayuda-texto">Si la ficha habla de uno, el bot lee su precio de ahí.</span></div>
     ${o.nueva ? h`<div class="campo" style="align-self:end">${casilla({ nombre: "publicar", etiqueta: "Publicarla ya (el bot la usa desde ahora)", marcada: true })}</div>` : ""}
@@ -171,7 +175,7 @@ conocimiento.post("/conocimiento/preguntas/:id/descartar", async (c) => {
 conocimiento.get("/conocimiento/reglas", async (c) => {
   const d = datosDe<{ filas: { id: string; tipo: string; texto: string; activa: number }[] }>(await correrAccion(c, "reglas.listar", { incluir_inactivas: true })) ?? { filas: [] };
   const puede = escribe(c);
-  const cuerpo = h`<p class="ayuda-texto">Las reglas que el bot no se salta, diga lo que diga el cliente. Además de estas, la guardia siempre frena: confirmar un pago, prometer un envío o una fecha, ofrecer descuentos, decir que cambió un pedido y dar montos que no salen del catálogo.</p>
+  const cuerpo = h`<p class="ayuda-texto">Las reglas que el bot no se salta, diga lo que diga el cliente. Además de estas, la guardia siempre frena: confirmar un pago, prometer ${c.get("marco").empresa.modo === "servicios" ? "una fecha" : "un envío o una fecha"}, ofrecer descuentos, decir que cambió un pedido y dar montos que no salen del catálogo.</p>
     ${Object.entries(NOMBRE_REGLA).map(([tipo, [titulo, explica]]) => {
       const filas = d.filas.filter((r) => r.tipo === tipo);
       return h`<section class="tarjeta"><div class="tarjeta-titulo">${ico(tipo === "nunca_decir" ? "ban" : tipo === "pasar_a_persona" ? "users" : "check", 18)} ${titulo}</div>

@@ -1,4 +1,5 @@
 import { todos } from "../nucleo/db";
+import type { Modo } from "../nucleo/modulos";
 
 /**
  * El conocimiento del bot: fichas que la empresa escribe y publica.
@@ -17,6 +18,10 @@ export const TIPOS_FICHA = [
   ["pregunta", "Pregunta frecuente"],
   ["proceso", "Cómo se hace algo"],
 ] as const;
+/** Los tipos de ficha que tienen sentido en este giro. */
+export function tiposDeFicha(modo: Modo): [string, string][] {
+  return TIPOS_FICHA.filter(([k]) => !(k === "producto" && modo === "servicios") && !(k === "servicio" && modo === "productos")).map(([k, t]) => [k, k === "politica" && modo === "servicios" ? "Política (pagos, citas, cambios…)" : t]);
+}
 export type TipoFicha = (typeof TIPOS_FICHA)[number][0];
 export const NOMBRE_TIPO_FICHA = Object.fromEntries(TIPOS_FICHA) as Record<TipoFicha, string>;
 
@@ -25,8 +30,8 @@ const MONTO = /(\$|B\/\.?|USD|US\$)\s?\d|\d+[.,]\d{2}\b|\d+\s?(d[oó]lares|balbo
 
 /** ¿Este texto trae un dato vivo que no debe ir en el conocimiento? */
 export function datoVivoEn(texto: string): string | null {
-  if (MONTO.test(texto)) return "Lleva un monto de dinero. Los precios viven en Productos y servicios y el bot los lee de ahí: escriba la ficha sin el precio.";
-  if (/\b(quedan|hay|tenemos)\s+\d+\s+(unidades|en existencia|disponibles)/i.test(texto)) return "Lleva una cantidad de existencias. Eso lo lee el bot del inventario: quítela de la ficha.";
+  if (MONTO.test(texto)) return "Lleva un monto de dinero. Los precios viven en su catálogo y el bot los lee de ahí: escriba la ficha sin el precio.";
+  if (/\b(quedan|hay|tenemos)\s+\d+\s+(unidades|en existencia|disponibles)/i.test(texto)) return "Lleva una cantidad de existencias. Eso lo lee el bot del catálogo: quítela de la ficha.";
   return null;
 }
 

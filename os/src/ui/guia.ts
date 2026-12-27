@@ -1,6 +1,7 @@
 import type { Empresa } from "../nucleo/empresa";
 import { moduloEncendido } from "../nucleo/empresa";
 import type { Rol } from "../nucleo/roles";
+import { cabeEnModo, decir, type Solo } from "../nucleo/giro";
 
 /**
  * La Guía: buscar una tarea con sus propias palabras y que le diga dónde se
@@ -17,6 +18,8 @@ export interface Tarea {
   /** Roles para los que es de lo más usado ("En su puesto lo que más se usa"). */
   frecuentePara?: Rol[];
   roles?: Rol[];
+  /** Solo en los negocios que venden esto. */
+  solo?: Solo;
   /** Solo en la empresa que alquila el sistema. */
   soloPlataforma?: boolean;
 }
@@ -38,13 +41,13 @@ export const TAREAS: readonly Tarea[] = [
   { titulo: "Etiquetar contactos", como: "Abra el contacto y escriba sus etiquetas (separadas por coma).", ruta: "/contactos", modulo: "contactos", herramienta: "contactos_actualizar", palabras: "etiqueta grupo segmentar clasificar vip" },
   { titulo: "Guardar una lista de contactos", como: "Filtre en Contactos y toque «Guardar como lista».", ruta: "/contactos/listas", modulo: "contactos", herramienta: "listas_guardar", palabras: "lista guardar segmento filtro audiencia" },
   { titulo: "Descargar contactos en Excel", como: "En Contactos, toque «Descargar» (CSV que abre en Excel).", ruta: "/contactos", modulo: "contactos", herramienta: "contactos_exportar", palabras: "descargar exportar excel csv bajar lista", frecuentePara: ["gerencia", "contador"] },
-  { titulo: "Crear un producto", como: "Productos y servicios › Nuevo, tipo Producto. El precio va sin impuesto.", ruta: "/articulos/nuevo?tipo=producto", modulo: "articulos", herramienta: "articulos_crear", palabras: "producto nuevo articulo catalogo precio agregar", frecuentePara: ["gerencia", "administrador"] },
-  { titulo: "Crear un servicio", como: "Productos y servicios › Nuevo, tipo Servicio.", ruta: "/articulos/nuevo?tipo=servicio", modulo: "articulos", herramienta: "articulos_crear", palabras: "servicio nuevo tarifa honorarios", frecuentePara: ["gerencia", "administrador"] },
-  { titulo: "Crear una iguala mensual", como: "Productos y servicios › Nuevo, tipo Iguala mensual.", ruta: "/articulos/nuevo?tipo=iguala", modulo: "articulos", herramienta: "articulos_crear", palabras: "iguala mensual suscripcion fee recurrente retainer" },
+  { titulo: "Crear un producto", solo: "productos", como: "Productos y servicios › Nuevo, tipo Producto. El precio va sin impuesto.", ruta: "/articulos/nuevo?tipo=producto", modulo: "articulos", herramienta: "articulos_crear", palabras: "producto nuevo articulo catalogo precio agregar", frecuentePara: ["gerencia", "administrador"] },
+  { titulo: "Crear un servicio", solo: "servicios", como: "Productos y servicios › Nuevo, tipo Servicio.", ruta: "/articulos/nuevo?tipo=servicio", modulo: "articulos", herramienta: "articulos_crear", palabras: "servicio nuevo tarifa honorarios", frecuentePara: ["gerencia", "administrador"] },
+  { titulo: "Crear una iguala mensual", solo: "servicios", como: "Productos y servicios › Nuevo, tipo Iguala mensual.", ruta: "/articulos/nuevo?tipo=iguala", modulo: "articulos", herramienta: "articulos_crear", palabras: "iguala mensual suscripcion fee recurrente retainer" },
   { titulo: "Cambiar un precio", como: "Abra el producto o servicio y cambie el precio (sin impuesto).", ruta: "/articulos", modulo: "articulos", herramienta: "articulos_actualizar", palabras: "precio cambiar subir bajar tarifa" },
   { titulo: "Encender o apagar un módulo", como: "Ajustes › elija el módulo en la columna › interruptor de arriba.", ruta: "/ajustes", modulo: "ajustes", herramienta: "modulos_cambiar", palabras: "modulo apagar encender activar desactivar app ocultar", roles: ["administrador"], frecuentePara: ["administrador"] },
   { titulo: "Elegir qué pide aprobación cuando lo pide el agente o MCP", como: "Ajustes › Qué pide aprobación: un interruptor por tipo (gastos, salarios, igualas, módulos).", ruta: "/ajustes", modulo: "ajustes", herramienta: "aprobaciones_ajustar", palabras: "aprobacion aprobar confirmar agente mcp telegram gastos salarios igualas modulos permiso", roles: ["administrador"] },
-  { titulo: "Cambiar a productos, servicios o ambos", como: "Ajustes › General › Modo de la empresa.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_cambiar_modo", palabras: "modo productos servicios ambos tipo negocio", roles: ["administrador"] },
+  { titulo: "Cambiar lo que vende el negocio", como: "Ajustes › General › ¿Qué vende?: antes de cambiar le dice qué se esconde.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_cambiar_modo", palabras: "modo productos servicios ambos tipo negocio", roles: ["administrador"] },
   { titulo: "Cambiar logo y colores", como: "Ajustes › General › Marca.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_actualizar", palabras: "logo color marca colores imagen", roles: ["gerencia", "administrador"] },
   { titulo: "Sacar los colores del logo", como: "En Ajustes › Marca (o en la configuración inicial), escoja el logo: aparecen sus colores y el propuesto queda puesto en «Color principal». Guarde para usarlo, o toque otro.", ruta: "/ajustes", modulo: "ajustes", herramienta: "marca_colores_del_logo", palabras: "logo colores paleta marca color principal sacar detectar automático", roles: ["gerencia", "administrador"] },
   { titulo: "Datos de la empresa (RUC y DV)", como: "Ajustes › General › Datos de la empresa.", ruta: "/ajustes", modulo: "ajustes", herramienta: "empresa_actualizar", palabras: "ruc dv nombre direccion telefono correo empresa datos fiscales", roles: ["gerencia", "administrador"] },
@@ -56,8 +59,8 @@ export const TAREAS: readonly Tarea[] = [
   { titulo: "Respaldar la información", como: "Ajustes › Respaldos › Respaldar ahora. Se respalda solo cada día.", ruta: "/ajustes/respaldos", modulo: "ajustes", herramienta: "respaldos_hacer", palabras: "respaldo backup copia seguridad restaurar", roles: ["administrador"] },
   { titulo: "Hacer una cotización", como: "Ventas › Nueva cotización. Escoja el cliente y agregue las líneas.", ruta: "/ventas/nueva", modulo: "ventas", herramienta: "ventas_crear", palabras: "cotizacion presupuesto proforma venta nueva oferta", frecuentePara: ["vendedor"] },
   { titulo: "Pasar una cotización a factura", como: "Abra la venta confirmada y toque «Facturar». Queda en borrador.", ruta: "/ventas", modulo: "ventas", herramienta: "ventas_facturar", palabras: "facturar venta cotizacion convertir pasar factura" },
-  { titulo: "Dar de alta la iguala de un cliente", como: "Ventas › Igualas › Nueva: cliente, servicio y desde qué mes.", ruta: "/igualas/nueva", modulo: "ventas", herramienta: "igualas_crear", palabras: "iguala mensual cliente fee recurrente retainer alta contrato", roles: ["gerencia", "administrador"] },
-  { titulo: "Facturar las igualas del mes", como: "Ventas › Igualas › Facturar un mes. Salen en borrador; revíselas y emítalas juntas.", ruta: "/igualas", modulo: "ventas", herramienta: "igualas_facturar_mes", palabras: "facturar igualas mes mensual lote todas recurrente", frecuentePara: ["gerencia"] },
+  { titulo: "Dar de alta la iguala de un cliente", solo: "servicios", como: "Ventas › Igualas › Nueva: cliente, servicio y desde qué mes.", ruta: "/igualas/nueva", modulo: "ventas", herramienta: "igualas_crear", palabras: "iguala mensual cliente fee recurrente retainer alta contrato", roles: ["gerencia", "administrador"] },
+  { titulo: "Facturar las igualas del mes", solo: "servicios", como: "Ventas › Igualas › Facturar un mes. Salen en borrador; revíselas y emítalas juntas.", ruta: "/igualas", modulo: "ventas", herramienta: "igualas_facturar_mes", palabras: "facturar igualas mes mensual lote todas recurrente", frecuentePara: ["gerencia"] },
   { titulo: "Hacer una factura y mandarla", como: "Facturar › Nueva. ¿A quién?, ¿qué le vendió? y ¿con impuesto? «Facturar y enviar» la numera y se la manda.", ruta: "/facturas/nueva", modulo: "facturacion", herramienta: "facturas_rapida", palabras: "factura nueva emitir comprobante cobrar", frecuentePara: ["caja", "gerencia"] },
   { titulo: "Repetir las facturas del mes pasado", como: "Facturar › Repetir. Marque cuáles y salen en borrador con la fecha de hoy.", ruta: "/facturas/repetir", modulo: "facturacion", herramienta: "facturas_repetir", palabras: "repetir copiar duplicar mes pasado igual misma factura otra vez" },
   { titulo: "Mandarle una factura a un cliente", como: "Abra la factura › «Enviar al cliente», o marque varias en la lista › Enviar.", ruta: "/facturas", modulo: "facturacion", herramienta: "facturas_enviar", palabras: "enviar mandar factura whatsapp correo cliente varias" },
@@ -89,6 +92,7 @@ export const TAREAS: readonly Tarea[] = [
   { titulo: "Correr el banco de pruebas del bot", como: "Conocimiento › Banco de pruebas › Correr.", ruta: "/conocimiento/banco", modulo: "conocimiento", herramienta: "banco_correr", palabras: "banco pruebas test revisar bot fallas" },
   { titulo: "Conectar WhatsApp, Instagram o Facebook", como: "Ajustes › Conexiones › Agregar un canal. Empieza simulado; con los datos de Meta, páselo a real.", ruta: "/ajustes/conexiones", modulo: "ajustes", herramienta: "canales_listar", palabras: "conectar whatsapp instagram facebook meta canal qr api webhook token", roles: ["gerencia", "administrador"] },
   { titulo: "Conectar WhatsApp por código QR", como: "Ajustes › Conexiones › Agregar «WhatsApp (código QR)» › Escanear el QR › Encender. En el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo. No hay nada que copiar ni pegar.", ruta: "/ajustes/conexiones", modulo: "ajustes", herramienta: "canales_qr_encender", palabras: "whatsapp qr codigo escanear vincular dispositivo telefono celular numero desvincular reiniciar puente", roles: ["gerencia", "administrador"] },
+  { titulo: "Que el bot retome los chats que nadie atiende", como: "Ajustes › Conexiones › El bot: a las cuántas horas vuelve y cuántos segundos espera antes de contestar.", ruta: "/ajustes/conexiones", modulo: "crm", herramienta: "bot_atencion", palabras: "bot retomar volver horas esperar segundos juntos seguidos callado", roles: ["gerencia", "administrador"] },
   { titulo: "Cambiar el trato o el cerebro del bot", como: "Ajustes › Conexiones › El bot: trato, descripción y la llave de Claude.", ruta: "/ajustes/conexiones", modulo: "crm", herramienta: "bot_ajustes", palabras: "bot trato usted tu claude anthropic llave cerebro ia modelo", roles: ["gerencia", "administrador"] },
   { titulo: "Cambiar el saludo del bot", como: "Ajustes › Conexiones › El bot › Cómo se presenta cuando el cliente solo saluda.", ruta: "/ajustes/conexiones", modulo: "crm", herramienta: "bot_saludo", palabras: "bot saludo saludar buen dia hola presentacion presentarse bienvenida", roles: ["gerencia", "administrador"] },
   { titulo: "Recibir los avisos en Telegram", como: "Ajustes › Mi cuenta › Vincular mi Telegram.", ruta: "/ajustes/cuenta#telegram", modulo: "ajustes", herramienta: "telegram_codigo", palabras: "telegram avisos notificaciones celular vincular" },
@@ -118,7 +122,7 @@ export const TAREAS: readonly Tarea[] = [
   { titulo: "Cambiar las tarifas de envío", como: "Envíos › Zonas y tarifas.", ruta: "/envios/zonas", modulo: "envios", herramienta: "envios_guardar_zona", palabras: "tarifa envio zona precio delivery cuanto cuesta calculadora", roles: ["gerencia", "administrador"] },
   { titulo: "Conectar la tienda web", como: "Tienda web › Llave y ajustes › Crear la llave. La copia una vez y va en el servidor de la tienda.", ruta: "/web/ajustes", modulo: "web", herramienta: "web_estado", palabras: "tienda web pagina sitio ecommerce llave api pedidos online conectar", roles: ["gerencia", "administrador"] },
   { titulo: "Conectar Meta (API de Conversiones)", como: "Tienda web › Llave y ajustes › Meta: el ID del píxel y el token. Pruebe primero en modo simulado.", ruta: "/web/ajustes", modulo: "web", herramienta: "meta_configurar", palabras: "meta facebook pixel conversiones capi evento compra purchase anuncios token", roles: ["gerencia", "administrador"] },
-  { titulo: "Ver los pedidos de la tienda web", como: "Tienda web › Pedidos. Cada uno ya es una venta confirmada con su entrega.", ruta: "/web", modulo: "web", herramienta: "web_pedidos", palabras: "pedidos web tienda online ordenes compras clientes pagina", frecuentePara: ["caja"] },
+  { titulo: "Ver los pedidos de la tienda web", como: "Tienda web › Pedidos. Cada uno ya es una venta confirmada.", ruta: "/web", modulo: "web", herramienta: "web_pedidos", palabras: "pedidos web tienda online ordenes compras clientes pagina", frecuentePara: ["caja"] },
   { titulo: "Agregar un empleado a la planilla", como: "Nómina › Empleados › Nuevo empleado: cédula, seguro social, ingreso y salario mensual.", ruta: "/nomina/empleados", modulo: "nomina", herramienta: "empleados_crear", palabras: "empleado trabajador colaborador planilla nuevo contratar salario", roles: ["contador", "gerencia", "administrador"] },
   { titulo: "Hacer la planilla de la quincena", como: "Nómina › Nueva planilla › Quincena. Revise las líneas (bono, horas extra, días) y toque «Aprobar».", ruta: "/nomina", modulo: "nomina", herramienta: "planillas_crear", palabras: "planilla quincena pagar sueldos salarios nomina css seguro educativo isr", roles: ["contador", "gerencia", "administrador"], frecuentePara: ["contador"] },
   { titulo: "Pagar el décimo tercer mes", como: "Nómina › Nueva planilla › Décimo tercer mes, con la fecha de pago (15 de abril, agosto o diciembre).", ruta: "/nomina", modulo: "nomina", herramienta: "planillas_crear", palabras: "decimo tercer mes xiii aguinaldo abril agosto diciembre", roles: ["contador", "gerencia", "administrador"] },
@@ -131,7 +135,7 @@ export const TAREAS: readonly Tarea[] = [
   { titulo: "Ver cuánto gasta la IA", como: "Agente › Consumo de IA: tokens y costo estimado por mes y modelo.", ruta: "/agente/consumo", modulo: "agente", herramienta: "ia_consumo", palabras: "consumo costo ia tokens gasto anthropic claude", roles: ["gerencia", "administrador"] },
   { titulo: "Mandar una difusión por WhatsApp", como: "Marketing › Nueva campaña: escoja la lista, escriba el mensaje y láncela. Sale de a poco (unas 40 al día).", ruta: "/marketing/campanas/nueva", modulo: "marketing", herramienta: "campanas_crear", palabras: "difusion whatsapp masivo campana mensaje lista promocion enviar a todos", roles: ["gerencia", "administrador"] },
   { titulo: "Mandar un correo a una lista", como: "Marketing › Nueva campaña, canal Correo, con asunto.", ruta: "/marketing/campanas/nueva", modulo: "marketing", herramienta: "campanas_crear", palabras: "correo email newsletter boletin lista masivo", roles: ["gerencia", "administrador"] },
-  { titulo: "Ver qué productos no tienen foto", como: "Marketing › Tablero › Productos sin foto.", ruta: "/marketing", modulo: "marketing", herramienta: "marketing_tablero", palabras: "foto imagen falta producto sin foto catalogo", frecuentePara: ["gerencia"] },
+  { titulo: "Ver qué productos no tienen foto", solo: "productos", como: "Marketing › Tablero › Productos sin foto.", ruta: "/marketing", modulo: "marketing", herramienta: "marketing_tablero", palabras: "foto imagen falta producto sin foto catalogo", frecuentePara: ["gerencia"] },
   { titulo: "Configurar el correo que sale", como: "Marketing › Correo: la llave de Resend y un remitente de su dominio. Sin eso el correo queda simulado.", ruta: "/marketing/correo", modulo: "ajustes", herramienta: "correo_guardar", palabras: "correo resend remitente email dominio smtp configurar", roles: ["gerencia", "administrador"] },
   { titulo: "Ver los puntos de un cliente", como: "Socios › busque el nombre.", ruta: "/socios", modulo: "socios", herramienta: "socios_saldo", palabras: "puntos socio saldo cliente fidelidad lealtad", frecuentePara: ["caja"] },
   { titulo: "Canjear puntos", como: "Socios › abra el socio › Canjear, con el motivo.", ruta: "/socios", modulo: "socios", herramienta: "socios_canjear", palabras: "canjear puntos regalo descuento premio socio" },
@@ -153,12 +157,13 @@ export interface ResultadoGuia {
 }
 
 export function tareasVisibles(rol: Rol, e: Empresa, plataforma = false): Tarea[] {
-  return TAREAS.filter((t) => (plataforma || !t.soloPlataforma) && moduloEncendido(e, t.modulo) && (!t.roles || t.roles.includes(rol)));
+  return TAREAS.filter((t) => (plataforma || !t.soloPlataforma) && moduloEncendido(e, t.modulo) && cabeEnModo(t.solo, e.modo) && (!t.roles || t.roles.includes(rol)));
 }
 
 export function buscarEnGuia(texto: string, o: { rol: Rol; empresa: Empresa; plataforma?: boolean }): { frecuentes: ResultadoGuia[]; resultados: ResultadoGuia[] } {
   const visibles = tareasVisibles(o.rol, o.empresa, o.plataforma);
-  const fmt = (t: Tarea): ResultadoGuia => ({ titulo: t.titulo, como: t.como, ruta: t.ruta, ...(t.herramienta ? { herramienta_mcp: t.herramienta } : {}) });
+  const m = o.empresa.modo;
+  const fmt = (t: Tarea): ResultadoGuia => ({ titulo: decir(m, t.titulo), como: decir(m, t.como), ruta: t.ruta, ...(t.herramienta ? { herramienta_mcp: t.herramienta } : {}) });
   const frecuentes = visibles.filter((t) => t.frecuentePara?.includes(o.rol)).slice(0, 4).map(fmt);
   const q = sinTildes(texto).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["como", "para", "una", "los", "las", "que", "del", "con"].includes(w));
   if (!q.length) return { frecuentes, resultados: visibles.map(fmt) };

@@ -9,6 +9,7 @@ import { diferencias, sentenciaBitacora } from "../nucleo/bitacora";
 import { NUMERO_TOMADO, subirContador } from "../nucleo/secuencias";
 import { FECHA } from "../nucleo/lineas";
 import type { Rol } from "../nucleo/roles";
+import type { Modo } from "../nucleo/modulos";
 
 /**
  * Las categorías de gasto son fijas: cada una cae en una cuenta del catálogo
@@ -32,6 +33,8 @@ export const CATEGORIAS_GASTO = [
   ["mercancia", "Mercancía para la venta"],
   ["otros", "Otros gastos"],
 ] as const;
+/** Las categorías que se ofrecen: «Mercancía para la venta» no existe para quien vende solo servicios. */
+export const categoriasDe = (modo: Modo): [string, string][] => CATEGORIAS_GASTO.filter(([k]) => !(k === "mercancia" && modo === "servicios")).map(([k, t]) => [k, t]);
 export type CategoriaGasto = (typeof CATEGORIAS_GASTO)[number][0];
 const IDS_CATEGORIA = CATEGORIAS_GASTO.map(([k]) => k) as [CategoriaGasto, ...CategoriaGasto[]];
 /** «inventario» no se escoge a mano: la pone Compras al recibir mercancía (entra al inventario, no al gasto). */
@@ -167,7 +170,7 @@ export const accionesGastos = [
     roles: VEN,
     escribe: false,
     entrada: z.object({}),
-    ejecutar: async () => CATEGORIAS_GASTO.map(([id, nombre]) => ({ id, nombre })),
+    ejecutar: async (_ctx, _e, emp) => categoriasDe(emp.modo).map(([id, nombre]) => ({ id, nombre })),
   }),
   accion({
     id: "gastos.registrar",

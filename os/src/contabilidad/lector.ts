@@ -5,7 +5,7 @@ import { ErrorUsuario } from "../nucleo/errores";
 import { hoyPanama, id } from "../nucleo/db";
 import { b64 } from "../seguridad/cripto";
 import { configCerebro } from "../bot/motor";
-import { costoMicro } from "../agente/motor";
+import { anotarUso } from "../nucleo/ia";
 import { leerExtracto, leerFecha, leerMonto, leerTabla, type FilaExtracto, type Lectura } from "./extracto";
 import { leerTablaHtml, leerXlsx } from "./xlsx";
 
@@ -121,10 +121,7 @@ async function leerConIa(ctx: Ctx, emp: Empresa, contenido: Bloque[]): Promise<L
     console.warn("lector del banco:", err instanceof Error ? err.message.slice(0, 200) : String(err));
     throw new ErrorUsuario("La IA no pudo leer ese archivo en este momento. Intente de nuevo o suba el Excel del banco.");
   }
-  await ctx.db
-    .prepare("INSERT INTO ia_consumo (id, uso, modelo, tokens_entrada, tokens_salida, costo_micro, usuario_id, creado_en) VALUES (?, 'agente', ?, ?, ?, ?, ?, ?)")
-    .bind(id("iac"), cfg.modelo, r.usage.input_tokens, r.usage.output_tokens, costoMicro(cfg.modelo, r.usage.input_tokens, r.usage.output_tokens), ctx.usuario.id, Date.now())
-    .run();
+  await anotarUso(ctx, "agente", { modelo: cfg.modelo, entrada: r.usage.input_tokens, salida: r.usage.output_tokens });
   if (r.stop_reason === "refusal") throw new ErrorUsuario("La IA no quiso leer ese archivo. Suba el Excel o el CSV del banco.");
   if (r.stop_reason === "max_tokens") throw new ErrorUsuario("Ese archivo trae demasiados movimientos para leerlo de una vez. Súbalo por partes (un mes a la vez) o en Excel.");
   return { origen: "ia", ...deIa(r.content.map((b) => (b.type === "text" ? b.text : "")).join("")) };

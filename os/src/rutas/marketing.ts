@@ -51,11 +51,11 @@ marketing.get("/marketing", async (c) => {
         ? h`<ol>${d.lo_que_se_mueve.map((x) => h`<li><a href="/articulos/${x.id}">${x.nombre}</a> · ${x.cantidad} · <span class="mono">${formatoDinero(x.total)}</span></li>`)}</ol>`
         : h`<p class="ayuda-texto">Aún no hay facturas en los últimos 30 días.</p>`}
     </section>
-    <section class="tarjeta"><div class="tarjeta-titulo">${ico("image-off", 18)} Productos sin foto (${d.sin_foto.length})</div>
+    ${c.get("marco").empresa.modo === "servicios" ? "" : h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("image-off", 18)} Productos sin foto (${d.sin_foto.length})</div>
       ${d.sin_foto.length
         ? h`<ul>${d.sin_foto.slice(0, 20).map((x) => h`<li><a href="/articulos/${x.id}">${x.codigo ? `${x.codigo} · ` : ""}${x.nombre}</a></li>`)}</ul>`
         : h`<p class="ayuda-texto">Todos sus productos tienen foto.</p>`}
-    </section>
+    </section>`}
     <section class="tarjeta"><div class="tarjeta-titulo">${ico("megaphone", 18)} Campañas recientes</div>
       ${d.campanas.length
         ? h`<ul>${d.campanas.map((x) => h`<li><a href="/marketing/campanas/${x.id}">${x.numero} · ${x.nombre}</a> ${insignia(NOMBRE_ESTADO_CAMPANA[x.estado], TONO[x.estado])} <span class="apagado">${x.enviados}/${x.total} · ${x.clics} clics</span></li>`)}</ul>`

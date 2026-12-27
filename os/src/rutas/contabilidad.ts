@@ -465,7 +465,7 @@ contabilidad.get("/contabilidad/asientos", async (c) => {
         <button class="btn btn-icono" aria-label="Buscar">${ico("search", 18)}</button>
       </form>
     </div>
-    <div class="chips" role="group" aria-label="Origen">${ORIGENES.map(([k, t]) => h`<a class="chip" href="${qs({ origen: k || undefined })}" aria-current="${(origen ?? "") === k}">${t}</a>`)}</div>
+    <div class="chips" role="group" aria-label="Origen">${ORIGENES.filter(([k]) => !(k === "inventario" && c.get("marco").empresa.modo === "servicios")).map(([k, t]) => h`<a class="chip" href="${qs({ origen: k || undefined })}" aria-current="${(origen ?? "") === k}">${t}</a>`)}</div>
     ${d.filas.length
       ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
           <thead><tr><th>Número</th><th>Fecha</th><th>Concepto</th><th>Origen</th><th class="num">Total</th><th>Estado</th></tr></thead>

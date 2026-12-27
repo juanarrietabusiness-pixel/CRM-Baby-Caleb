@@ -44,7 +44,7 @@ export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolea
   const aj = ajustesFacturacion(e);
   const esCot = v.estado === "cotizacion" || v.estado === "enviada";
   return h`<article class="doc">
-    ${cabeza(e, o.conLogo, esCot ? "COTIZACIÓN" : "PEDIDO", v.numero, h`<span>Fecha: ${v.fecha}</span>${v.valida_hasta && esCot ? h`<span>Válida hasta: ${v.valida_hasta}</span>` : ""}`)}
+    ${cabeza(e, o.conLogo, esCot ? "COTIZACIÓN" : e.modo === "servicios" ? "ORDEN DE SERVICIO" : "PEDIDO", v.numero, h`<span>Fecha: ${v.fecha}</span>${v.valida_hasta && esCot ? h`<span>Válida hasta: ${v.valida_hasta}</span>` : ""}`)}
     ${v.estado === "cancelada" ? h`<p class="doc-sello">CANCELADA</p>` : ""}
     <section class="doc-cliente"><b>${v.contacto?.nombre ?? ""}</b></section>
     ${tablaLineas(v.lineas)}
