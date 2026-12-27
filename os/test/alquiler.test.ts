@@ -194,7 +194,7 @@ describe("primeros pasos", () => {
     const nav = navegadorPrueba();
     await nav.entrar(g);
     const t = await (await nav.ir("/ajustes?s=menu")).text();
-    expect(t).toContain("Sencillo: cinco botones");
+    expect(t).toContain("Fácil: lo esencial en cada pantalla");
     expect((await nav.enviar("/ajustes/menu", { menu: "completo" })).status).toBe(303);
     expect((await leerEmpresa(dbDe("prueba"))).ajustes.menu).toEqual({ estilo: "completo" });
   });

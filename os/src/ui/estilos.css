@@ -361,6 +361,14 @@
   .aviso { border-radius: 12px; padding: 12px 14px; font-size: 14px; display: flex; gap: 10px; align-items: flex-start; border: 1px solid; }
   .aviso-bad { border-color: rgba(244, 54, 76, 0.5); background: rgba(244, 54, 76, 0.08); }
   .aviso-ok { border-color: rgba(87, 201, 138, 0.5); background: rgba(87, 201, 138, 0.08); }
+  /* Modo fácil: lo avanzado se esconde, no se apaga. «Más opciones» lo enseña en su zona. */
+  html[data-modo="facil"] .avz:not(.ver-avz .avz) { display: none; }
+  html:not([data-modo="facil"]) .solo-facil { display: none; }
+  .ver-avz .solo-facil[data-ver-avz] { background: var(--accent-soft); }
+  .btn-fantasma { background: none; border-style: dashed; }
+  [data-ver-avz] { max-width: 100%; min-width: 0; }
+  [data-ver-avz] .ayuda-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pila-pag { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
   .aviso a:not(.btn), ol a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
   .check input, .casilla input { flex: none; }
   .aviso-warn { border-color: rgba(242, 204, 63, 0.5); background: rgba(242, 204, 63, 0.07); }
@@ -511,6 +519,8 @@
 
   /* ── Ajustes: lista de apps a la izquierda, ajustes a la derecha ── */
   .ajustes { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .ajustes.portada { grid-template-columns: minmax(0, 1fr); }
+  .ajustes.portada .ajustes-apps { display: none; }
   .ajustes-apps { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 76px; }
   .ajustes-apps a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border-radius: 10px; color: var(--muted); font-size: 14px; }
   .ajustes-apps a:hover { background: var(--panel2); color: var(--cream); }

@@ -69,7 +69,7 @@ describe("ajustes en secciones cortas", () => {
     const nav = navegadorPrueba();
     await nav.entrar(admin);
     const portada = await (await nav.ir("/ajustes")).text();
-    for (const [s, dice] of [["negocio", "Datos de la empresa"], ["marca", "Color principal"], ["menu", "Menú y primeros pasos"], ["seguridad", "minutos sin uso"], ["aprobaciones", "Cuando lo pide el agente"], ["cierre", "Cerrar hasta"], ["freno", "Poner el freno"], ["ia", "Dirección de MCP"]] as const) {
+    for (const [s, dice] of [["negocio", "Datos de la empresa"], ["marca", "Color principal"], ["menu", "Es como entra todo su equipo"], ["seguridad", "minutos sin uso"], ["aprobaciones", "Cuando lo pide el agente"], ["cierre", "Cerrar hasta"], ["freno", "Poner el freno"], ["ia", "Dirección de MCP"]] as const) {
       expect(portada).toContain(`/ajustes?s=${s}`);
       expect(portada).not.toContain(dice);
       expect(await (await nav.ir(`/ajustes?s=${s}`)).text(), s).toContain(dice);

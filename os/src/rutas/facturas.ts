@@ -101,16 +101,16 @@ facturas.get("/facturas", async (c) => {
       </div></form>` : ""}`;
   const lista = d.filas.length
     ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr>${marcar ? h`<th class="marca"><input type="checkbox" form="varias" data-marcar-todas aria-label="Marcar todas"></th>` : ""}${th("numero", "Número")}${th("cliente", "Cliente")}${th("fecha", "Fecha", "extra")}${th("vence", "Vence", "extra")}${th("total", "Total", "num extra")}${th("saldo", "Saldo", "num")}<th>Estado</th></tr></thead>
+        <thead><tr>${marcar ? h`<th class="marca"><input type="checkbox" form="varias" data-marcar-todas aria-label="Marcar todas"></th>` : ""}${th("numero", "Número")}${th("cliente", "Cliente")}${th("fecha", "Fecha", "extra")}${th("vence", "Vence", "extra avz")}${th("total", "Total", "num extra")}${th("saldo", "Saldo", "num avz")}<th>Estado</th></tr></thead>
         <tbody>${d.filas.map(
           (f) => h`<tr>
             ${marcar ? h`<td class="marca" data-label=""><label class="check"><input type="checkbox" name="ids" value="${f.id}" form="varias" aria-label="Marcar ${f.numero ?? "el borrador"} de ${f.cliente}"></label></td>` : ""}
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/facturas/${f.id}">${f.numero ?? "Borrador"}</a></td>
             <td data-label="">${f.cliente}${f.periodo ? h` <span class="apagado" style="font-size:12px">· iguala ${f.periodo}</span>` : ""}</td>
             <td data-label="Fecha" class="extra">${f.fecha}</td>
-            <td data-label="Vence" class="extra">${f.tipo === "factura" ? f.vence : "—"}</td>
+            <td data-label="Vence" class="extra avz">${f.tipo === "factura" ? f.vence : "—"}</td>
             <td data-label="Total" class="num extra">${formatoDinero(f.total)}</td>
-            <td data-label="Saldo" class="num">${f.estado === "publicada" && f.tipo === "factura" ? formatoDinero(f.saldo) : "—"}</td>
+            <td data-label="Saldo" class="num avz">${f.estado === "publicada" && f.tipo === "factura" ? formatoDinero(f.saldo) : "—"}</td>
             <td data-label="Estado">${insigniaFactura(f)}</td>
           </tr>`,
         )}</tbody></table></div></div>`
@@ -259,13 +259,13 @@ facturas.get("/facturas/por-cobrar", async (c) => {
       </div>
       ${d.vencido && creaFacturas(c) ? h`<div class="acciones"><a class="btn btn-primario" href="/facturas/recordar">${ico("bell", 16)} Recordarles a los atrasados</a></div>` : ""}
       <div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th>Cliente</th><th class="num">Facturas</th><th class="num">Debe</th><th class="num">Vencido</th><th>Desde</th><th></th></tr></thead>
+        <thead><tr><th>Cliente</th><th class="num avz">Facturas</th><th class="num">Debe</th><th class="num">Vencido</th><th class="avz">Desde</th><th></th></tr></thead>
         <tbody>${d.clientes.map((x) => h`<tr>
           <td data-label=""><a class="fila-enlace" href="/contactos/${x.contacto_id}">${x.cliente}</a></td>
-          <td data-label="Facturas" class="num">${x.facturas}</td>
+          <td data-label="Facturas" class="num avz">${x.facturas}</td>
           <td data-label="Debe" class="num">${formatoDinero(x.saldo)}</td>
           <td data-label="Vencido" class="num">${x.vencido ? formatoDinero(x.vencido) : "—"}</td>
-          <td data-label="Desde">${x.mas_vieja}</td>
+          <td data-label="Desde" class="avz">${x.mas_vieja}</td>
           <td data-label="">${x.vencido && creaFacturas(c) ? h`<a class="btn" href="/facturas/recordar?contacto=${x.contacto_id}">${ico("bell", 16)} Recordar</a>` : ""}</td></tr>`)}</tbody></table></div>`
     : vacio("party-popper", "Nadie le debe", "Cuando publique facturas sin cobrar, aquí sale quién debe y cuánto.");
   return html(c, pagina(c.get("marco"), { titulo: "Quién debe", activo: "facturacion", ruta: "/facturas/por-cobrar", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Quién debe" }], cuerpo }));

@@ -183,15 +183,16 @@ export const accionesInicio = [
   accion({
     id: "empresa.menu",
     modulo: "ajustes",
-    titulo: "Escoger el menú: sencillo o completo",
+    titulo: "Escoger el modo del negocio: fácil o avanzado",
     descripcion:
-      "sencillo = cinco entradas (Inicio, Chats, Facturar, Clientes, Mi dinero) y lo demás guardado en «Ver todo»; es como nace un negocio nuevo. completo = todo abierto con sus submenús. No apaga ningún módulo ni quita permisos. Quien lleva la contabilidad (rol contador) siempre ve el completo.",
+      "Es el modo con que entra todo el equipo; cada persona puede escoger el suyo con cuenta.vista. sencillo (o facil) = pantallas con lo esencial y cinco entradas (Inicio, Chats, Facturar, Clientes, Mi dinero) y lo demás guardado en «Ver todo»; es como nace un negocio nuevo. completo (o avanzado) = todo a la vista, con sus submenús. No apaga ningún módulo ni quita permisos. Quien lleva la contabilidad (rol contador) siempre ve el completo.",
     roles: ADMIN,
     escribe: true,
-    entrada: z.object({ menu: z.enum(["sencillo", "completo"]) }),
+    entrada: z.object({ menu: z.enum(["sencillo", "completo", "facil", "avanzado"]) }),
     ejecutar: async (ctx, e, emp) => {
-      await cambiarAjuste(ctx, emp, "menu", { estilo: e.menu }, "menú");
-      return { menu: e.menu };
+      const estilo = e.menu === "completo" || e.menu === "avanzado" ? "completo" : "sencillo";
+      await cambiarAjuste(ctx, emp, "menu", { estilo }, "modo");
+      return { menu: estilo, modo: estilo === "completo" ? "avanzado" : "facil" };
     },
   }),
   accion({

@@ -62,15 +62,19 @@ export function puedeAbrir(modulo: string, ruta: string, rol: Rol): boolean {
 }
 
 /** Quien lleva los libros los necesita completos, escoja lo que escoja la empresa. */
-export function menuSencillo(emp: Pick<Empresa, "ajustes">, rol: Rol): boolean {
-  return emp.ajustes.menu?.estilo !== "completo" && rol !== "contador";
+export function menuSencillo(emp: Pick<Empresa, "ajustes">, rol: Rol, vista?: "facil" | "avanzado" | null): boolean {
+  if (rol === "contador") return false;
+  return vista ? vista === "facil" : emp.ajustes.menu?.estilo !== "completo";
 }
+
+/** El modo fácil es el mismo interruptor: esconde, nunca apaga. */
+export const modoFacil = menuSencillo;
 
 /** Lo esencial de cada una de las cinco (menú sencillo). */
 const ESENCIAL = new Set(["/", "/conversaciones", "/facturas/nueva", "/facturas", "/facturas/por-cobrar", "/cobros", "/contactos?f=clientes", "/dinero", "/gastos"]);
 
-export function armarMenu(emp: Empresa, rol: Rol, plataforma: boolean): { principales: Grupo[]; mas: Grupo[]; sencillo: boolean } {
-  const sencillo = menuSencillo(emp, rol);
+export function armarMenu(emp: Empresa, rol: Rol, plataforma: boolean, vista?: "facil" | "avanzado" | null): { principales: Grupo[]; mas: Grupo[]; sencillo: boolean } {
+  const sencillo = menuSencillo(emp, rol, vista);
   const mod = new Map(emp.encendidos.filter((m) => menuDe(m, rol).length).map((m) => [m.id, m]));
   const de = (id: string) => (mod.has(id) ? menuDe(mod.get(id)!, rol) : []);
   const usados = new Set<string>();

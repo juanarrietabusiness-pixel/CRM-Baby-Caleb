@@ -3,7 +3,7 @@ import type { App, C, Cuerpo } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, paginaDe, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, casilla, hilo, insignia, inteligentes, paginador, selector, vacio, type NotaHilo } from "../ui/componentes";
+import { aviso, campo, casilla, hilo, insignia, inteligentes, paginador, selector, vacio, type NotaHilo, masOpciones } from "../ui/componentes";
 import { NOMBRE_TIPO, TIPOS, tiposDelModo, type Articulo, type TipoArticulo } from "../acciones/articulos";
 import { formatoDinero, impuestoDe } from "../nucleo/dinero";
 import { todos, uno } from "../nucleo/db";
@@ -85,15 +85,15 @@ articulos.get("/articulos", async (c) => {
   </div>`;
   const lista = d.filas.length
     ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th class="extra">Código</th><th>Nombre</th><th class="extra">Tipo</th><th class="num">Precio (sin impuesto)</th><th class="extra">Impuesto</th>${conCosto ? h`<th class="num extra">Costo</th>` : ""}</tr></thead>
+        <thead><tr><th class="extra avz">Código</th><th>Nombre</th><th class="extra">Tipo</th><th class="num">Precio (sin impuesto)</th><th class="extra avz">Impuesto</th>${conCosto ? h`<th class="num extra avz">Costo</th>` : ""}</tr></thead>
         <tbody>${d.filas.map(
           (a) => h`<tr>
-            <td data-label="Código" class="mono extra">${a.codigo ?? "—"}</td>
+            <td data-label="Código" class="mono extra avz">${a.codigo ?? "—"}</td>
             <td data-label=""><a class="fila-enlace" href="/articulos/${a.id}">${a.nombre}</a>${a.categoria ? h` <span class="apagado" style="font-size:12px">· ${a.categoria}</span>` : ""}</td>
             <td data-label="Tipo" class="extra">${insignia(NOMBRE_TIPO[a.tipo], a.tipo === "iguala" ? "naranja" : a.tipo === "servicio" ? "info" : "acento")}</td>
             <td data-label="Precio" class="num">${a.precio_texto}${a.tipo === "iguala" && a.periodicidad ? h` <span class="apagado">/${a.periodicidad === "mensual" ? "mes" : a.periodicidad === "anual" ? "año" : "trim."}</span>` : ""}</td>
-            <td data-label="Impuesto" class="extra">${IMPUESTOS.find(([k]) => k === a.impuesto)?.[1].split(" (")[0] ?? a.impuesto}</td>
-            ${conCosto ? h`<td data-label="Costo" class="num extra">${formatoDinero(a.costo ?? 0)}</td>` : ""}
+            <td data-label="Impuesto" class="extra avz">${IMPUESTOS.find(([k]) => k === a.impuesto)?.[1].split(" (")[0] ?? a.impuesto}</td>
+            ${conCosto ? h`<td data-label="Costo" class="num extra avz">${formatoDinero(a.costo ?? 0)}</td>` : ""}
           </tr>`,
         )}</tbody></table></div></div>`
     : texto || tipo || inactivos
@@ -123,17 +123,17 @@ function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre })}
     ${campo({ nombre: "precio", etiqueta: "Precio sin impuesto ($)", valor: dolares(v.precio) || "", requerido: true, inputmode: "decimal", error: err.precio, ayuda: "Lo que cobra antes del impuesto. El ITBMS se suma solo en la cotización y la factura." })}
     ${selector({ nombre: "impuesto", etiqueta: "Impuesto", opciones: IMPUESTOS, valor: v.impuesto ?? ajustesFacturacion(e).impuesto })}
-    ${conCosto ? campo({ nombre: "costo", etiqueta: "Costo ($)", valor: dolares(v.costo) || "", inputmode: "decimal", error: err.costo, ayuda: "Lo que le cuesta. Solo lo ven Contador, Gerencia y Administrador; nunca el cliente ni el bot." }) : ""}
-    ${campo({ nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: ej.categoria })}
-    ${campo({ nombre: "unidad", etiqueta: "Unidad", valor: v.unidad, placeholder: ej.unidad })}
-    ${e.modo !== "servicios" ? campo({ nombre: "codigo_barras", etiqueta: "Código de barras", valor: v.codigo_barras, inputmode: "numeric" }) : ""}
+    ${conCosto ? campo({ avz: true, nombre: "costo", etiqueta: "Costo ($)", valor: dolares(v.costo) || "", inputmode: "decimal", error: err.costo, ayuda: "Lo que le cuesta. Solo lo ven Contador, Gerencia y Administrador; nunca el cliente ni el bot." }) : ""}
+    ${campo({ avz: true, nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: ej.categoria })}
+    ${campo({ avz: true, nombre: "unidad", etiqueta: "Unidad", valor: v.unidad, placeholder: ej.unidad })}
+    ${e.modo !== "servicios" ? campo({ avz: true, nombre: "codigo_barras", etiqueta: "Código de barras", valor: v.codigo_barras, inputmode: "numeric" }) : ""}
     ${tipos.includes("iguala") ? selector({ nombre: "periodicidad", etiqueta: "Se cobra (solo igualas)", opciones: PERIODOS, valor: v.periodicidad ?? "mensual" }) : ""}
-    ${campo({ nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, tipo: "textarea", ancho: true, ayuda: "Sale en la cotización. Escriba lo que incluye." })}
+    ${campo({ avz: true, nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, tipo: "textarea", ancho: true, ayuda: "Sale en la cotización. Escriba lo que incluye." })}
     ${e.modo !== "servicios" ? h`<div class="ancho">${casilla({ nombre: "lleva_inventario", etiqueta: "Lleva existencias (inventario)", marcada: v.lleva_inventario === undefined ? true : v.lleva_inventario === 1, ...(e.modo === "ambos" ? { ayuda: "Los servicios e igualas nunca llevan." } : {}) })}</div>` : ""}
     </fieldset>
     ${!o.nuevo && precio ? h`<p class="ancho ayuda-texto">Con impuesto: <b class="mono">${formatoDinero(precio + imp)}</b> (${formatoDinero(precio)} + ${formatoDinero(imp)}).</p>` : ""}
     ${err._ ? h`<div class="ancho">${aviso(err._, "bad")}</div>` : ""}
-    ${soloLectura ? h`<p class="ancho ayuda-texto">${decir(e.modo, "Solo Gerencia y Administración cambian precios y productos.")}</p>` : h`<div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/articulos" : `/articulos/${v.id}`}">Cancelar</a></div>`}
+    ${soloLectura ? h`<p class="ancho ayuda-texto">${decir(e.modo, "Solo Gerencia y Administración cambian precios y productos.")}</p>` : h`<div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/articulos" : `/articulos/${v.id}`}">Cancelar</a>${masOpciones("Más opciones", "costo, categoría, unidad, descripción")}</div>`}
   </form>`;
 }
 

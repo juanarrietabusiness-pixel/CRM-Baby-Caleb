@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, casilla, insignia, selector, vacio } from "../ui/componentes";
+import { aviso, campo, casilla, insignia, selector, vacio, masOpciones } from "../ui/componentes";
 import { dolares } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { hoyPanama, todos } from "../nucleo/db";
@@ -52,12 +52,12 @@ gastos.get("/gastos", async (c) => {
     <p class="ayuda-texto">${d.total} gasto${d.total === 1 ? "" : "s"} · total <b class="mono">${d.suma_texto}</b> · ITBMS pagado <b class="mono">${formatoDinero(d.itbms)}</b></p>
     ${d.filas.length
       ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-          <thead><tr><th>Número</th><th class="extra">Fecha</th><th>Descripción</th><th class="extra">Categoría</th><th class="num">Total</th><th>Estado</th></tr></thead>
+          <thead><tr><th>Número</th><th class="extra">Fecha</th><th>Descripción</th><th class="extra avz">Categoría</th><th class="num">Total</th><th>Estado</th></tr></thead>
           <tbody>${d.filas.map((g) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/gastos/${g.id}">${g.numero}</a></td>
             <td data-label="Fecha" class="extra">${g.fecha}</td>
             <td data-label="">${g.descripcion}${g.proveedor ? h` <span class="apagado" style="font-size:12px">· ${g.proveedor}</span>` : ""}${g.archivo_id ? h` ${ico("paperclip", 14)}` : ""}</td>
-            <td data-label="Categoría" class="extra">${g.categoria_texto}</td>
+            <td data-label="Categoría" class="extra avz">${g.categoria_texto}</td>
             <td data-label="Total" class="num">${g.total_texto}</td>
             <td data-label="Estado">${insignia(ESTADO[g.estado][0], ESTADO[g.estado][1])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("wallet", "No hay gastos aquí", "Registre cada gasto con la foto del recibo: así el ITBMS y la renta salen solos.", registra(c) ? h`<a class="btn btn-primario" href="/gastos/nuevo">${ico("plus", 16)} Nuevo gasto</a>` : undefined)}`;
@@ -71,16 +71,16 @@ async function formGasto(c: C, o: { url: string; v: Partial<Gasto> & { subtotal_
     ${campo({ nombre: "fecha", etiqueta: "Fecha del recibo", tipo: "date", valor: v.fecha ?? hoyPanama(), requerido: true })}
     ${selector({ nombre: "categoria", etiqueta: "Categoría", opciones: categoriasDe(v.categoria === "mercancia" ? "ambos" : c.get("marco").empresa.modo), valor: v.categoria ?? "otros", ayuda: "Cada categoría cae sola en su cuenta contable. No hay que escoger cuentas." })}
     ${campo({ nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, requerido: true, ancho: true, placeholder: "p. ej. Pauta en Meta de enero" })}
-    <div class="campo"><label for="f-proveedor_id">Proveedor</label>
+    <div class="campo avz"><label for="f-proveedor_id">Proveedor</label>
       <select id="f-proveedor_id" name="proveedor_id"><option value="">— Sin proveedor —</option>${proveedores.map((p) => h`<option value="${p.id}" ${p.id === v.proveedor_id ? raw("selected") : ""}>${p.nombre}</option>`)}</select></div>
-    ${campo({ nombre: "factura_proveedor", etiqueta: "Número de su factura", valor: v.factura_proveedor, ayuda: "Si lo escribe, el sistema no deja registrar dos veces la misma factura." })}
+    ${campo({ avz: true, nombre: "factura_proveedor", etiqueta: "Número de su factura", valor: v.factura_proveedor, ayuda: "Si lo escribe, el sistema no deja registrar dos veces la misma factura." })}
     ${campo({ nombre: "subtotal", etiqueta: "Monto sin ITBMS ($)", valor: v.subtotal_txt ?? dolares(v.subtotal), inputmode: "decimal", requerido: true })}
-    ${campo({ nombre: "itbms", etiqueta: "ITBMS del recibo ($)", valor: v.itbms_txt ?? dolares(v.itbms), inputmode: "decimal", ayuda: "Vacío y marcado «lleva ITBMS»: se calcula el 7 %." })}
+    ${campo({ avz: true, nombre: "itbms", etiqueta: "ITBMS del recibo ($)", valor: v.itbms_txt ?? dolares(v.itbms), inputmode: "decimal", ayuda: "Vacío y marcado «lleva ITBMS»: se calcula el 7 %." })}
     ${o.nuevo ? h`<div class="campo" style="align-self:end">${casilla({ nombre: "con_itbms", etiqueta: "Lleva ITBMS (7 %)" })}</div>` : ""}
     ${o.nuevo ? selector({ nombre: "metodo", etiqueta: "Cómo se pagó", opciones: METODOS_GASTO.map((m) => [m, NOMBRE_METODO_GASTO[m]!]), valor: v.metodo ?? "transferencia" }) : ""}
     <div class="campo ancho"><label for="f-recibo">Foto o PDF del recibo</label><input id="f-recibo" type="file" name="recibo" accept="image/*,application/pdf" capture="environment"><span class="ayuda-texto">Hasta 5 MB. Desde el teléfono abre la cámara.</span></div>
     ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
-    <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Registrar gasto" : "Guardar cambios"}</button><a class="btn" href="/gastos">Cancelar</a></div>
+    <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Registrar gasto" : "Guardar cambios"}</button><a class="btn" href="/gastos">Cancelar</a>${masOpciones("Más opciones", "proveedor, número de factura, ITBMS exacto")}</div>
   </form>`;
 }
 

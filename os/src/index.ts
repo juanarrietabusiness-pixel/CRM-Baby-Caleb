@@ -207,7 +207,7 @@ app.use("*", async (c, next) => {
   c.set("sesionId", s.id);
   c.set("sesion", s);
   c.set("ctx", { env: c.env, empresa: c.get("empresaReg"), db, r2: c.get("r2"), usuario: s.usuario, canal: "panel", ahora, origen: new URL(c.req.url).origin, despues: despuesDe(c), leida: empresa, mirando: precarga });
-  c.set("marco", { empresa, usuario: s.usuario, tema: s.tema, aviso, plataforma: c.get("empresaReg").plataforma });
+  c.set("marco", { empresa, usuario: s.usuario, tema: s.tema, vista: s.vista, aviso, plataforma: c.get("empresaReg").plataforma });
   // Lo precargado vive unos segundos en ESE navegador: al hacer clic ya está. Después de guardar algo, os.js lo salta.
   c.header("Cache-Control", precarga ? "private, max-age=6" : "no-store");
   if (precarga) c.header("Vary", "HX-Request");

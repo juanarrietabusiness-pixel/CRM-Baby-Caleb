@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { marcado, avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, textoError, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina, paginaSuelta } from "../ui/layout";
-import { aviso, campo, casilla, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
+import { aviso, campo, casilla, cuando, insignia, interruptor, masOpciones, selector, vacio } from "../ui/componentes";
 import { modulosDe } from "../nucleo/modulos";
 import type { VistaModo } from "../acciones/empresa";
 import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
@@ -86,7 +86,7 @@ ajustes.get("/ajustes", async (c) => {
     contenido = seccion ? seccionGeneral(c, seccion.id) : portadaAjustes(c, secciones);
   }
   const donde = m ? m.nombre : seccion?.nombre;
-  const cuerpo = h`<div class="ajustes${donde ? "" : " portada"}">${columnas}<div style="display:flex;flex-direction:column;gap:18px;min-width:0">${contenido}</div></div>`;
+  const cuerpo = h`<div class="ajustes${donde ? "" : " portada"}" data-avz-zona>${columnas}<div style="display:flex;flex-direction:column;gap:18px;min-width:0">${contenido}</div></div>`;
   return html(c, pagina(marco, { titulo: donde ?? "Ajustes", activo: "ajustes", ruta: "/ajustes", migas: donde ? MIGAS(donde) : [{ etiqueta: "Ajustes" }], cuerpo }));
 });
 
@@ -95,7 +95,7 @@ interface Seccion { id: "negocio" | "marca" | "menu" | "seguridad" | "aprobacion
 const SECCIONES: readonly Seccion[] = [
   { id: "negocio", nombre: "Su negocio", icono: "building-2", que: "Nombre, RUC, teléfono y qué vende" },
   { id: "marca", nombre: "Marca", icono: "palette", que: "Su logo y su color" },
-  { id: "menu", nombre: "Menú", icono: "layout-grid", que: "Sencillo o completo", admin: true },
+  { id: "menu", nombre: "Modo fácil o avanzado", icono: "layout-grid", que: "Cuánto se ve en cada pantalla", admin: true },
   { id: "seguridad", nombre: "Seguridad", icono: "shield-check", que: "Cuándo se cierra la sesión", admin: true },
   { id: "aprobaciones", nombre: "Qué pide aprobación", icono: "badge-check", que: "Lo que la IA no hace sin su permiso", admin: true },
   { id: "cierre", nombre: "Cierre de mes", icono: "lock", que: "Que nadie cambie un mes ya cerrado" },
@@ -115,12 +115,15 @@ const OTRAS: readonly { ruta: string; nombre: string; icono: string; que: string
 
 function portadaAjustes(c: C, secciones: readonly Seccion[]): Html {
   const e = c.get("marco").empresa;
-  const ficha = (ruta: string, icono: string, nombre: string, que: string, extra: Html | string = "") => h`<a class="ajuste-ficha" href="${ruta}">${ico(icono, 20)}<span><b>${nombre}</b><small>${que}</small></span>${extra}</a>`;
-  const grupo = (titulo: string, dentro: Html[]) => h`<section><h2 class="etiqueta-sec" style="margin-bottom:10px">${titulo}</h2><div class="ajuste-fichas">${dentro}</div></section>`;
+  // En modo fácil, lo de todos los días; lo demás, detrás de «Ver todos los ajustes».
+  const DIARIO = new Set(["/ajustes?s=negocio", "/ajustes?s=marca", "/ajustes?s=menu", "/ajustes/usuarios", "/ajustes/conexiones", "/soporte"]);
+  const ficha = (ruta: string, icono: string, nombre: string, que: string, extra: Html | string = "") => h`<a class="ajuste-ficha ${DIARIO.has(ruta) ? "" : "avz"}" href="${ruta}">${ico(icono, 20)}<span><b>${nombre}</b><small>${que}</small></span>${extra}</a>`;
+  const grupo = (titulo: string, dentro: Html[], avz = false) => h`<section class="${avz ? "avz" : ""}"><h2 class="etiqueta-sec" style="margin-bottom:10px">${titulo}</h2><div class="ajuste-fichas">${dentro}</div></section>`;
   return h`${frenoPuesto(e) ? aviso(h`El <b>freno de emergencia</b> está puesto: la IA solo puede leer. <a href="/ajustes?s=freno">Quitarlo</a>`, "bad") : ""}
     ${grupo("Lo de su negocio", secciones.map((x) => ficha(`/ajustes?s=${x.id}`, x.icono, x.nombre, x.que)))}
     ${grupo("Personas, conexiones y registros", OTRAS.filter((x) => !x.modulo || moduloEncendido(e, x.modulo)).map((x) => ficha(x.ruta, x.icono, x.nombre, x.que)))}
-    ${grupo("Módulos: encender y apagar", modulosDe(e.modo).filter((m) => !m.fijo).map((m) => ficha(`/ajustes?app=${m.id}`, m.icono, m.nombre, moduloEncendido(e, m.id) ? "Encendido" : "Apagado", h`<span class="estado ${moduloEncendido(e, m.id) ? "on" : ""}" aria-hidden="true"></span>`)))}`;
+    ${grupo("Módulos: encender y apagar", modulosDe(e.modo).filter((m) => !m.fijo).map((m) => ficha(`/ajustes?app=${m.id}`, m.icono, m.nombre, moduloEncendido(e, m.id) ? "Encendido" : "Apagado", h`<span class="estado ${moduloEncendido(e, m.id) ? "on" : ""}" aria-hidden="true"></span>`)), true)}
+    <div class="solo-facil">${masOpciones("Ver todos los ajustes", "seguridad, numeración, módulos…")}</div>`;
 }
 
 function seccionGeneral(c: C, cual: Seccion["id"]): Html {
@@ -161,10 +164,11 @@ function seccionGeneral(c: C, cual: Seccion["id"]): Html {
     </section>`;
     case "menu":
       return h`<section class="tarjeta" id="menu" aria-labelledby="t-menu">
-      <div class="tarjeta-titulo" id="t-menu">${ico("layout-grid", 18)} Menú y primeros pasos</div>
+      <div class="tarjeta-titulo" id="t-menu">${ico("layout-grid", 18)} Modo fácil o avanzado</div>
+      <p class="ayuda-texto">Es como entra todo su equipo. El modo fácil deja en cada pantalla lo de todos los días y guarda lo demás detrás de «Más opciones»; no apaga nada. Cada persona puede cambiar el suyo en el menú de su cuenta, y quien lleva los libros siempre ve todo.</p>
       <div class="acciones" style="align-items:flex-end">
         <form method="post" action="/ajustes/menu" class="acciones" style="align-items:flex-end">
-          ${selector({ nombre: "menu", etiqueta: "Menú", opciones: [["sencillo", "Sencillo: cinco botones y «Ver todo»"], ["completo", "Completo: todo a la vista"]], valor: e.ajustes.menu?.estilo === "completo" ? "completo" : "sencillo", ayuda: "No apaga nada: solo cambia lo que se ve de entrada." })}
+          ${selector({ nombre: "menu", etiqueta: "Modo del negocio", opciones: [["sencillo", "Fácil: lo esencial en cada pantalla"], ["completo", "Avanzado: todo a la vista"]], valor: e.ajustes.menu?.estilo === "completo" ? "completo" : "sencillo", ayuda: "No apaga nada: solo cambia lo que se ve de entrada." })}
           <button class="btn btn-primario">Cambiar</button></form>
         ${e.ajustes.primeros_pasos?.ocultos ? h`<form method="post" action="/primeros-pasos/mostrar"><button class="btn">${ico("list-checks", 16)} Volver a mostrar los primeros pasos</button></form>` : ""}
       </div>
@@ -525,6 +529,8 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
     <section class="tarjeta" id="apariencia" aria-labelledby="t-tema"><div class="tarjeta-titulo" id="t-tema">${ico("contrast", 18)} Apariencia</div>
       <form method="post" action="/ajustes/cuenta/apariencia" class="acciones" hx-boost="false">${([["claro", "Claro"], ["oscuro", "Oscuro"], ["equipo", "Como mi equipo"]] as const).map(([k, t]) => h`<button class="btn" name="tema" value="${k}" aria-pressed="${(marco.tema ?? "oscuro") === k}">${(marco.tema ?? "oscuro") === k ? ico("check", 16) : ""} ${t}</button>`)}</form>
       <p class="ayuda-texto" style="margin-top:8px">Solo cambia lo que ve usted.</p>
+      ${marco.usuario.rol === "contador" ? "" : h`<form method="post" action="/ajustes/cuenta/vista" class="acciones" style="margin-top:12px" hx-boost="false">${([["facil", "Modo fácil"], ["avanzado", "Modo avanzado"], ["negocio", "Como mi negocio"]] as const).map(([k, t]) => h`<button class="btn" name="vista" value="${k}" aria-pressed="${(marco.vista ?? "negocio") === k ? "true" : "false"}">${(marco.vista ?? "negocio") === k ? ico("check", 16) : ""} ${t}</button>`)}</form>
+      <p class="ayuda-texto" style="margin-top:8px">Fácil: lo esencial en cada pantalla. Avanzado: todo a la vista. No apaga nada.</p>`}
     </section>
     <section class="tarjeta" id="avisos" aria-labelledby="t-avisos"><div class="tarjeta-titulo" id="t-avisos">${ico("bell", 18)} Avisos en este equipo</div>
       <p class="ayuda-texto">Suena aunque el sistema esté cerrado: cuando un cliente espera a una persona o algo pide su aprobación. En Android puede contestarle desde el mismo aviso. En iPhone, primero instale el sistema: Compartir › Agregar a inicio.</p>
@@ -544,7 +550,8 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
         <div class="ancho acciones"><button class="btn btn-primario">Cambiar</button></div>
       </form>
     </section>
-    <section class="tarjeta" id="llaves" aria-labelledby="t-llaves"><div class="tarjeta-titulo" id="t-llaves">${ico("key-round", 18)} Llaves de MCP (Claude y otras IA)</div>
+    <div class="solo-facil">${masOpciones("Más de mi cuenta", "llaves para Claude y otras IA")}</div>
+    <section class="tarjeta avz" id="llaves" aria-labelledby="t-llaves"><div class="tarjeta-titulo" id="t-llaves">${ico("key-round", 18)} Llaves de MCP (Claude y otras IA)</div>
       <p class="ayuda-texto">Claude puede hacer en este sistema lo mismo que usted (con sus permisos). Lo sensible queda «por confirmar» hasta que una persona lo apruebe.</p>
       <p><span class="etiqueta-sec">Dirección de MCP</span><br><code class="mono" style="word-break:break-all">${urlMcp(c)}</code></p>
       ${conOAuth(c) ? h`<p class="ayuda-texto"><b>En claude.ai no hace falta llave:</b> Configuración › Conectores › Agregar conector personalizado, pegue la dirección de arriba y toque Conectar. Claude le abre esta pantalla para entrar con su contraseña y su código, y usted toca «Permitir». Queda en la lista de abajo como «Conector».</p>` : h`<p class="ayuda-texto">Para conectar claude.ai sin llave, entre por el dominio de su empresa (…crm.juancitoads.com) y use esa dirección de MCP.</p>`}
@@ -573,6 +580,14 @@ const paginaCodigos = (c: C, codigos: string[]) => {
   c.header("Cache-Control", "no-store");
   return html(c, pagina(c.get("marco"), { titulo: "Códigos de respaldo", activo: "ajustes", ruta: "/ajustes/cuenta", migas: MIGAS("Códigos de respaldo"), cuerpo: h`<div class="tarjeta" style="max-width:520px">${cajaCodigos(codigos, "/ajustes/cuenta", "Ya los guardé")}</div>` }));
 };
+
+ajustes.post("/ajustes/cuenta/vista", async (c) => {
+  const r = await correrAccion(c, "cuenta.vista", { vista: txt(await formulario(c), "vista") });
+  if (!r.ok) avisar(c, r.mensaje, "bad");
+  const de = c.req.header("referer");
+  const u = de && URL.canParse(de) ? new URL(de) : null;
+  return ir(c, u && u.host === new URL(c.req.url).host ? rutaSegura(u.pathname + u.search, "/") : "/ajustes/cuenta#apariencia");
+});
 
 ajustes.post("/ajustes/cuenta/apariencia", async (c) => {
   const r = await correrAccion(c, "cuenta.apariencia", { tema: txt(await formulario(c), "tema") });
