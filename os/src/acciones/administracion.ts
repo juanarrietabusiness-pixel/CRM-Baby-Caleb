@@ -150,11 +150,11 @@ export const accionesUsuarios = [
     id: "usuarios.listar",
     modulo: "ajustes",
     titulo: "Ver usuarios",
-    descripcion: "Las personas (y agentes de IA) que entran al sistema, con su rol y si tienen 2FA.",
+    descripcion: "Las personas (y agentes de IA) que entran al sistema, con su rol, si tienen verificación en dos pasos, si reciben conversaciones y si vincularon su Telegram.",
     roles: MANDAN,
     escribe: false,
     entrada: z.object({}),
-    ejecutar: (ctx) => todos<FilaUsuario>(ctx.db, "SELECT id, nombre, correo, rol, activo, totp_activo, ultimo_acceso, creado_en FROM usuarios ORDER BY activo DESC, nombre COLLATE NOCASE"),
+    ejecutar: (ctx) => todos<FilaUsuario>(ctx.db, "SELECT id, nombre, correo, rol, activo, totp_activo, ultimo_acceso, creado_en, recibe_conversaciones, telegram_chat_id IS NOT NULL AS telegram_vinculado FROM usuarios ORDER BY activo DESC, nombre COLLATE NOCASE"),
   }),
   accion({
     id: "usuarios.crear",

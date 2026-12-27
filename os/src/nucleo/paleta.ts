@@ -94,6 +94,11 @@ export function paletaDeSvg(texto: string): PaletaLogo {
  * tomando como mucho ~40 000 para no gastar. null si no lo entiende.
  */
 export async function pixelesDePng(bytes: Uint8Array): Promise<Uint8Array | null> {
+  return (await leerPng(bytes))?.rgba ?? null;
+}
+
+/** Lo mismo, con el tamaño de lo que devuelve. `maximo`: cuántos píxeles como mucho. */
+export async function leerPng(bytes: Uint8Array, maximo = 40_000): Promise<{ ancho: number; alto: number; rgba: Uint8Array } | null> {
   const firma = [137, 80, 78, 71, 13, 10, 26, 10];
   if (bytes.length < 33 || firma.some((b, i) => bytes[i] !== b)) return null;
   const vista = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -155,7 +160,7 @@ export async function pixelesDePng(bytes: Uint8Array): Promise<Uint8Array | null
   }
 
   // Muestra parejo: como mucho ~200 × 200 píxeles.
-  const paso = Math.max(1, Math.ceil(Math.sqrt((ancho * alto) / 40_000)));
+  const paso = Math.max(1, Math.ceil(Math.sqrt((ancho * alto) / maximo)));
   const salida: number[] = [];
   const b = bits / 8; // con 16 bits se toma el byte alto
   for (let y = 0; y < alto; y += paso) {
@@ -172,7 +177,7 @@ export async function pixelesDePng(bytes: Uint8Array): Promise<Uint8Array | null
       }
     }
   }
-  return Uint8Array.from(salida);
+  return { ancho: Math.ceil(ancho / paso), alto: Math.ceil(alto / paso), rgba: Uint8Array.from(salida) };
 }
 
 /** Los píxeles que reduce el navegador llegan en base64; se aceptan hasta 96 × 96. */

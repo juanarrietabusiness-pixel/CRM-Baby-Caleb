@@ -18,11 +18,11 @@ function cabeza(e: Empresa, conLogo: boolean, titulo: string, numero: string, fe
   </header>`;
 }
 
-const botones = (volver?: string) =>
-  h`<p class="no-imprimir acciones"><button class="btn btn-primario" onclick="window.print()">${ico("printer", 16)} Imprimir o guardar PDF</button>${volver ? h`<a class="btn" href="${volver}">Volver</a>` : ""}</p>`;
+const botones = (volver?: string, pdf?: string) =>
+  h`<p class="no-imprimir acciones"><button class="btn btn-primario" onclick="window.print()">${ico("printer", 16)} Imprimir</button>${pdf ? h`<a class="btn" href="${pdf}" download>${ico("download", 16)} Descargar PDF</a>` : ""}${volver ? h`<a class="btn" href="${volver}">Volver</a>` : ""}</p>`;
 
 /** `vista`: el dibujo mientras se escribe la factura (sin botones ni la nota del CUFE). */
-export function docFactura(e: Empresa, f: FacturaCompleta, o: { conLogo: boolean; volver?: string; vista?: boolean }): Html {
+export function docFactura(e: Empresa, f: FacturaCompleta, o: { conLogo: boolean; volver?: string; pdf?: string; vista?: boolean }): Html {
   const aj = ajustesFacturacion(e);
   const r = f.receptor ? (JSON.parse(f.receptor) as { nombre: string; ruc: string | null; dv: string | null; direccion: string | null; correo: string | null }) : null;
   const esNC = f.tipo === "nota_credito";
@@ -36,11 +36,11 @@ export function docFactura(e: Empresa, f: FacturaCompleta, o: { conLogo: boolean
     ${aj.datos_pago && !esNC ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
     ${f.cufe ? h`<p class="doc-fe">CUFE: <span class="mono">${f.cufe}</span>${f.fe_estado === "simulada" ? " — CUFE simulado, sin validez fiscal ante la DGI." : ""}</p>` : o.vista ? "" : h`<p class="doc-fe">Comprobante interno. No es factura electrónica: aún no tiene CUFE de la DGI.</p>`}
     ${aj.pie ? h`<footer class="doc-pie">${aj.pie}</footer>` : ""}
-    ${o.vista ? "" : botones(o.volver)}
+    ${o.vista ? "" : botones(o.volver, o.pdf)}
   </article>`;
 }
 
-export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolean; volver?: string }): Html {
+export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolean; volver?: string; pdf?: string }): Html {
   const aj = ajustesFacturacion(e);
   const esCot = v.estado === "cotizacion" || v.estado === "enviada";
   return h`<article class="doc">
@@ -52,6 +52,6 @@ export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolea
     ${v.nota ? h`<p class="doc-nota">${v.nota}</p>` : ""}
     ${aj.datos_pago ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
     ${aj.pie ? h`<footer class="doc-pie">${aj.pie}</footer>` : ""}
-    ${botones(o.volver)}
+    ${botones(o.volver, o.pdf)}
   </article>`;
 }

@@ -367,6 +367,35 @@ export const accionesIgualas = [
     },
   }),
   accion({
+    id: "igualas.facturas",
+    modulo: "ventas",
+    disponibleSi: (e) => e.modo !== "productos",
+    titulo: "Ver las facturas de las igualas",
+    descripcion: "Las facturas que salieron de las igualas: de un mes (periodo AAAA-MM) o de una iguala (iguala_id). Sin datos, el resumen de los últimos 12 meses con cuántas faltan por emitir.",
+    roles: VEN,
+    escribe: false,
+    entrada: z.object({ periodo: z.string().regex(/^\d{4}-\d{2}$/).optional(), iguala_id: z.string().optional() }),
+    ejecutar: async (ctx, e) => {
+      if (!e.periodo && !e.iguala_id) {
+        const meses = await todos<{ periodo: string; n: number; borradores: number; total: number }>(
+          ctx.db,
+          "SELECT periodo, COUNT(*) AS n, SUM(estado = 'borrador') AS borradores, SUM(total) AS total FROM facturas WHERE origen_tipo = 'iguala' AND estado IN ('borrador', 'publicada') GROUP BY periodo ORDER BY periodo DESC LIMIT 12",
+        );
+        return { meses: meses.map((m) => ({ ...m, total_texto: formatoDinero(m.total) })) };
+      }
+      const filas = await todos<{ id: string; numero: string | null; periodo: string; estado: string; total: number; cliente: string }>(
+        ctx.db,
+        `SELECT f.id, f.numero, f.periodo, f.estado, f.total, c.nombre AS cliente FROM facturas f JOIN contactos c ON c.id = f.contacto_id
+         WHERE f.origen_tipo = 'iguala' AND (?1 IS NULL OR f.periodo = ?1) AND (?2 IS NULL OR f.origen_id = ?2)${e.iguala_id ? "" : " AND f.estado IN ('borrador', 'publicada')"}
+         ORDER BY f.periodo DESC, c.nombre COLLATE NOCASE LIMIT 500`,
+        e.periodo ?? null,
+        e.iguala_id ?? null,
+      );
+      const total = filas.reduce((s, f) => s + (f.estado === "borrador" || f.estado === "publicada" ? f.total : 0), 0);
+      return { filas: filas.map((f) => ({ ...f, total_texto: formatoDinero(f.total) })), total, total_texto: formatoDinero(total) };
+    },
+  }),
+  accion({
     id: "igualas.crear",
     modulo: "ventas",
     disponibleSi: (e) => e.modo !== "productos",

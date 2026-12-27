@@ -1,3 +1,4 @@
+import { separarAdjunto } from "../nucleo/adjuntos";
 import type { Context } from "hono";
 import type { Env } from "../env";
 import type { Ctx } from "../nucleo/contexto";
@@ -126,4 +127,14 @@ export function valores(b: Cuerpo, k: string): string[] {
   const v = b[k] ?? b[`${k}[]`];
   if (v === undefined) return [];
   return (Array.isArray(v) ? v : [v]).map((x) => (typeof x === "string" ? x.trim() : ""));
+}
+
+/** Un PDF para guardar. */
+export const respuestaPdf = (b: Uint8Array, nombre: string): Response =>
+  new Response(b, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${nombre.replace(/[^\w.\-]+/g, "_")}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
+
+/** Lo que devuelve facturas.pdf o ventas.pdf, como descarga. null si no se pudo. */
+export function bajarPdf(r: Resultado): Response | null {
+  const a = r.ok && !("porConfirmar" in r) ? separarAdjunto(r.datos).adjunto : null;
+  return a ? respuestaPdf(a.datos, a.nombre) : null;
 }

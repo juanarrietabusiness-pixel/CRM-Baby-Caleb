@@ -192,6 +192,26 @@ export const accionesInventario = [
     },
   }),
   accion({
+    id: "inventario.operaciones",
+    modulo: "inventario",
+    titulo: "Ver los movimientos del inventario",
+    descripcion: "Cada entrada y salida del inventario, de la más nueva a la más vieja. El detalle de una: inventario.operacion.",
+    roles: VEN,
+    escribe: false,
+    entrada: z.object({ pagina: z.number().int().min(1).optional() }),
+    ejecutar: async (ctx, e) => {
+      const pagina = e.pagina ?? 1;
+      const total = (await uno<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM inventario_operaciones"))?.n ?? 0;
+      const filas = await todos<{ id: string; numero: string; fecha: string; tipo: TipoOperacion; motivo: string; quien: string; n: number }>(
+        ctx.db,
+        `SELECT o.id, o.numero, o.fecha, o.tipo, o.motivo, o.quien, (SELECT COUNT(*) FROM inventario_movimientos m WHERE m.operacion_id = o.id) AS n
+         FROM inventario_operaciones o ORDER BY o.creado_en DESC LIMIT 50 OFFSET ?`,
+        (pagina - 1) * 50,
+      );
+      return { total, pagina, por_pagina: 50, filas: filas.map((o) => ({ ...o, tipo_texto: NOMBRE_OPERACION[o.tipo] ?? o.tipo })) };
+    },
+  }),
+  accion({
     id: "inventario.operacion",
     modulo: "inventario",
     titulo: "Ver una operación de inventario",

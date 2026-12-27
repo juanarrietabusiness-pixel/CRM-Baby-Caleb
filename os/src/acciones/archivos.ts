@@ -3,6 +3,7 @@ import { accion } from "./registro";
 import type { Ctx } from "../nucleo/contexto";
 import { ErrorUsuario } from "../nucleo/errores";
 import { uno } from "../nucleo/db";
+import { bytesDeBase64 } from "../nucleo/adjuntos";
 
 /** Lo que se puede subir como respaldo de un gasto o un cobro: fotos y PDF. */
 export const TIPOS_RESPALDO = ["image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"];
@@ -49,13 +50,7 @@ export const accionesArchivos = [
       base64: z.string().min(4).max(7_000_000),
     }),
     ejecutar: async (ctx, e) => {
-      let bytes: Uint8Array;
-      try {
-        const bin = atob(e.base64.replace(/^data:[^,]+,/, ""));
-        bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-      } catch {
-        throw new ErrorUsuario("El contenido no es base64 válido.");
-      }
+      const bytes = bytesDeBase64(e.base64);
       const aid = await guardarArchivo(ctx, { nombre: e.nombre, tipo: e.tipo_mime, datos: bytes.buffer as ArrayBuffer, carpeta: "respaldos" });
       return { archivo_id: aid };
     },

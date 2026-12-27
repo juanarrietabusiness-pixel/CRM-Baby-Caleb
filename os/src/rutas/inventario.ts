@@ -7,7 +7,6 @@ import { aviso, campo, insignia, interruptor, paginador, selector, vacio } from 
 import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
 import { todos } from "../nucleo/db";
 import type { Resultado } from "../acciones/ejecutar";
-import { NOMBRE_OPERACION } from "../inventario/existencias";
 
 /** Inventario: existencias, kardex, conteos, mermas, bodegas y qué reponer. Todo pasa por las mismas acciones que el MCP. */
 export const inventario = new Hono<App>();
@@ -143,14 +142,7 @@ inventario.get("/inventario/reponer", async (c) => {
 
 inventario.get("/inventario/movimientos", async (c) => {
   const pag = paginaDe(c);
-  const db = c.get("db");
-  const total = (await todos<{ n: number }>(db, "SELECT COUNT(*) AS n FROM inventario_operaciones"))[0]?.n ?? 0;
-  const filas = await todos<{ id: string; numero: string; fecha: string; tipo: string; motivo: string; quien: string; n: number }>(
-    db,
-    `SELECT o.id, o.numero, o.fecha, o.tipo, o.motivo, o.quien, (SELECT COUNT(*) FROM inventario_movimientos m WHERE m.operacion_id = o.id) AS n
-     FROM inventario_operaciones o ORDER BY o.creado_en DESC LIMIT 50 OFFSET ?`,
-    (pag - 1) * 50,
-  );
+  const { total, filas } = datosDe<{ total: number; filas: { id: string; numero: string; fecha: string; tipo_texto: string; motivo: string; quien: string; n: number }[] }>(await correrAccion(c, "inventario.operaciones", { pagina: pag })) ?? { total: 0, filas: [] };
   const cuerpo = h`<p class="ayuda-texto">Cada entrada y salida del inventario, en el orden en que pasó. Nada de esto se edita ni se borra: un error se corrige con otro movimiento (un conteo).</p>
     ${filas.length
       ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
@@ -158,7 +150,7 @@ inventario.get("/inventario/movimientos", async (c) => {
           <tbody>${filas.map((o) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/inventario/operaciones/${o.id}">${o.numero}</a></td>
             <td data-label="Fecha">${o.fecha}</td>
-            <td data-label="Qué fue">${NOMBRE_OPERACION[o.tipo as keyof typeof NOMBRE_OPERACION] ?? o.tipo}</td>
+            <td data-label="Qué fue">${o.tipo_texto}</td>
             <td data-label="">${o.motivo} <span class="apagado" style="font-size:12px">· ${o.quien}</span></td>
             <td data-label="Productos" class="num">${o.n}</td></tr>`)}</tbody></table></div>`
       : vacio("history", "Todavía no hay movimientos", "Aparecen al cargar el inventario inicial, recibir una compra o confirmar una venta.")}

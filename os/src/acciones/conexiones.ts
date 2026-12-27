@@ -28,8 +28,8 @@ import { datoVivoEn } from "../bot/conocimiento";
 import { ajustesBot, procesarEntrante } from "../bot/motor";
 import { CRM } from "./conversaciones";
 import { puenteDe } from "../canales/puente";
+import { MANDAN, MANDAN_Y_AGENTE } from "../nucleo/roles";
 
-const MANDAN = ["gerencia", "administrador"] as const;
 
 /** Vuelve a decirle a Telegram adónde y QUÉ mandar (mensajes y botones). Sirve para los bots conectados antes de que hubiera botones. */
 export async function renovarTelegram(ctx: Ctx, k: Canal): Promise<void> {
@@ -206,6 +206,46 @@ export async function decidirDesdeTelegram(ctx: Ctx, chat: string, datos: string
   return d?.estado === "aprobada" ? "✅ Aprobado y hecho." : "❌ Rechazado. No se hizo nada.";
 }
 
+/** Guarda los datos, el nombre y el modo de un canal. Los tokens (campos) solo llegan del panel. */
+async function configurarCanal(ctx: Ctx, e: { id: string; nombre?: string; modo?: "simulado" | "real"; campos?: Record<string, string> }) {
+  const k = await verCanal(ctx, e.id);
+  const cred = await credencialesDe(k, ctx.env.OS_MASTER_KEY);
+  const permitidos = new Set(CAMPOS_CANAL[k.tipo].map((c) => c.id));
+  const cambiados: string[] = [];
+  for (const [campo, valor] of Object.entries(e.campos ?? {})) {
+    if (!permitidos.has(campo)) continue;
+    const v = valor.trim();
+    if (!v) continue;
+    if (cred[campo] !== v) cambiados.push(campo);
+    cred[campo] = v;
+  }
+  const modo = e.modo ?? k.modo;
+  if (modo === "real") {
+    const faltan = CAMPOS_CANAL[k.tipo].filter((c) => !cred[c.id] && c.id !== "app_secret").map((c) => c.etiqueta);
+    if (faltan.length) throw new ErrorUsuario(`Para pasarlo a real faltan: ${faltan.join(", ")}.`, "invalido");
+  }
+  const ident = cred.phone_number_id ?? cred.page_id ?? cred.ig_id ?? null;
+  await ctx.db.batch([
+    ctx.db.prepare("UPDATE canales SET nombre = ?, modo = ?, identificador = ?, credenciales = ?, ultimo_error = NULL, actualizado_en = ? WHERE id = ?").bind(e.nombre ?? k.nombre, modo, ident, Object.keys(cred).length ? await cifrar(JSON.stringify(cred), ctx.env.OS_MASTER_KEY) : null, ctx.ahora, k.id),
+    sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "configurado", antes: { modo: k.modo }, despues: { modo, campos_cambiados: cambiados } }),
+  ]);
+  // El WhatsApp por QR: pasarlo a real enciende su línea en el puente (y
+  // empieza a mostrar el QR); volverlo a simulado la apaga sin desvincular.
+  if (k.tipo === "whatsapp_qr" && modo !== k.modo) {
+    const p = puenteDe(ctx.env, ctx.empresa.slug);
+    const r = modo === "real" ? await p.encender(k.id) : await p.apagar(k.id);
+    if (!r.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.error.slice(0, 300), k.id).run();
+    return { id: k.id, modo, ...(modo === "real" ? { whatsapp: r.ok ? "Línea encendida: abra «Escanear el QR»." : r.error } : {}) };
+  }
+  // El bot de Telegram se engancha solo: no hay que tocar nada en Telegram.
+  if (k.tipo === "telegram" && modo === "real" && cred.token && ctx.origen?.startsWith("https://")) {
+    const w = await registrarWebhookTelegram(cred.token, `${ctx.origen}/w/${ctx.empresa.slug}/${k.secreto}`);
+    if (!w.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(w.detalle.slice(0, 300), k.id).run();
+    return { id: k.id, modo, telegram: w.detalle };
+  }
+  return { id: k.id, modo };
+}
+
 export const accionesConexiones = [
   accion({
     id: "canales.listar",
@@ -227,7 +267,6 @@ export const accionesConexiones = [
     descripcion: "Agrega un canal (whatsapp_api, whatsapp_qr, instagram, facebook, telegram o prueba). Empieza en modo simulado: no sale a internet hasta pasarlo a real. Los tokens se escriben solo en el panel.",
     roles: MANDAN,
     escribe: true,
-    soloPanel: true,
     entrada: z.object({ tipo: z.enum(TIPOS_CANAL.map((t) => t[0]) as [TipoCanal, ...TipoCanal[]]), nombre: z.string().trim().min(2).max(80).optional() }),
     ejecutar: async (ctx, e) => {
       if (e.tipo === "telegram" && (await uno(ctx.db, "SELECT id FROM canales WHERE tipo = 'telegram'"))) throw new ErrorUsuario("Ya hay un Telegram del equipo conectado.", "conflicto");
@@ -248,44 +287,19 @@ export const accionesConexiones = [
     escribe: true,
     soloPanel: true,
     entrada: z.object({ id: z.string(), nombre: z.string().trim().min(2).max(80).optional(), modo: z.enum(["simulado", "real"]).optional(), campos: z.record(z.string(), z.string().max(2000)).optional() }),
-    ejecutar: async (ctx, e) => {
-      const k = await verCanal(ctx, e.id);
-      const cred = await credencialesDe(k, ctx.env.OS_MASTER_KEY);
-      const permitidos = new Set(CAMPOS_CANAL[k.tipo].map((c) => c.id));
-      const cambiados: string[] = [];
-      for (const [campo, valor] of Object.entries(e.campos ?? {})) {
-        if (!permitidos.has(campo)) continue;
-        const v = valor.trim();
-        if (!v) continue;
-        if (cred[campo] !== v) cambiados.push(campo);
-        cred[campo] = v;
-      }
-      const modo = e.modo ?? k.modo;
-      if (modo === "real") {
-        const faltan = CAMPOS_CANAL[k.tipo].filter((c) => !cred[c.id] && c.id !== "app_secret").map((c) => c.etiqueta);
-        if (faltan.length) throw new ErrorUsuario(`Para pasarlo a real faltan: ${faltan.join(", ")}.`, "invalido");
-      }
-      const ident = cred.phone_number_id ?? cred.page_id ?? cred.ig_id ?? null;
-      await ctx.db.batch([
-        ctx.db.prepare("UPDATE canales SET nombre = ?, modo = ?, identificador = ?, credenciales = ?, ultimo_error = NULL, actualizado_en = ? WHERE id = ?").bind(e.nombre ?? k.nombre, modo, ident, Object.keys(cred).length ? await cifrar(JSON.stringify(cred), ctx.env.OS_MASTER_KEY) : null, ctx.ahora, k.id),
-        sentenciaBitacora(ctx, { entidad: "canal", entidadId: k.id, accion: "configurado", antes: { modo: k.modo }, despues: { modo, campos_cambiados: cambiados } }),
-      ]);
-      // El WhatsApp por QR: pasarlo a real enciende su línea en el puente (y
-      // empieza a mostrar el QR); volverlo a simulado la apaga sin desvincular.
-      if (k.tipo === "whatsapp_qr" && modo !== k.modo) {
-        const p = puenteDe(ctx.env, ctx.empresa.slug);
-        const r = modo === "real" ? await p.encender(k.id) : await p.apagar(k.id);
-        if (!r.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(r.error.slice(0, 300), k.id).run();
-        return { id: k.id, modo, ...(modo === "real" ? { whatsapp: r.ok ? "Línea encendida: abra «Escanear el QR»." : r.error } : {}) };
-      }
-      // El bot de Telegram se engancha solo: no hay que tocar nada en Telegram.
-      if (k.tipo === "telegram" && modo === "real" && cred.token && ctx.origen?.startsWith("https://")) {
-        const w = await registrarWebhookTelegram(cred.token, `${ctx.origen}/w/${ctx.empresa.slug}/${k.secreto}`);
-        if (!w.ok) await ctx.db.prepare("UPDATE canales SET ultimo_error = ? WHERE id = ?").bind(w.detalle.slice(0, 300), k.id).run();
-        return { id: k.id, modo, telegram: w.detalle };
-      }
-      return { id: k.id, modo };
-    },
+    ejecutar: (ctx, e) => configurarCanal(ctx, e),
+  }),
+  accion({
+    id: "canales.modo",
+    modulo: "ajustes",
+    titulo: "Cambiar el nombre o el modo de un canal",
+    descripcion: "Le cambia el nombre a un canal o lo pasa a simulado (no sale a internet) o a real (le escribe a los clientes). Los tokens no van aquí: se escriben solo en el panel, y sin ellos no pasa a real.",
+    roles: MANDAN,
+    escribe: true,
+    sensible: true,
+    entrada: z.object({ id: z.string(), nombre: z.string().trim().min(2).max(80).optional(), modo: z.enum(["simulado", "real"]).optional() }),
+    resumenCon: async (ctx, e) => `Canal «${(await verCanal(ctx, e.id)).nombre}»: ${[e.modo ? `pasar a ${e.modo}` : "", e.nombre ? `llamarlo «${e.nombre}»` : ""].filter(Boolean).join(" y ") || "sin cambios"}`,
+    ejecutar: (ctx, e) => configurarCanal(ctx, e),
   }),
   accion({
     id: "canales.probar",
@@ -401,11 +415,12 @@ export const accionesConexiones = [
     id: "canales.desactivar",
     modulo: "ajustes",
     titulo: "Desconectar o reconectar un canal",
-    descripcion: "Un canal desconectado ignora lo que llega por su webhook. Sus conversaciones se quedan.",
+    descripcion: "Un canal desconectado ignora lo que llega. Sus conversaciones se quedan.",
     roles: MANDAN,
     escribe: true,
-    soloPanel: true,
+    sensible: true,
     entrada: z.object({ id: z.string(), activo: z.boolean() }),
+    resumenCon: async (ctx, e) => `${e.activo ? "Reconectar" : "Desconectar"} el canal «${(await verCanal(ctx, e.id)).nombre}»`,
     ejecutar: async (ctx, e) => {
       const k = await verCanal(ctx, e.id);
       await ctx.db.batch([
@@ -461,6 +476,40 @@ export const accionesConexiones = [
         ]);
       }
       return { saludo, por_defecto: !saludo, ejemplo: responderSaludo({ empresa: emp.nombre, trato: a.trato, pregunta: "Buen día", saludo }) };
+    },
+  }),
+  accion({
+    id: "bot.ver",
+    modulo: "crm",
+    titulo: "Ver cómo está configurado el bot",
+    descripcion: "Todo lo del bot en un vistazo: trato, descripción, saludo, tiempos, cerebro (simulado o Claude), modelo, y si la llave está puesta (nunca la muestra).",
+    roles: MANDAN_Y_AGENTE,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (_ctx, _e, emp) => {
+      const { llave, ...a } = ajustesBot(emp);
+      return { ...a, llave_puesta: !!llave, modelos: MODELOS.map(([id, nombre]) => ({ id, nombre })) };
+    },
+  }),
+  accion({
+    id: "bot.cerebro",
+    modulo: "crm",
+    titulo: "Cambiar el cerebro del bot",
+    descripcion: "Pasa el bot a simulado (sin IA ni costo) o a anthropic (Claude), y escoge el modelo. La llave de la IA se escribe solo en el panel: sin ella no se puede pasar a Claude.",
+    roles: MANDAN,
+    escribe: true,
+    sensible: true,
+    entrada: z.object({ proveedor: z.enum(["simulado", "anthropic"]).optional(), modelo: z.enum(MODELOS.map((m) => m[0]) as [string, ...string[]]).optional() }),
+    resumen: (e) => `Cerebro del bot: ${[e.proveedor === "anthropic" ? "usar Claude" : e.proveedor ? "simulado, sin IA" : "", e.modelo ? `modelo ${e.modelo}` : ""].filter(Boolean).join(", ") || "sin cambios"}`,
+    ejecutar: async (ctx, e, emp) => {
+      const { proveedor, modelo, llave } = ajustesBot(emp);
+      const nuevo = { proveedor: e.proveedor ?? proveedor, modelo: e.modelo ?? modelo };
+      if (nuevo.proveedor === "anthropic" && !llave) throw new ErrorUsuario("Para usar Claude falta la llave de la IA: una persona la escribe en Ajustes › Bot.", "invalido");
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = json_set(ajustes, '$.bot', json_patch(COALESCE(json_extract(ajustes, '$.bot'), '{}'), ?)), actualizada_en = ? WHERE id = 1").bind(JSON.stringify(nuevo), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "bot_cerebro", antes: { proveedor, modelo }, despues: nuevo }),
+      ]);
+      return nuevo;
     },
   }),
   accion({

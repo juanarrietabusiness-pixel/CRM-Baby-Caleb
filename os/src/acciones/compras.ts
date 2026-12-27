@@ -169,7 +169,11 @@ export const accionesCompras = [
     roles: VEN,
     escribe: false,
     entrada: z.object({ id: z.string().min(3) }),
-    ejecutar: async (ctx, e) => compraCompleta(ctx.db, await exigirCompra(ctx, e.id)),
+    ejecutar: async (ctx, e, emp) => {
+      const k = await compraCompleta(ctx.db, await exigirCompra(ctx, e.id));
+      const texto = textoParaProveedor(emp, k);
+      return { ...k, texto_para_proveedor: texto, whatsapp: k.proveedor?.celular ? `https://wa.me/${k.proveedor.celular}?text=${encodeURIComponent(texto)}` : null };
+    },
   }),
   accion({
     id: "compras.crear",
