@@ -164,6 +164,28 @@
     if (ultimoFoco && ultimoFoco.focus) ultimoFoco.focus();
   }
 
+  // ── Ayuda: sabe en qué pantalla está ─────────────────────────────
+  function abrirAyudante() {
+    var capa = $("#ayudante"); if (!capa || !window.htmx) return;
+    ultimoFoco = document.activeElement;
+    capa.hidden = false;
+    var hilo = ""; try { hilo = sessionStorage.getItem("ayuda-hilo") || ""; } catch (x) { /* sin memoria */ }
+    htmx.ajax("GET", "/ayudante?ruta=" + encodeURIComponent(location.pathname + location.search) + "&hilo=" + encodeURIComponent(hilo), { target: "#ayudante-res", swap: "innerHTML" })
+      .then(function () { var t = $("#ayuda-texto"); if (t && !capa.hidden) t.focus(); });
+  }
+  function cerrarAyudante() {
+    var capa = $("#ayudante"); if (!capa || capa.hidden) return;
+    capa.hidden = true;
+    if (ultimoFoco && ultimoFoco.focus) ultimoFoco.focus();
+  }
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var f = e.detail.elt; if (!f || !f.matches || !f.matches("[data-ayuda-form]") || !e.detail.successful) return;
+    var hilo = e.detail.xhr.getResponseHeader("X-Ayuda-Hilo");
+    if (hilo) { $("[data-ayuda-id]", f).value = hilo; try { sessionStorage.setItem("ayuda-hilo", hilo); } catch (x) { /* sin memoria */ } }
+    var t = $("#ayuda-texto"); if (t) { t.value = ""; t.focus(); }
+    var u = $("#ayuda-hilo"); if (u && u.lastElementChild) u.lastElementChild.scrollIntoView({ block: "nearest" });
+  });
+
   // ── Cajón (menú del teléfono) con foco atrapado ──────────────────
   function abrirCajon() {
     var c = $("#cajon"); if (!c) return;
@@ -189,6 +211,8 @@
   document.addEventListener("click", function (e) {
     var t = e.target.closest ? e.target : null; if (!t) return;
     if (t.closest("[data-abrir-paleta]")) { e.preventDefault(); abrirPaleta(); return; }
+    if (t.closest("[data-abrir-ayudante]")) { e.preventDefault(); cerrarCajon(); abrirAyudante(); return; }
+    if (t.closest("[data-cerrar-ayudante]") || t === $("#ayudante")) { cerrarAyudante(); return; }
     if (t.closest("#abrir-cajon")) { e.preventDefault(); abrirCajon(); return; }
     if (t.closest("#cerrar-cajon")) { e.preventDefault(); cerrarCajon(); return; }
     var capa = $("#paleta");
@@ -200,9 +224,9 @@
   document.addEventListener("keydown", function (e) {
     var mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "k" || e.key === "K")) { e.preventDefault(); abrirPaleta(); return; }
-    if (mod && (e.key === "j" || e.key === "J")) { e.preventDefault(); window.location.href = "/guia"; return; }
-    if (e.key === "Escape") { cerrarPaleta(); cerrarCajon(); return; }
-    atrapar(e, $("#cajon"));
+    if (mod && (e.key === "j" || e.key === "J")) { e.preventDefault(); abrirAyudante(); return; }
+    if (e.key === "Escape") { cerrarPaleta(); cerrarCajon(); cerrarAyudante(); return; }
+    atrapar(e, $("#cajon")); atrapar(e, $("#ayudante"));
     var capa = $("#paleta");
     if (capa && !capa.hidden && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       var items = Array.prototype.slice.call(capa.querySelectorAll("#paleta-res a"));
@@ -219,7 +243,7 @@
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     var t = e.target, capa = $("#paleta"), cajon = $("#cajon");
     if (t.closest && t.closest("input,textarea,select,[contenteditable],dialog,audio,video")) return;
-    if ((capa && !capa.hidden) || (cajon && !cajon.hidden) || $("dialog[open]")) return;
+    if ((capa && !capa.hidden) || (cajon && !cajon.hidden) || $("#ayudante:not([hidden])") || $("dialog[open]")) return;
     var visible = function (x) { return x.offsetParent !== null; };
     var todos = function (sel) { return Array.prototype.filter.call(document.querySelectorAll(sel), visible); };
     if ((e.key === "n" || e.key === "N") && !e.repeat) {

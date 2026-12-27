@@ -8,6 +8,7 @@ import { descifrar } from "../seguridad/cripto";
 import { accionesPara, ejecutarAccion } from "../acciones/ejecutar";
 import { esSensible, nombreMcp, type Accion } from "../acciones/registro";
 import { buscarEnGuia } from "../ui/guia";
+import { explicarPantalla, rutaPermitida } from "../ui/mapa";
 import { MODELO_POR_DEFECTO } from "../bot/cerebro";
 import { decir, loQueVende } from "../nucleo/giro";
 import { anotarUso } from "../nucleo/ia";
@@ -32,7 +33,7 @@ import { anotarUso } from "../nucleo/ia";
 
 export interface LlamadaHerramienta {
   id: string;
-  nombre: "buscar_herramientas" | "usar_herramienta";
+  nombre: "buscar_herramientas" | "usar_herramienta" | "mostrar_boton";
   argumentos: Record<string, unknown>;
 }
 
@@ -52,7 +53,7 @@ export interface ResultadoHerramienta {
 export interface CerebroAgente {
   nombre: string;
   /** Una vuelta: con lo dicho hasta ahora y los resultados de la vuelta anterior. */
-  pensar(e: { sistema: string; historial: { autor: "persona" | "agente"; texto: string }[]; pasos: { paso: PasoCerebro; resultados: ResultadoHerramienta[] }[] }): Promise<PasoCerebro>;
+  pensar(e: { sistema: string; conBotones?: boolean; historial: { autor: "persona" | "agente"; texto: string }[]; pasos: { paso: PasoCerebro; resultados: ResultadoHerramienta[] }[] }): Promise<PasoCerebro>;
 }
 
 export const MAX_VUELTAS = 8;
@@ -99,7 +100,17 @@ function recortar(v: unknown, max = 6000): string {
   return s.length > max ? `${s.slice(0, max)}… (recortado)` : s;
 }
 
-async function correrHerramienta(ctx: Ctx, acciones: Accion[], ll: LlamadaHerramienta, emp?: Empresa): Promise<{ contenido: string; herramienta: string | null; resultado: unknown }> {
+export interface Enlace {
+  ruta: string;
+  texto: string;
+}
+
+async function correrHerramienta(ctx: Ctx, acciones: Accion[], ll: LlamadaHerramienta, emp?: Empresa): Promise<{ contenido: string; herramienta: string | null; resultado: unknown; enlace?: Enlace }> {
+  if (ll.nombre === "mostrar_boton" && emp) {
+    const ruta = rutaPermitida(String(ll.argumentos.ruta ?? ""), { rol: ctx.usuario.rol, empresa: emp, plataforma: ctx.empresa.plataforma });
+    if (!ruta) return { contenido: recortar({ ok: false, mensaje: "Esa pantalla no existe o su puesto no la abre. Use la ruta que devuelve guia_buscar." }), herramienta: null, resultado: { ok: false } };
+    return { contenido: recortar({ ok: true, mensaje: "El botón sale debajo de su respuesta." }), herramienta: null, resultado: { ok: true }, enlace: { ruta, texto: String(ll.argumentos.texto || "Llévame ahí").slice(0, 60) } };
+  }
   if (ll.nombre === "buscar_herramientas") {
     const r = buscarHerramientas(acciones, String(ll.argumentos.texto ?? ""), 8, emp);
     return { contenido: recortar(r.length ? r : { aviso: "No encontré herramientas con esas palabras. Pruebe con otras." }, 12000), herramienta: null, resultado: { encontradas: r.map((x) => x.nombre) } };
@@ -122,6 +133,7 @@ export function sistemaAgente(emp: Empresa, ctx: Ctx, acciones: Accion[]): strin
     "Hace el trabajo con herramientas del sistema: búsquelas con buscar_herramientas (le da sus datos) y córralas con usar_herramienta. Use solo lo que devuelven: nunca invente un monto, un precio, un cliente ni un número de documento.",
     "Lo marcado «queda por confirmar» no se hace solo: queda esperando a que Gerencia lo apruebe (en el panel o con un botón en Telegram). Cuando pase, dígalo claro.",
     "Si le falta un dato para hacer algo (a qué cliente, cuántos, qué artículo), pregúntelo en vez de suponer. Responda corto, en español de Panamá, sin markdown.",
+    "Si preguntan cómo o dónde se hace algo, o para qué sirve un botón, use guia_buscar o guia_pantalla y conteste con los pasos de verdad: nunca invente un botón ni un menú. Si tiene mostrar_boton, ponga el botón que lleva a esa pantalla. Si es algo que usted puede hacer con sus herramientas, ofrézcalo o hágalo si ya se lo pidieron.",
     `${loQueVende(emp.modo)} Hoy es ${hoyPanama(ctx.ahora)}. Módulos encendidos: ${emp.encendidos.map((m) => m.nombre).join(", ")}.`,
     `Herramientas que puede usar (nombre: qué hace):\n${catalogoTexto(acciones, emp)}`,
   ].join("\n\n");
@@ -180,6 +192,12 @@ const HERRAMIENTAS_CLAUDE: Anthropic.Beta.BetaToolUnion[] = [
   },
 ];
 
+const MOSTRAR_BOTON: Anthropic.Beta.BetaToolUnion = {
+  name: "mostrar_boton",
+  description: "Pone debajo de su respuesta un botón que lleva a la persona a una pantalla del sistema. La ruta sale de guia_buscar (p. ej. /facturas/nueva) o es la ficha de algo que encontró (p. ej. /facturas/fac_…).",
+  input_schema: { type: "object", properties: { ruta: { type: "string" }, texto: { type: "string", description: "Lo que dice el botón, corto (p. ej. «Llévame a facturar»)." } }, required: ["ruta", "texto"] },
+};
+
 export function cerebroClaude(llave: string, modelo: string): CerebroAgente {
   const client = new Anthropic({ apiKey: llave, maxRetries: 1, timeout: 60_000 });
   return {
@@ -203,7 +221,7 @@ export function cerebroClaude(llave: string, modelo: string): CerebroAgente {
         model: modelo,
         max_tokens: 8000,
         system: [{ type: "text", text: e.sistema, cache_control: { type: "ephemeral" } }],
-        tools: HERRAMIENTAS_CLAUDE,
+        tools: e.conBotones ? [...HERRAMIENTAS_CLAUDE, MOSTRAR_BOTON] : HERRAMIENTAS_CLAUDE,
         output_config: { effort: "medium" },
         messages: mensajes,
         ...(conRespaldo ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
@@ -213,7 +231,7 @@ export function cerebroClaude(llave: string, modelo: string): CerebroAgente {
       const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
       const llamadas: LlamadaHerramienta[] =
         r.stop_reason === "tool_use"
-          ? r.content.flatMap((b) => (b.type === "tool_use" && (b.name === "buscar_herramientas" || b.name === "usar_herramienta") ? [{ id: b.id, nombre: b.name, argumentos: (b.input ?? {}) as Record<string, unknown> }] : []))
+          ? r.content.flatMap((b) => (b.type === "tool_use" && (b.name === "buscar_herramientas" || b.name === "usar_herramienta" || b.name === "mostrar_boton") ? [{ id: b.id, nombre: b.name, argumentos: (b.input ?? {}) as Record<string, unknown> }] : []))
           : [];
       return { texto: texto || (llamadas.length ? "" : r.stop_reason === "max_tokens" ? "Se me acabó el espacio para responder; pídamelo por partes." : ""), llamadas, uso, crudo: r.content };
     },
@@ -234,12 +252,33 @@ export async function cerebroDeEmpresa(ctx: Ctx, emp: Empresa): Promise<CerebroA
   return cerebroSimulado(guia);
 }
 
+/** ¿Tiene llave de IA? Sin ella, el ayudante contesta con la Guía. */
+export const tieneCerebro = (emp: Empresa): boolean => {
+  const a = (emp.ajustes.bot ?? {}) as { proveedor?: string; llave?: string };
+  return a.proveedor === "anthropic" && !!a.llave;
+};
+
+/** Lo último que se habló en ese hilo, si es de esa persona. */
+export async function ultimoDelHilo(ctx: Ctx, hilo: string, limite = 12): Promise<{ autor: "persona" | "agente"; texto: string }[]> {
+  return (
+    await todos<{ autor: "persona" | "agente"; texto: string }>(
+      ctx.db,
+      "SELECT m.autor, m.texto FROM agente_mensajes m JOIN agente_hilos h ON h.id = m.hilo_id WHERE h.id = ? AND h.usuario_id = ? AND m.autor IN ('persona', 'agente') AND m.texto <> '' ORDER BY m.creado_en DESC LIMIT ?",
+      hilo,
+      ctx.usuario.id,
+      limite,
+    )
+  ).reverse();
+}
+
 // ── Una conversación ──────────────────────────────────────────────────────
 export interface RespuestaAgente {
   hilo_id: string;
   texto: string;
   herramientas: { nombre: string; resultado: unknown }[];
   por_confirmar: string[];
+  /** Botones «Llévame ahí» que puso el asistente (solo en el panel). */
+  enlaces: Enlace[];
 }
 
 async function guardar(ctx: Ctx, hilo: string, m: { autor: "persona" | "agente" | "herramienta"; texto?: string; herramienta?: string | null; argumentos?: unknown; resultado?: unknown }) {
@@ -253,7 +292,7 @@ async function guardar(ctx: Ctx, hilo: string, m: { autor: "persona" | "agente" 
  * Le habla al agente. `ctx` es el de la PERSONA (su usuario y su rol); aquí
  * se cambia el canal a «agente» para que lo sensible quede por confirmar.
  */
-export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: string; texto: string; canal?: "panel" | "telegram" }, cerebro?: CerebroAgente): Promise<RespuestaAgente> {
+export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: string; texto: string; canal?: "panel" | "telegram"; pantalla?: string }, cerebro?: CerebroAgente): Promise<RespuestaAgente> {
   const ctx: Ctx = { ...ctxPersona, canal: "agente" };
   let hilo = e.hilo_id ? await uno<{ id: string; usuario_id: string }>(ctx.db, "SELECT id, usuario_id FROM agente_hilos WHERE id = ?", e.hilo_id) : null;
   if (hilo && hilo.usuario_id !== ctx.usuario.id) hilo = null;
@@ -265,7 +304,10 @@ export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: st
       .run();
   }
   const historial = (await todos<{ autor: "persona" | "agente"; texto: string }>(ctx.db, "SELECT autor, texto FROM agente_mensajes WHERE hilo_id = ? AND autor IN ('persona', 'agente') AND texto <> '' ORDER BY creado_en DESC LIMIT 20", hiloId)).reverse();
-  historial.push({ autor: "persona", texto: e.texto });
+  const aqui = e.pantalla ? explicarPantalla(e.pantalla, { rol: ctx.usuario.rol, empresa: emp, plataforma: ctx.empresa.plataforma }) : null;
+  // Dónde está parada la persona va con su mensaje (no en las instrucciones, que se reusan) y no se guarda.
+  const donde = aqui ? `[Está en la pantalla «${aqui.nombre}» (${e.pantalla}): ${aqui.para}${aqui.botones.length ? ` Botones: ${aqui.botones.map((b) => b.letrero ?? b.titulo).join("; ")}.` : ""}]\n` : "";
+  historial.push({ autor: "persona", texto: donde + e.texto });
   await guardar(ctx, hiloId, { autor: "persona", texto: e.texto });
 
   const acciones = accionesPara(ctx, emp).filter((a) => a.modulo !== "agente");
@@ -274,11 +316,13 @@ export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: st
   const pasos: { paso: PasoCerebro; resultados: ResultadoHerramienta[] }[] = [];
   const usadas: RespuestaAgente["herramientas"] = [];
   const porConfirmar: string[] = [];
+  const enlaces: Enlace[] = [];
+  const conBotones = (e.canal ?? "panel") === "panel";
   let texto = "";
   for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta++) {
     let paso: PasoCerebro;
     try {
-      paso = await c.pensar({ sistema, historial, pasos });
+      paso = await c.pensar({ sistema, conBotones, historial, pasos });
     } catch (err) {
       texto = `No pude pensar la respuesta (${err instanceof Error ? err.message.slice(0, 120) : "error"}). Intente de nuevo en un momento.`;
       break;
@@ -294,10 +338,11 @@ export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: st
     for (const ll of paso.llamadas) {
       const r = await correrHerramienta({ ...ctx, ahora: Date.now() }, acciones, ll, emp);
       resultados.push({ id: ll.id, contenido: r.contenido });
+      if (r.enlace && !enlaces.some((x) => x.ruta === r.enlace!.ruta)) enlaces.push(r.enlace);
       if (r.herramienta) usadas.push({ nombre: r.herramienta, resultado: r.resultado });
       const cnf = (r.resultado as { por_confirmar?: string } | null)?.por_confirmar;
       if (cnf) porConfirmar.push(cnf);
-      await guardar(ctx, hiloId, { autor: "herramienta", herramienta: ll.nombre === "usar_herramienta" ? r.herramienta ?? String(ll.argumentos.nombre ?? "") : "buscar_herramientas", argumentos: ll.argumentos, resultado: r.resultado });
+      await guardar(ctx, hiloId, { autor: "herramienta", herramienta: ll.nombre === "usar_herramienta" ? r.herramienta ?? String(ll.argumentos.nombre ?? "") : ll.nombre, argumentos: ll.argumentos, resultado: r.resultado });
     }
     pasos.push({ paso, resultados });
     if (vuelta === MAX_VUELTAS - 1) texto = paso.texto || "Llegué al límite de pasos de una sola vez. Dígame si sigo.";
@@ -305,5 +350,5 @@ export async function conversar(ctxPersona: Ctx, emp: Empresa, e: { hilo_id?: st
   if (!texto) texto = "Listo.";
   await guardar(ctx, hiloId, { autor: "agente", texto });
   await ctx.db.prepare("UPDATE agente_hilos SET actualizado_en = ? WHERE id = ?").bind(Date.now(), hiloId).run();
-  return { hilo_id: hiloId, texto, herramientas: usadas, por_confirmar: porConfirmar };
+  return { hilo_id: hiloId, texto, herramientas: usadas, por_confirmar: porConfirmar, enlaces };
 }

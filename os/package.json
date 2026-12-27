@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "css:build": "tailwindcss -c tailwind.config.cjs -i src/ui/estilos.css -o public/os.css --minify",
-    "css:check": "node scripts/css-check.mjs",
+    "css:check": "node scripts/css-check.mjs && node scripts/mapa.mjs --check",
     "config": "node scripts/config.mjs",
     "config:check": "node scripts/config.mjs --check",
     "nueva-empresa": "node scripts/nueva-empresa.mjs",

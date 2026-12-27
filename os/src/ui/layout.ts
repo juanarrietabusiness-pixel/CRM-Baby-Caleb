@@ -144,7 +144,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
       </div>
       <div class="barra-der">
         <button type="button" class="buscador" data-abrir-paleta aria-label="Buscar en todo (Ctrl K)">${ico("search", 16)}<span class="txt">Buscar…</span><span class="tecla">Ctrl K</span></button>
-        <a class="btn btn-icono d-only" href="/guia" aria-label="Guía: ¿dónde se hace?" title="Guía">${ico("circle-help", 18)}</a>
+        <button type="button" class="btn btn-ayuda" data-abrir-ayudante aria-haspopup="dialog" aria-label="Ayuda" title="Ayuda (Ctrl J)">${ico("circle-help", 18)}<span class="d-only">Ayuda</span></button>
         <details class="d-only" style="position:relative">
           <summary class="avatar" style="cursor:pointer;list-style:none" aria-label="Mi cuenta">${iniciales(marco.usuario.nombre)}</summary>
           <div class="tarjeta" style="position:absolute;right:0;top:46px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:2px">
@@ -185,6 +185,12 @@ ${barraInferior(marco, p)}
     <input type="search" id="paleta-q" name="q" placeholder="${decir(e.modo, "Buscar contactos, productos, tareas… o «¿cómo…?»")}" autocomplete="off" aria-label="Buscar en todo"
       hx-get="/buscar" hx-trigger="input changed delay:150ms, paleta-abierta" hx-target="#paleta-res" hx-boost="false">
     <div class="paleta-res" id="paleta-res" role="listbox"></div>
+  </div>
+</div>
+<div class="capa capa-lado" id="ayudante" hidden>
+  <div class="ayudante" role="dialog" aria-modal="true" aria-label="Ayuda">
+    <div class="ayuda-cabeza">${ico("circle-help", 18)}<h2>Ayuda</h2><button type="button" class="btn btn-icono" data-cerrar-ayudante aria-label="Cerrar">${ico("x", 18)}</button></div>
+    <div id="ayudante-res"></div>
   </div>
 </div>
 <div id="modal-root"></div>
