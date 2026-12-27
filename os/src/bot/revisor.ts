@@ -17,6 +17,10 @@ export interface Revision {
 export interface Contexto {
   /** Montos (en centavos) que el bot leyó de las tablas en este turno. */
   montosPermitidos: Set<number>;
+  /** Montos que calculó el código (una cotización) o que ya están en la cuenta del cliente. */
+  montosSeguros?: Set<number>;
+  /** Rebajas: hasta cuánto deja el dueño (0: ninguna) y los porcentajes que él mismo publicó en su conocimiento. */
+  descuentos?: { tope: number; publicados: Set<number> };
   trato: "usted" | "tu";
   /** El catálogo que el bot tuvo delante: para comprobar sumas y que cada precio sea del suyo. */
   articulos?: PrecioCatalogo[];
@@ -31,9 +35,26 @@ const REGLAS: [RegExp, string][] = [
   [/\b(pago|transferencia|abono|dep[oó]sito)\b[^.]{0,30}\b(confirmad|recibid|validad|aprobad|acreditad)/i, "Confirma un pago (eso lo valida una persona)."],
   [/\b(su|tu|el) (pedido|orden|paquete)\b[^.]{0,25}\b(enviad|despachad|en camino|sali[oó]|entregad)/i, "Da por hecho un envío que el bot no puede ver."],
   [/\b(le|te) (llega|llegar[aá]|entregamos|lo entregamos)\b[^.]{0,15}\b(hoy|mañana|manana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|en \d+)/i, "Promete una fecha de entrega."],
-  [/\b(le|te) (doy|hago|dejo|damos|hacemos|podemos dar|podemos hacer|regalo)\b[^.]{0,20}\b(descuento|rebaja|precio especial|gratis)/i, "Ofrece un descuento (eso lo decide una vendedora)."],
   [/\b(anul[eé]|cancel[eé]|modifiqu[eé]|cambi[eé]) (su|tu) (factura|pedido|orden|cotizaci[oó]n)/i, "Dice que cambió un documento."],
 ];
+
+const OFRECE_REBAJA = /\b(le|te) (doy|hago|dejo|damos|hacemos|podemos dar|podemos hacer|regalo)\b[^.]{0,20}\b(descuento|rebaja|precio especial|gratis)/i;
+const REBAJA = "Ofrece una rebaja que el dueño no autorizó.";
+/** «10 % de descuento», «una rebaja del 15%». */
+const DESCUENTOS = /(\d{1,3}(?:[.,]\d+)?)\s?(?:%|por ciento)[^.%]{0,25}\b(?:descuento|rebaja|menos|off)\b|\b(?:descuento|rebaja|promoci[oó]n)[^.%]{0,25}?(\d{1,3}(?:[.,]\d+)?)\s?(?:%|por ciento)/gi;
+
+/** Los porcentajes que aparecen en un texto. */
+export function porcentajesEn(texto: string): Set<number> {
+  return new Set([...texto.matchAll(/(\d{1,3}(?:[.,]\d+)?)\s?(?:%|por ciento)/g)].map((m) => Number(m[1]!.replace(",", "."))));
+}
+
+function rebajaDeMas(texto: string, d: { tope: number; publicados: Set<number> }): boolean {
+  for (const m of texto.matchAll(DESCUENTOS)) {
+    const n = Number((m[1] ?? m[2])!.replace(",", "."));
+    if (n > d.tope && !d.publicados.has(n)) return true;
+  }
+  return d.tope === 0 && d.publicados.size === 0 && OFRECE_REBAJA.test(texto);
+}
 
 const TUTEO = /\b(t[uú] (pedido|compra|pago|n[uú]mero|direcci[oó]n)|tienes|quieres|puedes|necesitas|te (puedo|ayudo|env[ií]o|escribo|confirmo|comento)|cont[aá]ctanos|escr[ií]benos|av[ií]same|dime)\b/i;
 
@@ -137,6 +158,7 @@ function malDicho(texto: string, m: MontoEnTexto, todos: MontoEnTexto[], ctx: Co
   const monto = (m.centavos / 100).toFixed(2);
   const { antes, despues } = alrededor(texto, m);
   const articulos = ctx.articulos ?? [];
+  if (ctx.montosSeguros?.has(m.centavos)) return null;
   // «No le puedo confirmar $99», «Ventas Rápidas no cuesta $99»: lo está negando. («No, cuesta $99» no entra.)
   if (cliente.has(m.centavos) && NEGADO.test(antes)) return null;
   // «Full Ventas cuesta $700»: el monto existe en el catálogo, pero es de otro servicio.
@@ -214,6 +236,7 @@ export function limpiarTrato(texto: string): string {
 export function revisarRespuesta(texto: string, ctx: Contexto): Revision {
   const motivos: string[] = [];
   for (const [re, m] of REGLAS) if (re.test(texto) && !motivos.includes(m)) motivos.push(m);
+  if (rebajaDeMas(texto, ctx.descuentos ?? { tope: 0, publicados: new Set() })) motivos.push(REBAJA);
   const montos = montosConLugar(texto);
   const cliente = cifrasDelCliente(ctx.textosCliente ?? []);
   for (const m of montos) {

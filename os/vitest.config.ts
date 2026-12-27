@@ -51,6 +51,8 @@ export default defineConfig(async () => {
     },
     plugins: [
       cloudflareTest({
+        // Nada de la nube en las pruebas: la IA de Cloudflare no se llama.
+        remoteBindings: false,
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
           bindings: {

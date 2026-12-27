@@ -48,7 +48,7 @@ describe("cada negocio ve solo lo suyo", () => {
     for (const m of modulosDe("ambos")) if (!m.fijo) await hacer(ctx, "modulos.cambiar", { modulo: m.id, encendido: true });
     const nav = navegadorAgencia();
     await nav.entrar(admin);
-    const rutas = ["/", "/articulos", "/articulos/nuevo", "/ventas", "/ventas/nueva", "/facturas", "/facturas/nueva", "/facturas/repetir", "/cobros", "/contactos", "/contactos/nuevo", "/gastos/nuevo", "/conversaciones", "/conocimiento", "/conocimiento/nueva", "/conocimiento/reglas", "/conocimiento/banco", "/ajustes?app=articulos", "/ajustes?app=ventas", "/ajustes/conexiones", "/ajustes", "/ajustes/por-confirmar", "/guia", "/web", "/web/ajustes", "/marketing", "/estadisticas", "/dinero", "/contabilidad", "/contabilidad/cuentas", "/agente", "/oportunidades", "/buscar?q=crear"];
+    const rutas = ["/", "/articulos", "/articulos/nuevo", "/ventas", "/ventas/nueva", "/facturas", "/facturas/nueva", "/facturas/repetir", "/cobros", "/contactos", "/contactos/nuevo", "/gastos/nuevo", "/conversaciones", "/bot", "/conocimiento", "/conocimiento/nueva", "/conocimiento/reglas", "/conocimiento/banco", "/ajustes?app=articulos", "/ajustes?app=ventas", "/ajustes/conexiones", "/ajustes", "/ajustes/por-confirmar", "/guia", "/web", "/web/ajustes", "/marketing", "/estadisticas", "/dinero", "/contabilidad", "/contabilidad/cuentas", "/agente", "/oportunidades", "/buscar?q=crear"];
     const fallas: string[] = [];
     for (const modo of ["productos", "servicios"] as const) {
       expect((await hacer(ctx, "empresa.cambiar_modo", { modo })).ok).toBe(true);

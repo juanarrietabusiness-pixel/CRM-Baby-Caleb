@@ -16,5 +16,7 @@ export interface Env {
   PUENTE_WA?: Fetcher;
   /** La clave compartida con el puente. La pone su workflow; nadie la escribe. */
   PUENTE_WA_CLAVE?: string;
+  /** La IA de Cloudflare: solo para escribir lo que dicen las notas de voz. */
+  AI?: { run(modelo: string, entrada: Record<string, unknown>): Promise<unknown> };
   [binding: string]: unknown;
 }

@@ -7,6 +7,7 @@ import { ejecutarAccion } from "../acciones/ejecutar";
 import { despacharAvisosTelegram, renovarTelegram } from "../acciones/conexiones";
 import type { Canal } from "../canales/conectores";
 import { todos } from "../nucleo/db";
+import { contestarLoQueQuedo, darSeguimiento } from "./motor";
 import { asentarPendientes } from "../contabilidad/motor";
 import { enviarEventosMeta } from "../web/meta";
 import { enviarTandasCampanas } from "../acciones/marketing";
@@ -60,6 +61,10 @@ export async function tareasDeCadaHora(env: Env, reg: EmpresaRegistrada, ahora: 
   if (!e.instalada) return { enviados: 0, fallidos: 0 };
   const host = reg.hosts[0];
   const ctx: Ctx = { env, empresa: reg, db, r2, usuario: SISTEMA, canal: "sistema", ahora, ...(host ? { origen: `https://${host}` } : {}) };
+  if (moduloEncendido(e, "crm")) {
+    await contestarLoQueQuedo(ctx, e).catch((err) => console.warn(`sin contestar ${reg.slug}: ${String(err)}`));
+    await darSeguimiento(ctx, e).catch((err) => console.warn(`seguimiento ${reg.slug}: ${String(err)}`));
+  }
   const r = await enviarTandasCampanas(ctx, e);
   // La primera pasada del día (8:41 a. m. en Panamá): los recordatorios de lo vencido, listos para que una persona los apruebe.
   if (new Date(ahora).getUTCHours() === 13 && moduloEncendido(e, "facturacion")) {

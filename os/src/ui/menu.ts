@@ -41,7 +41,7 @@ export const NO_VE: Record<Rol, readonly string[]> = {
 
 /** Pantallas sueltas que ese puesto no puede abrir dentro de un módulo que sí ve (las recorre una prueba). */
 const NO_ABRE: Partial<Record<Rol, readonly string[]>> = {
-  vendedor: ["/web/meta", "/web/ajustes", "/marketing/campanas/nueva", "/marketing/correo", "/agente/registro", "/agente/consumo"],
+  vendedor: ["/bot", "/web/meta", "/web/ajustes", "/marketing/campanas/nueva", "/marketing/correo", "/agente/registro", "/agente/consumo"],
   caja: ["/contabilidad", "/contabilidad/impuestos", "/contabilidad/asientos", "/contabilidad/cuentas", "/agente/registro", "/agente/consumo"],
   contador: ["/facturas/recordar", "/facturas/repetir", "/compras/nueva", "/agente/registro", "/agente/consumo"],
 };
