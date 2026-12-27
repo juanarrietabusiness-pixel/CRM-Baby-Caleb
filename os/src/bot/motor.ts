@@ -1,6 +1,6 @@
 import type { Ctx } from "../nucleo/contexto";
 import type { Empresa } from "../nucleo/empresa";
-import { moduloEncendido } from "../nucleo/empresa";
+import { enPausa, moduloEncendido } from "../nucleo/empresa";
 import { id, todos, uno } from "../nucleo/db";
 import { impuestoDe } from "../nucleo/dinero";
 import { normalizarCelular } from "../nucleo/formatos";
@@ -379,6 +379,7 @@ async function porQueCalla(ctx: Ctx, e: Empresa, canal: Canal, conv: Conversacio
   const calla =
     !moduloEncendido(e, "crm") ? "El módulo de conversaciones está apagado."
     : !canal.bot_activo ? "El bot está apagado en este canal."
+    : enPausa(e) ? "El servicio está en pausa."
     : frenoPuesto(e) ? "Freno de emergencia puesto."
     : exento ? exento
     : conv.atiende === "persona" ? "La atiende una persona."
@@ -578,7 +579,7 @@ const HORAS_META = 23;
  */
 export async function darSeguimiento(ctx: Ctx, e: Empresa): Promise<number> {
   const v = ajustesVenta(e);
-  if (!v.seguimiento.activo || !moduloEncendido(e, "crm") || frenoPuesto(e) || !abierto(v.horario, ctx.ahora)) return 0;
+  if (!v.seguimiento.activo || !moduloEncendido(e, "crm") || enPausa(e) || frenoPuesto(e) || !abierto(v.horario, ctx.ahora)) return 0;
   const h = 3600_000;
   const filas = await todos<Conversacion & { seguimientos: number; tipo: string }>(
     ctx.db,

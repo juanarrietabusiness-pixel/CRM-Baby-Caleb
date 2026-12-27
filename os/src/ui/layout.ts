@@ -169,6 +169,8 @@ ${estiloAcento(acento)}
       </div>
     </header>
     <main class="contenido${p.lleno ? " lleno" : ""}" id="contenido" tabindex="-1">
+      ${!marco.plataforma && (e.servicio === "suspendido" || (e.servicio === "por_pagar" && ["gerencia", "administrador"].includes(marco.usuario.rol)))
+        ? h`<div class="aviso ${e.servicio === "suspendido" ? "aviso-bad" : "aviso-warn"}" role="status">${ico("triangle-alert", 18)}<span>${e.servicio_texto} ${e.servicio_enlace ? h`<a href="${e.servicio_enlace}" target="_blank" rel="noopener" hx-boost="false">Ver la factura</a> · ` : ""}<a href="/soporte">Escribir a soporte</a></span></div>` : ""}
       ${marco.aviso ? h`<div class="aviso ${marco.aviso.tipo === "ok" ? "aviso-ok" : "aviso-bad"}" role="status">${ico(marco.aviso.tipo === "ok" ? "circle-check" : "triangle-alert", 18)}<span>${marco.aviso.texto}</span></div>` : ""}
       ${p.cuerpo}
     </main>

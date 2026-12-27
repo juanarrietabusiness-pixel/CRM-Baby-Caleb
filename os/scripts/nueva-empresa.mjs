@@ -22,6 +22,8 @@ const SLUG = /^[a-z][a-z0-9-]{1,30}$/;
 const RESERVADOS = new Set(["www", "api", "mcp", "admin", "app", "mail", "e", "calendario"]);
 
 function codigoInstalacion(nombreD1, slug) {
+  // El registro de GitHub Actions es público: ahí el código lo vería cualquiera y podría quedarse con el negocio.
+  if (process.env.GITHUB_ACTIONS) return console.log("El enlace para crear la cuenta se saca en el panel de la agencia: Mis clientes del sistema.");
   const codigo = randomBytes(18).toString("base64url");
   const hash = createHash("sha256").update(codigo).digest("hex");
   const vence = Date.now() + 72 * 3600_000;

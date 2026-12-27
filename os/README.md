@@ -85,12 +85,14 @@ migra (primero la empresa `prueba`, la canaria), despliega y comprueba que respo
 
 ## Una empresa nueva (paquete de copia)
 
-Desde GitHub: **Actions › OS · Nueva empresa › Run workflow**, con el identificador
-(por ejemplo `feria-del-lente`). El workflow:
+Desde el panel de la agencia: **Mis clientes del sistema › Nuevo negocio** (la primera vez pide
+una llave de GitHub con permiso «Actions: Read and write» en este repositorio). Por debajo corre
+el workflow **OS · Nueva empresa**, que también se puede disparar a mano desde Actions:
 
 1. crea la base D1 y el bucket R2 de esa empresa, vacíos;
 2. la agrega a `empresas.json` y despliega;
-3. deja en el resumen del job un **código de instalación** (sirve una vez y vence en 72 horas).
+3. al terminar, el panel ofrece **Enlace para su cuenta** (sirve una vez y vence en 72 horas). El código
+   no se escribe en GitHub: su registro es público.
 
 Cada empresa vive en su propio dominio, **`<empresa>crm.juancitoads.com`** (por ejemplo
 `agenciacrm.juancitoads.com`). Sale de `hosts` en `empresas.json`, y el despliegue lo pone
