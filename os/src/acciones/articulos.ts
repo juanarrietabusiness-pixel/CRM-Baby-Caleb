@@ -5,6 +5,7 @@ import { id, todos, uno } from "../nucleo/db";
 import { diferencias, sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
 import { aCentavos, formatoDinero } from "../nucleo/dinero";
+import { ajustesFacturacion } from "./sistema";
 import { NUMERO_TOMADO, subirContador } from "../nucleo/secuencias";
 import type { Ctx } from "../nucleo/contexto";
 import type { Empresa } from "../nucleo/empresa";
@@ -157,7 +158,7 @@ export const accionesArticulos = [
         descripcion: e.descripcion ?? "",
         precio: e.precio,
         costo: e.costo ?? 0,
-        impuesto: e.impuesto ?? "itbms7",
+        impuesto: e.impuesto ?? ajustesFacturacion(emp).impuesto,
         lleva_inventario: esServicio ? 0 : e.lleva_inventario === false ? 0 : 1,
         unidad: e.unidad ?? (esServicio ? "servicio" : "unidad"),
         codigo_barras: e.codigo_barras || null,

@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import type { App, C } from "./comun";
 import { marcado, avisar, correrAccion, datosDe, formulario, html, ir, rutaSegura, textoError, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
-import { pagina } from "../ui/layout";
-import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
+import { pagina, paginaSuelta } from "../ui/layout";
+import { aviso, campo, casilla, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
 import { modulosDe } from "../nucleo/modulos";
 import type { VistaModo } from "../acciones/empresa";
 import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
@@ -18,7 +18,8 @@ import { guardarLogo } from "./inicio";
 import { paletaGuardada } from "../acciones/marca";
 import { paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
 import { apoyoLogo, coloresDelLogo } from "../ui/marca";
-import { confirmarSecreto, pantallaActivar2fa, secretoEnEspera } from "./acceso";
+import { codigosQueQuedan, nuevosCodigos } from "../seguridad/respaldo";
+import { cajaCodigos, confirmarSecreto, pantallaActivar2fa, secretoEnEspera } from "./acceso";
 import type { FilaUsuario, PorConfirmar } from "../acciones/administracion";
 import type { FilaBitacora } from "../nucleo/bitacora";
 import type { InfoRespaldo } from "../plataforma/respaldos";
@@ -168,6 +169,9 @@ function ultimoDiaMesPasado(): string {
   return d.toISOString().slice(0, 10);
 }
 
+export const IMPUESTO_DEFECTO: [string, string][] = [["itbms7", "ITBMS 7 %"], ["exento", "Sin ITBMS (exento)"], ["itbms10", "ITBMS 10 %"], ["itbms15", "ITBMS 15 %"]];
+export const MONEDAS: [string, string][] = [["USD", "$ (dólares)"], ["PAB", "B/. (balboas)"]];
+
 /** Los ajustes propios de cada app, debajo de su interruptor. */
 function ajustesDeApp(id: string, e: Empresa): Html {
   if (id === "ventas") {
@@ -185,11 +189,14 @@ function ajustesDeApp(id: string, e: Empresa): Html {
       <form method="post" action="/ajustes/facturacion" class="form">
         ${campo({ nombre: "dias_credito", etiqueta: "Días para pagar (por defecto)", valor: String(a.dias_credito), inputmode: "numeric" })}
         ${campo({ nombre: "datos_pago", etiqueta: "Cómo le pagan (sale en cada factura)", valor: a.datos_pago, tipo: "textarea", ancho: true, placeholder: "Banco, tipo y número de cuenta, a nombre de…, Yappy…" })}
+        ${selector({ nombre: "impuesto", etiqueta: "Lo que vende lleva", opciones: IMPUESTO_DEFECTO, valor: a.impuesto, ayuda: "Lo que ya creó no cambia; vale para lo nuevo." })}
+        ${selector({ nombre: "moneda", etiqueta: "El dinero se escribe", opciones: MONEDAS, valor: e.moneda, ayuda: "En sus facturas y cotizaciones. Un dólar y un balboa valen lo mismo." })}
         ${campo({ nombre: "pie", etiqueta: "Pie de la factura", valor: a.pie, tipo: "textarea", ancho: true })}
         <div class="ancho">${interruptor({ nombre: "recordar", marcado: a.recordar, etiqueta: "Prepararme cada mañana los recordatorios de lo vencido (no sale nada sin su aprobación)" })}</div>
         ${campo({ nombre: "recordar_cada", etiqueta: "Volver a recordarle al mismo cliente cada (días)", valor: String(a.recordar_cada), inputmode: "numeric" })}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
+      <p><a class="btn" href="/ajustes/numeracion">${ico("list-ordered", 16)} En qué número va</a></p>
       <p class="ayuda-texto">Sin CUFE de la DGI, cada documento sale como <b>comprobante</b>, con su número sin huecos. <a href="/ajustes/factura-electronica">Factura electrónica (Factura Fácil o The Factory HKA)</a>.</p>
     </section>`;
   }
@@ -205,7 +212,8 @@ ajustes.post("/ajustes/ventas", async (c) => {
 
 ajustes.post("/ajustes/facturacion", async (c) => {
   const b = await formulario(c);
-  const r = await correrAccion(c, "facturacion.ajustes", { dias_credito: Number(txt(b, "dias_credito")), datos_pago: txt(b, "datos_pago") ?? "", pie: txt(b, "pie") ?? "", recordar: marcado(b, "recordar"), ...(Number(txt(b, "recordar_cada")) ? { recordar_cada: Number(txt(b, "recordar_cada")) } : {}) });
+  const r = await correrAccion(c, "facturacion.ajustes", { dias_credito: Number(txt(b, "dias_credito")), datos_pago: txt(b, "datos_pago") ?? "", pie: txt(b, "pie") ?? "", ...(txt(b, "impuesto") ? { impuesto: txt(b, "impuesto") } : {}), recordar: marcado(b, "recordar"), ...(Number(txt(b, "recordar_cada")) ? { recordar_cada: Number(txt(b, "recordar_cada")) } : {}) });
+  if (r.ok && txt(b, "moneda") && txt(b, "moneda") !== c.get("marco").empresa.moneda) await correrAccion(c, "empresa.actualizar", { moneda: txt(b, "moneda") });
   avisar(c, r.ok ? "Ajustes de facturación guardados." : r.mensaje, r.ok ? "ok" : "bad");
   return ir(c, "/ajustes?app=facturacion");
 });
@@ -348,11 +356,59 @@ ajustes.get("/ajustes/usuarios", async (c) => {
         }</td>
         <td data-label="2 pasos">${u.rol === "agente" ? h`<span class="apagado">—</span>` : u.totp_activo ? insignia("Activa", "ok") : insignia("Sin activar", "warn")}</td>
         <td data-label="Último ingreso">${cuando(u.ultimo_acceso)}</td>
-        ${esAdmin ? h`<td data-label="">${u.id !== marco.usuario.id ? h`<form method="post" action="/ajustes/usuarios/${u.id}/activar"><input type="hidden" name="activo" value="${u.activo ? "0" : "1"}"><button class="btn">${u.activo ? "Desactivar" : "Reactivar"}</button></form>` : h`<span class="apagado">Usted</span>`}</td>` : ""}
+        ${esAdmin ? h`<td data-label="">${u.id !== marco.usuario.id ? h`<form method="post" action="/ajustes/usuarios/${u.id}/activar"><input type="hidden" name="activo" value="${u.activo ? "0" : "1"}"><button class="btn">${u.activo ? "Desactivar" : "Reactivar"}</button></form>${u.activo && u.rol !== "agente" ? h`<a class="btn" href="/ajustes/usuarios/${u.id}/restablecer">Restablecer acceso</a>` : ""}` : h`<span class="apagado">Usted</span>`}</td>` : ""}
       </tr>`,
     )}</tbody></table></div>`;
   const cuerpo = h`${nuevo}${tabla}<p class="ayuda-texto">Los cambios de puesto y los usuarios nuevos pedidos por MCP quedan «por confirmar» hasta que alguien los apruebe.</p>`;
   return html(c, pagina(marco, { titulo: "Usuarios", activo: "ajustes", ruta: "/ajustes/usuarios", migas: MIGAS("Usuarios"), cuerpo }));
+});
+
+ajustes.get("/ajustes/usuarios/:id/restablecer", async (c) => {
+  exigirRol(c, ["administrador"]);
+  const us = datosDe<FilaUsuario[]>(await correrAccion(c, "usuarios.listar", {})) ?? [];
+  const u = us.find((x) => x.id === c.req.param("id"));
+  if (!u) return c.redirect("/ajustes/usuarios", 302);
+  return html(c, pagina(c.get("marco"), { titulo: "Restablecer acceso", activo: "ajustes", ruta: "/ajustes/usuarios", migas: MIGAS("Restablecer acceso"), cuerpo: h`<section class="tarjeta" style="max-width:560px;display:flex;flex-direction:column;gap:12px">
+    <p><b>${u.nombre}</b> · ${u.correo}</p>
+    <p class="ayuda-texto">Se cierran sus sesiones y se le pone una contraseña temporal que cambia al entrar.</p>
+    <form method="post" action="/ajustes/usuarios/${u.id}/restablecer" style="display:flex;flex-direction:column;gap:14px">
+      ${u.totp_activo ? casilla({ nombre: "dosfa", etiqueta: "También perdió el teléfono: quitarle la verificación en dos pasos", ayuda: "La vuelve a activar en su teléfono nuevo." }) : ""}
+      <div class="acciones"><button class="btn btn-primario">${ico("key-round", 16)} Restablecer</button><a class="btn" href="/ajustes/usuarios">Cancelar</a></div></form></section>` }));
+});
+
+ajustes.post("/ajustes/usuarios/:id/restablecer", async (c) => {
+  const r = await correrAccion(c, "usuarios.restablecer", { id: c.req.param("id"), dosfa: marcado(await formulario(c), "dosfa") });
+  const d = datosDe<{ nombre: string; correo: string; clave_temporal: string; dosfa_quitada: boolean }>(r);
+  if (!d) { avisar(c, r.ok ? "No se pudo." : r.mensaje, "bad"); return ir(c, "/ajustes/usuarios"); }
+  c.header("Cache-Control", "no-store");
+  return html(c, pagina(c.get("marco"), { titulo: "Acceso restablecido", activo: "ajustes", ruta: "/ajustes/usuarios", migas: MIGAS("Acceso restablecido"), cuerpo: h`<section class="tarjeta" style="max-width:560px;display:flex;flex-direction:column;gap:12px">
+    <p>Contraseña temporal de <b>${d.nombre}</b> (se ve <b>una sola vez</b>; pásela en persona o por un canal privado):</p>
+    <code class="codigo" id="clave-temporal">${d.clave_temporal}</code>
+    <p class="ayuda-texto">Entra con ${d.correo}. Al entrar pone la suya${d.dosfa_quitada ? " y, si su puesto lo pide, activa la verificación en su teléfono nuevo" : ""}.</p>
+    <div class="acciones"><button type="button" class="btn" data-copiar="#clave-temporal">${ico("copy", 16)} Copiarla</button><a class="btn btn-primario" href="/ajustes/usuarios">Listo</a></div></section>` }));
+});
+
+// ── Numeración ───────────────────────────────────────────────────────────
+const SERIES: Record<string, string> = { factura: "Facturas", cobro: "Recibos de pago", venta: "Cotizaciones y pedidos", nota_credito: "Notas de crédito" };
+ajustes.get("/ajustes/numeracion", async (c) => {
+  exigirRol(c, ["gerencia", "administrador"]);
+  const r = await correrAccion(c, "facturacion.numeracion", {});
+  const d = datosDe<{ series: { serie: string; prefijo: string; siguiente: number; proximo: string }[] }>(r);
+  if (!d) { avisar(c, r.ok ? "" : r.mensaje, "bad"); return ir(c, "/ajustes"); }
+  return html(c, pagina(c.get("marco"), { titulo: "En qué número va", activo: "ajustes", ruta: "/ajustes", migas: MIGAS("Numeración"), cuerpo: h`
+    <p class="ayuda-texto">¿Ya facturaba antes? Ponga el número en que sigue, antes de emitir el primero aquí. Después corre solo, sin saltos.</p>
+    ${Object.keys(SERIES).map((k) => d.series.find((x) => x.serie === k)!).filter(Boolean).map((s) => h`<section class="tarjeta"><div class="tarjeta-titulo">${SERIES[s.serie]} <span class="apagado" style="font-weight:400">· el próximo es <span class="mono">${s.proximo}</span></span></div>
+      <form method="post" action="/ajustes/numeracion" class="form"><input type="hidden" name="serie" value="${s.serie}">
+        ${campo({ nombre: `prefijo`, id: `prefijo-${s.serie}`, etiqueta: "Prefijo", valor: s.prefijo })}
+        ${campo({ nombre: `siguiente`, id: `siguiente-${s.serie}`, etiqueta: "Sigue en el número", valor: String(s.siguiente), inputmode: "numeric", requerido: true })}
+        <div class="ancho acciones"><button class="btn">${ico("save", 16)} Guardar</button></div></form></section>`)}` }));
+});
+
+ajustes.post("/ajustes/numeracion", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "facturacion.numeracion", { serie: txt(b, "serie"), prefijo: txt(b, "prefijo") ?? "", siguiente: Number(txt(b, "siguiente")) });
+  avisar(c, r.ok ? "Numeración guardada." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/ajustes/numeracion");
 });
 
 ajustes.post("/ajustes/usuarios", async (c) => {
@@ -365,7 +421,7 @@ ajustes.post("/ajustes/usuarios", async (c) => {
     ${aviso(`${d.nombre} quedó creado.`, "ok")}
     ${d.clave_temporal ? h`<p>Contraseña temporal (se ve <b>una sola vez</b>; pásela en persona o por un canal privado):</p>
       <code class="mono" style="font-size:18px;background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--line);word-break:break-all">${d.clave_temporal}</code>
-      <p class="ayuda-texto">Entra con ${d.correo}. Al entrar, que la cambie en Mi cuenta. Si es Gerencia o Administración, se le pedirá activar la verificación en dos pasos.</p>` : h`<p class="ayuda-texto">Es un agente: no tiene contraseña. Créele una llave en Mi cuenta y llaves (como administrador puede crearla para su cuenta).</p>`}
+      <p class="ayuda-texto">Entra con ${d.correo}. Al entrar pone la suya. Si es Gerencia o Administración, se le pedirá activar la verificación en dos pasos.</p>` : h`<p class="ayuda-texto">Es un agente: no tiene contraseña. Créele una llave en Mi cuenta y llaves (como administrador puede crearla para su cuenta).</p>`}
     <a class="btn btn-primario" href="/ajustes/usuarios">Listo</a>
   </section>`;
   return html(c, pagina(marco, { titulo: "Usuario creado", activo: "ajustes", ruta: "/ajustes/usuarios", migas: MIGAS("Usuarios"), cuerpo }));
@@ -392,6 +448,7 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
   const u = marco.usuario;
   const db = c.get("db");
   const fila = await db.prepare("SELECT totp_activo, telegram_chat_id FROM usuarios WHERE id = ?").bind(u.id).first<{ totp_activo: number; telegram_chat_id: string | null }>();
+  const quedan = fila?.totp_activo ? await codigosQueQuedan(db, u.id) : 0;
   const llaves = datosDe<FilaLlave[]>(await correrAccion(c, "llaves.listar", {})) ?? [];
   const equipos = datosDe<{ id: string; nombre: string; usado_en: number; vence_en: number }[]>(await correrAccion(c, "cuenta.equipos", {})) ?? [];
   const esAdmin = u.rol === "administrador";
@@ -400,7 +457,9 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
     <section class="tarjeta"><div class="tarjeta-titulo">${ico("user", 18)} ${u.nombre}</div>
       <p class="ayuda-texto">${u.correo} · ${NOMBRE_ROL[u.rol]}</p></section>
     <section class="tarjeta" aria-labelledby="t-2fa"><div class="tarjeta-titulo" id="t-2fa">${ico("shield-check", 18)} Verificación en dos pasos</div>
-      ${fila?.totp_activo ? h`<p>${insignia("Activa", "ok")} Al entrar se le pide el código de su app.</p>` : h`<p class="ayuda-texto">Además de la contraseña, un código de 6 dígitos del teléfono.</p><a class="btn btn-primario" href="/ajustes/cuenta/2fa">Activarla</a>`}
+      ${fila?.totp_activo ? h`<p>${insignia("Activa", "ok")} Al entrar se le pide el código de su app.</p>
+        <p class="ayuda-texto">${quedan ? `Le quedan ${quedan} código${quedan === 1 ? "" : "s"} de respaldo para entrar sin el teléfono.` : "No tiene códigos de respaldo: si pierde el teléfono, no podría entrar."}</p>
+        <form method="post" action="/ajustes/cuenta/codigos" style="margin:10px 0"><button class="btn ${quedan ? "" : "btn-primario"}">${ico("key-round", 16)} Hacer códigos ${quedan ? "nuevos" : "de respaldo"}</button></form>` : h`<p class="ayuda-texto">Además de la contraseña, un código de 6 dígitos del teléfono.</p><a class="btn btn-primario" href="/ajustes/cuenta/2fa">Activarla</a>`}
       ${equipos.length ? h`<p class="etiqueta-sec" style="margin-top:14px">Equipos recordados</p><div class="pila">${equipos.map((q) => h`<div class="ficha-mini" style="flex-direction:row;align-items:center;gap:10px">${ico("smartphone", 18)}<span style="flex:1"><b>${q.nombre}</b><br><span class="ayuda-texto" style="font-size:12px">Usado ${cuando(q.usado_en)} · no pide el código hasta ${cuando(q.vence_en)}</span></span>
         <form method="post" action="/ajustes/cuenta/equipos/olvidar"><input type="hidden" name="id" value="${q.id}"><button class="btn">Olvidar</button></form></div>`)}</div>
         <form method="post" action="/ajustes/cuenta/equipos/olvidar" style="margin-top:8px"><button class="btn btn-peligro">Olvidar todos</button></form>` : fila?.totp_activo ? h`<p class="ayuda-texto">Al escribir el código puede marcar «Recordar este equipo 30 días».</p>` : ""}
@@ -440,6 +499,34 @@ async function pantallaCuenta(c: C, extra?: Html): Promise<Html> {
 }
 
 ajustes.get("/ajustes/cuenta", async (c) => html(c, await pantallaCuenta(c)));
+
+const paginaCodigos = (c: C, codigos: string[]) => {
+  c.header("Cache-Control", "no-store");
+  return html(c, pagina(c.get("marco"), { titulo: "Códigos de respaldo", activo: "ajustes", ruta: "/ajustes/cuenta", migas: MIGAS("Códigos de respaldo"), cuerpo: h`<div class="tarjeta" style="max-width:520px">${cajaCodigos(codigos, "/ajustes/cuenta", "Ya los guardé")}</div>` }));
+};
+
+ajustes.post("/ajustes/cuenta/codigos", async (c) => {
+  const r = await correrAccion(c, "cuenta.codigos_respaldo", {});
+  const d = datosDe<{ codigos: string[] }>(r);
+  if (d) return paginaCodigos(c, d.codigos);
+  avisar(c, r.ok ? "No se pudo." : r.mensaje, "bad");
+  return ir(c, "/ajustes/cuenta");
+});
+
+const cajaClaveNueva = (error?: string) => h`<div class="caja">
+    <div style="display:flex;align-items:center;gap:10px">${ico("lock", 22)}<h1 style="font-size:20px;font-weight:700">Ponga su contraseña</h1></div>
+    <p class="ayuda-texto">Entró con una temporal. Escoja una que solo usted sepa.</p>
+    ${error ? aviso(error, "bad") : ""}
+    <form method="post" action="/ajustes/cuenta/clave-nueva" style="display:flex;flex-direction:column;gap:14px">
+      ${campo({ nombre: "nueva", etiqueta: "Su contraseña (10 o más, con letras y números)", tipo: "password", requerido: true, autocomplete: "new-password" })}
+      <button class="btn btn-primario" style="width:100%">Guardar y entrar</button></form></div>`;
+ajustes.get("/ajustes/cuenta/clave-nueva", (c) => (c.get("sesion")?.debeCambiarClave ? html(c, paginaSuelta("Su contraseña", cajaClaveNueva(), c.get("marco").empresa.color_acento)) : c.redirect("/ajustes/cuenta", 302)));
+ajustes.post("/ajustes/cuenta/clave-nueva", async (c) => {
+  const r = await correrAccion(c, "cuenta.clave_nueva", { nueva: txt(await formulario(c), "nueva") ?? "" });
+  if (!r.ok) return html(c, paginaSuelta("Su contraseña", cajaClaveNueva(r.mensaje), c.get("marco").empresa.color_acento), 422);
+  avisar(c, "Listo: esa es su contraseña desde ahora.");
+  return ir(c, "/");
+});
 
 ajustes.post("/ajustes/cuenta/equipos/olvidar", async (c) => {
   const cual = txt(await formulario(c), "id");
@@ -503,8 +590,7 @@ ajustes.post("/ajustes/cuenta/2fa", async (c) => {
     const { secreto, uri } = await secretoEnEspera(c, u.id, u.correo);
     return html(c, pagina(c.get("marco"), { titulo: "Verificación en dos pasos", activo: "ajustes", ruta: "/ajustes/cuenta", migas: MIGAS("Verificación en dos pasos"), cuerpo: h`<div class="tarjeta" style="max-width:520px">${pantallaActivar2fa(secreto, uri, "Ese código no coincide. Pruebe con el código nuevo.", "/ajustes/cuenta/2fa")}</div>` }), 422);
   }
-  avisar(c, "Verificación en dos pasos activada.");
-  return ir(c, "/ajustes/cuenta");
+  return paginaCodigos(c, await nuevosCodigos(c.get("db"), u.id, Date.now()));
 });
 
 // ── Por confirmar ────────────────────────────────────────────────────────

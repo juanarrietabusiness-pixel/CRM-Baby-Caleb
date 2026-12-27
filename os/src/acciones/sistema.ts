@@ -5,7 +5,7 @@ import { hoyPanama, todos, uno } from "../nucleo/db";
 import { ErrorUsuario } from "../nucleo/errores";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { avisosPara } from "../nucleo/avisos";
-import { FECHA } from "../nucleo/lineas";
+import { FECHA, IMPUESTOS, type Impuesto } from "../nucleo/lineas";
 import { TODOS } from "../nucleo/roles";
 import { asentarPendientes } from "../contabilidad/motor";
 
@@ -25,6 +25,8 @@ export interface AjustesFacturacion {
   /** Cada mañana el sistema propone los recordatorios de lo vencido (los aprueba una persona). */
   recordar: boolean;
   recordar_cada: number;
+  /** El impuesto de lo que se crea o se escribe sin decirlo. */
+  impuesto: Impuesto;
 }
 
 export function ajustesVentas(e: Empresa): AjustesVentas {
@@ -33,7 +35,7 @@ export function ajustesVentas(e: Empresa): AjustesVentas {
 }
 export function ajustesFacturacion(e: Empresa): AjustesFacturacion {
   const a = (e.ajustes.facturacion ?? {}) as Partial<AjustesFacturacion>;
-  return { dias_credito: a.dias_credito ?? 15, pie: a.pie ?? "", datos_pago: a.datos_pago ?? "", recordar: a.recordar ?? true, recordar_cada: a.recordar_cada ?? 7 };
+  return { dias_credito: a.dias_credito ?? 15, pie: a.pie ?? "", datos_pago: a.datos_pago ?? "", recordar: a.recordar ?? true, recordar_cada: a.recordar_cada ?? 7, impuesto: a.impuesto ?? "itbms7" };
 }
 
 export const accionesSistema = [
@@ -112,7 +114,7 @@ export const accionesSistema = [
     id: "facturacion.ajustes",
     modulo: "facturacion",
     titulo: "Ajustes de facturación",
-    descripcion: "Días de crédito por defecto, los datos para pagar (cuenta bancaria, Yappy) y el pie que sale en cada factura.",
+    descripcion: "Días de crédito e impuesto por defecto, los datos para pagar (cuenta bancaria, Yappy) y el pie que sale en cada factura.",
     roles: ["gerencia", "administrador"],
     escribe: true,
     entrada: z.object({
@@ -121,6 +123,7 @@ export const accionesSistema = [
       pie: z.string().trim().max(600).optional(),
       recordar: z.boolean().optional().describe("true: cada mañana el sistema prepara los recordatorios de lo vencido y espera a que una persona los apruebe."),
       recordar_cada: z.number().int().min(1).max(60).optional().describe("Cuántos días esperar antes de volver a recordarle al mismo cliente."),
+      impuesto: z.enum(IMPUESTOS).optional().describe("El impuesto que lleva lo que vende, si no se dice otra cosa. exento = no cobra ITBMS."),
     }),
     ejecutar: async (ctx, e, emp) => {
       const antes = ajustesFacturacion(emp);
@@ -130,6 +133,43 @@ export const accionesSistema = [
         sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "ajustes_facturacion", antes, despues: nuevo }),
       ]);
       return nuevo;
+    },
+  }),
+  accion({
+    id: "facturacion.numeracion",
+    modulo: "facturacion",
+    titulo: "Ver o cambiar en qué número empieza a facturar",
+    descripcion:
+      "Sin datos, dice cómo sigue la numeración de facturas, notas de crédito, recibos y cotizaciones. Con serie, cambia el prefijo o el número en que sigue: solo ANTES de emitir el primero de esa serie (p. ej. el negocio ya iba por la 1200 en su talonario). Después la numeración corre sola, sin saltos. Sensible.",
+    roles: ["gerencia", "administrador"],
+    escribe: true,
+    sensible: true,
+    entrada: z.object({
+      serie: z.enum(["factura", "nota_credito", "cobro", "venta"]).optional(),
+      siguiente: z.number().int().min(1).max(9_999_999).optional(),
+      prefijo: z.string().trim().max(10).regex(/^[A-Za-z0-9-]*$/, "El prefijo lleva solo letras, números y guiones.").optional(),
+    }),
+    resumen: (e) => (e.serie ? `Cambiar la numeración de ${e.serie}: sigue en ${e.prefijo ?? ""}${e.siguiente ?? "el mismo número"}` : "Ver la numeración"),
+    ejecutar: async (ctx, e) => {
+      const ver = () =>
+        todos<{ serie: string; prefijo: string; siguiente: number; proximo: string }>(
+          ctx.db, "SELECT serie, prefijo, siguiente, prefijo || printf('%0' || relleno || 'd', siguiente) AS proximo FROM secuencias WHERE serie IN ('factura', 'nota_credito', 'cobro', 'venta') ORDER BY serie",
+        );
+      if (!e.serie) return { series: await ver() };
+      const usado = await uno<{ n: string }>(ctx.db, {
+        factura: "SELECT numero AS n FROM facturas WHERE tipo = 'factura' AND numero IS NOT NULL ORDER BY numero DESC LIMIT 1",
+        nota_credito: "SELECT numero AS n FROM facturas WHERE tipo = 'nota_credito' AND numero IS NOT NULL ORDER BY numero DESC LIMIT 1",
+        cobro: "SELECT numero AS n FROM cobros WHERE numero IS NOT NULL ORDER BY numero DESC LIMIT 1",
+        venta: "SELECT numero AS n FROM ventas ORDER BY numero DESC LIMIT 1",
+      }[e.serie]);
+      if (usado) throw new ErrorUsuario(`Ya emitió ${usado.n}: de ahí en adelante la numeración corre sola, sin saltos. Se cambia solo antes del primero.`, "conflicto");
+      const antes = (await ver()).find((x) => x.serie === e.serie)!;
+      const nuevo = { prefijo: e.prefijo ?? antes.prefijo, siguiente: e.siguiente ?? antes.siguiente };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE secuencias SET prefijo = ?, siguiente = ? WHERE serie = ?").bind(nuevo.prefijo, nuevo.siguiente, e.serie),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "numeracion", antes: { serie: e.serie, prefijo: antes.prefijo, siguiente: antes.siguiente }, despues: { serie: e.serie, ...nuevo } }),
+      ]);
+      return { series: await ver() };
     },
   }),
   accion({

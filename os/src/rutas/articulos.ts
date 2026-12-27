@@ -8,6 +8,7 @@ import { NOMBRE_TIPO, TIPOS, tiposDelModo, type Articulo, type TipoArticulo } fr
 import { formatoDinero, impuestoDe } from "../nucleo/dinero";
 import { todos, uno } from "../nucleo/db";
 import { exigirModulo } from "../nucleo/empresa";
+import { ajustesFacturacion } from "../acciones/sistema";
 import { decir, ejemplosDe } from "../nucleo/giro";
 
 export const articulos = new Hono<App>();
@@ -75,6 +76,7 @@ articulos.get("/articulos", async (c) => {
       <input name="q" value="${texto ?? ""}" placeholder="${decir(e.modo, "Nombre, código, código de barras o categoría")}" aria-label="${decir(e.modo, "Buscar productos y servicios")}">
       <button class="btn btn-icono" aria-label="Buscar">${ico("search", 18)}</button>
     </form>
+    ${mandan(c) ? h`<a class="btn" href="/traer/articulos">${ico("upload", 16)} Traer lista</a>` : ""}
   </div>
   <div class="chips" role="group" aria-label="Tipo">
     <a class="chip" href="/articulos${q({ tipo: undefined })}" aria-current="${!tipo}">Todos</a>
@@ -96,7 +98,7 @@ articulos.get("/articulos", async (c) => {
         )}</tbody></table></div>`
     : texto || tipo || inactivos
       ? vacio("search", "Nada con ese filtro", "Pruebe con otras palabras o quite el filtro.")
-      : vacio("package", e.modo === "ambos" ? "Todavía no hay productos ni servicios" : `Todavía no hay ${e.modo}`, "Cree el primero aquí o cárguelos por MCP.", mandan(c) ? h`<a class="btn btn-primario" href="/articulos/nuevo">${ico("plus", 16)} Nuevo</a>` : undefined);
+      : vacio("package", e.modo === "ambos" ? "Todavía no hay productos ni servicios" : `Todavía no hay ${e.modo}`, "Cree el primero, o traiga de una vez la lista que ya tiene en Excel.", mandan(c) ? h`<a class="btn btn-primario" href="/articulos/nuevo">${ico("plus", 16)} Nuevo</a><a class="btn" href="/traer/articulos">${ico("upload", 16)} Traer mi lista</a>` : undefined);
   const titulo = tipo ? (tipo === "iguala" ? "Igualas" : `${NOMBRE_TIPO[tipo]}s`) : decir(e.modo, "Productos y servicios");
   const cuerpo = h`${barra}${lista}${paginador({ total: d.total, pagina: pag, porPagina: 50, base: `/articulos${q({})}` })}`;
   return html(c, pagina(marco, { titulo, activo: "articulos", ruta: `/articulos${tipo ? `?tipo=${tipo}` : ""}`, migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: titulo }], cuerpo }));
@@ -114,13 +116,13 @@ function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores
   const soloLectura = !mandan(c);
   const conCosto = veCosto(c);
   const precio = v.precio ?? 0;
-  const imp = impuestoDe(precio, v.impuesto ?? "itbms7");
+  const imp = impuestoDe(precio, v.impuesto ?? ajustesFacturacion(e).impuesto);
   return h`${ajeno ? aviso(`Es de tipo «${NOMBRE_TIPO[v.tipo!]}» y su negocio ahora vende solo ${e.modo}: no sale en las listas, en las facturas nuevas ni en el bot. Sus facturas de antes siguen igual.`, "warn") : ""}<form method="post" action="${o.url}" class="form tarjeta">
     <fieldset ${soloLectura ? raw("disabled") : ""} style="display:contents;border:0">
     ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: tipos.map((t) => [t, NOMBRE_TIPO[t]]), valor: v.tipo ?? tipos[0]!, ...(tipos.includes("iguala") ? { ayuda: "Iguala mensual: un servicio que se cobra cada mes al mismo cliente." } : {}) })}
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre })}
     ${campo({ nombre: "precio", etiqueta: "Precio sin impuesto ($)", valor: dolares(v.precio) || "", requerido: true, inputmode: "decimal", error: err.precio, ayuda: "Lo que cobra antes del impuesto. El ITBMS se suma solo en la cotización y la factura." })}
-    ${selector({ nombre: "impuesto", etiqueta: "Impuesto", opciones: IMPUESTOS, valor: v.impuesto ?? "itbms7" })}
+    ${selector({ nombre: "impuesto", etiqueta: "Impuesto", opciones: IMPUESTOS, valor: v.impuesto ?? ajustesFacturacion(e).impuesto })}
     ${conCosto ? campo({ nombre: "costo", etiqueta: "Costo ($)", valor: dolares(v.costo) || "", inputmode: "decimal", error: err.costo, ayuda: "Lo que le cuesta. Solo lo ven Contador, Gerencia y Administrador; nunca el cliente ni el bot." }) : ""}
     ${campo({ nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: ej.categoria })}
     ${campo({ nombre: "unidad", etiqueta: "Unidad", valor: v.unidad, placeholder: ej.unidad })}

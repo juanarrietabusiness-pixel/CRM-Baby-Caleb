@@ -101,7 +101,7 @@ export const accionesEmpresa = [
     id: "empresa.actualizar",
     modulo: "ajustes",
     titulo: "Cambiar datos de la empresa",
-    descripcion: "Cambia nombre, RUC, DV, dirección, teléfono, correo o color de acento (#RRGGBB) de la empresa.",
+    descripcion: "Cambia nombre, RUC, DV, dirección, teléfono, correo, color de acento (#RRGGBB) o moneda de los documentos.",
     roles: MANDAN,
     escribe: true,
     entrada: z.object({
@@ -112,6 +112,7 @@ export const accionesEmpresa = [
       telefono: z.string().trim().max(40).optional(),
       correo: z.string().trim().max(160).optional(),
       color_acento: z.string().regex(HEX, "Use un color como #1E90FF.").optional(),
+      moneda: z.enum(["USD", "PAB"]).optional().describe("Cómo se escribe el dinero en sus facturas y cotizaciones: USD ($) o PAB (B/.). Valen lo mismo."),
     }),
     ejecutar: async (ctx, e, emp) => {
       if (e.correo && !correoValido(e.correo)) throw new ErrorUsuario("Ese correo no parece válido.");

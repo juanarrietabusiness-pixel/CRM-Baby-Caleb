@@ -512,6 +512,30 @@ export const accionesConexiones = [
     },
   }),
   accion({
+    id: "bot.presentar",
+    modulo: "crm",
+    titulo: "Trato, descripción y saludo del bot",
+    descripcion: "Cómo trata el bot al cliente (usted o tu), qué es el negocio en una o dos frases y cómo se presenta. Sin datos, dice cómo está. Sin precios ni ofertas.",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ trato: z.enum(["usted", "tu"]).optional(), descripcion: z.string().trim().max(600).optional(), saludo: z.string().trim().max(300).optional() }),
+    ejecutar: async (ctx, e, emp) => {
+      for (const t of [e.descripcion, e.saludo]) {
+        const m = t ? datoVivoEn(t) : null;
+        if (m) throw new ErrorUsuario(m, "invalido");
+      }
+      const { trato, descripcion, saludo } = ajustesBot(emp);
+      const antes = { trato, descripcion, saludo };
+      const cambios = Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined));
+      if (!Object.keys(cambios).length) return antes;
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = json_set(ajustes, '$.bot', json_patch(COALESCE(json_extract(ajustes, '$.bot'), '{}'), ?)), actualizada_en = ? WHERE id = 1").bind(JSON.stringify(cambios), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "bot_presentar", antes, despues: { ...antes, ...cambios } }),
+      ]);
+      return { ...antes, ...cambios };
+    },
+  }),
+  accion({
     id: "bot.atencion",
     modulo: "crm",
     titulo: "Ajustar cómo atiende el bot",

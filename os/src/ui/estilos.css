@@ -445,6 +445,9 @@
   .debe b { color: var(--warn); font-size: 20px; }
   .solo-tel, .solo-angosto { display: none; }
   .sin-conexion { position: fixed; top: 0; left: 0; right: 0; z-index: 70; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: max(6px, env(safe-area-inset-top)) 12px 6px; background: var(--warn); color: #050d1f; font-weight: 700; font-size: 13px; }
+  .enlaces-bot { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+  /* «Abrir en mi app» solo sirve en el aparato que tiene la app: donde se toca con el dedo. */
+  @media (hover: hover) and (pointer: fine) { .solo-telefono { display: none; } }
   .codigo { font-family: var(--font-mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; user-select: all; }
 
   /* ── Ajustes: lista de apps a la izquierda, ajustes a la derecha ── */

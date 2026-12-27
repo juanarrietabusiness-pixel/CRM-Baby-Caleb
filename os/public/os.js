@@ -448,6 +448,15 @@
     if (a) { e.preventDefault(); s.scrollIntoView({ block: "nearest" }); abrirLado(l, s, a.href); }
   });
 
+  // ── Copiar lo que hay en otro sitio de la página ──
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-copiar]"); if (!b) return;
+    var de = $(b.dataset.copiar); if (!de) return;
+    function listo() { var t = b.innerHTML; b.textContent = "Copiado"; setTimeout(function () { b.innerHTML = t; }, 1600); }
+    function aMano() { var s = getSelection(), r = document.createRange(); r.selectNodeContents(de); s.removeAllRanges(); s.addRange(r); if (document.execCommand("copy")) listo(); }
+    if (navigator.clipboard) navigator.clipboard.writeText(de.textContent).then(listo, aMano); else aMano();
+  });
+
   // ── QR de la verificación en dos pasos (lo dibuja aquí, sin mandar el secreto a nadie) ──
   function pintarQr() {
     var el = $("#qr[data-qr]"); if (!el || el.dataset.hecho) return;

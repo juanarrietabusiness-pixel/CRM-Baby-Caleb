@@ -99,6 +99,7 @@ contactos.get("/contactos", async (c) => {
     </form>
     ${cambioVista(vista, `/contactos${consulta(f)}`)}
     <a class="btn" href="/contactos/descargar${consulta(f)}" hx-boost="false">${ico("download", 16)} Descargar</a>
+    ${["gerencia", "administrador"].includes(c.get("marco").usuario.rol) ? h`<a class="btn" href="/traer/clientes">${ico("upload", 16)} Traer lista</a>` : ""}
   </div>
   <div class="chips" role="group" aria-label="Filtro">
     ${FILTROS.map(([k, t]) => h`<a class="chip" href="/contactos${consulta({ ...f, filtro: k })}" aria-current="${(f.filtro ?? "todos") === k}">${t}</a>`)}
@@ -109,7 +110,7 @@ contactos.get("/contactos", async (c) => {
   if (!datos.filas.length) {
     cuerpoLista = f.texto || f.etiqueta || (f.filtro && f.filtro !== "todos")
       ? vacio("search", "Nada con ese filtro", "Pruebe con otras palabras o quite el filtro.")
-      : vacio("users", "Todavía no hay contactos", "Cree el primero, o cárguelos por MCP desde Claude.", h`<a class="btn btn-primario" href="/contactos/nuevo?cliente=1">${ico("user-plus", 16)} Nuevo cliente</a>`);
+      : vacio("users", "Todavía no hay contactos", "Cree el primero, o traiga de una vez la lista que ya tiene en Excel.", h`<a class="btn btn-primario" href="/contactos/nuevo?cliente=1">${ico("user-plus", 16)} Nuevo cliente</a>${["gerencia", "administrador"].includes(c.get("marco").usuario.rol) ? h`<a class="btn" href="/traer/clientes">${ico("upload", 16)} Traer mi lista</a>` : ""}`);
   } else if (vista === "tablero") {
     cuerpoLista = h`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px">${datos.filas.map(
       (x) => h`<a class="ficha-mini" href="/contactos/${x.id}">

@@ -133,28 +133,28 @@ export function lineasAForm(ls: LineaVista[]): LineaForm[] {
 
 const TASA: Record<string, string> = { itbms7: "7 %", itbms10: "10 %", itbms15: "15 %", exento: "Exento" };
 
-export function tablaLineas(ls: LineaVista[]): Html {
+export function tablaLineas(ls: LineaVista[], moneda = "USD"): Html {
   return h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
     <thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Desc.</th><th>ITBMS</th><th class="num">Importe</th></tr></thead>
     <tbody>${ls.map(
       (l) => h`<tr>
         <td data-label="">${l.descripcion}</td>
         <td data-label="Cantidad" class="num">${l.cantidad_texto}</td>
-        <td data-label="Precio" class="num">${formatoDinero(l.precio)}</td>
+        <td data-label="Precio" class="num">${formatoDinero(l.precio, moneda)}</td>
         <td data-label="Descuento" class="num">${l.descuento_bp ? `${l.descuento_bp / 100} %` : "—"}</td>
         <td data-label="ITBMS">${TASA[l.impuesto] ?? l.impuesto}</td>
-        <td data-label="Importe" class="num">${formatoDinero(l.base)}</td>
+        <td data-label="Importe" class="num">${formatoDinero(l.base, moneda)}</td>
       </tr>`,
     )}</tbody></table></div>`;
 }
 
-export function totales(t: { subtotal: number; descuento: number; itbms: number; total: number }, extra: [string, number, boolean?][] = []): Html {
+export function totales(t: { subtotal: number; descuento: number; itbms: number; total: number }, extra: [string, number, boolean?][] = [], moneda = "USD"): Html {
   return h`<dl class="totales">
-    <div><dt>Subtotal</dt><dd>${formatoDinero(t.subtotal)}</dd></div>
-    ${t.descuento ? h`<div><dt>Descuento</dt><dd>−${formatoDinero(t.descuento)}</dd></div>` : ""}
-    <div><dt>ITBMS</dt><dd>${formatoDinero(t.itbms)}</dd></div>
-    <div class="total"><dt>Total</dt><dd>${formatoDinero(t.total)}</dd></div>
-    ${extra.map(([k, v, fuerte]) => h`<div class="${fuerte ? "total" : ""}"><dt>${k}</dt><dd>${formatoDinero(v)}</dd></div>`)}
+    <div><dt>Subtotal</dt><dd>${formatoDinero(t.subtotal, moneda)}</dd></div>
+    ${t.descuento ? h`<div><dt>Descuento</dt><dd>−${formatoDinero(t.descuento, moneda)}</dd></div>` : ""}
+    <div><dt>ITBMS</dt><dd>${formatoDinero(t.itbms, moneda)}</dd></div>
+    <div class="total"><dt>Total</dt><dd>${formatoDinero(t.total, moneda)}</dd></div>
+    ${extra.map(([k, v, fuerte]) => h`<div class="${fuerte ? "total" : ""}"><dt>${k}</dt><dd>${formatoDinero(v, moneda)}</dd></div>`)}
   </dl>`;
 }
 

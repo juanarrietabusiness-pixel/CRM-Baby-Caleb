@@ -113,16 +113,18 @@ export async function primerosPasos(ctx: Ctx, emp: Empresa): Promise<Paso[]> {
             EXISTS (SELECT 1 FROM contactos WHERE es_cliente = 1) AS cliente,
             EXISTS (SELECT 1 FROM facturas WHERE estado <> 'borrador') AS factura,
             EXISTS (SELECT 1 FROM canales WHERE modo = 'real' AND activo = 1 AND tipo IN ('whatsapp_qr', 'whatsapp_api')) AS whatsapp,
-            EXISTS (SELECT 1 FROM banco_importaciones) AS banco`,
+            EXISTS (SELECT 1 FROM banco_importaciones) AS banco,
+            EXISTS (SELECT 1 FROM fichas WHERE estado = 'publicada') AS ensenado`,
   ))[0]!;
   const datos = !!(emp.nombre && emp.ruc);
   const configurada = !!(emp.ajustes.asistente as { terminado?: boolean } | undefined)?.terminado;
   const pasos: (Paso & { si: boolean })[] = [
     { si: true, id: "datos", titulo: "Los datos de su negocio", detalle: "Nombre, RUC y teléfono: salen en sus facturas.", boton: "Llenarlos", ruta: configurada ? "/ajustes" : "/asistente", hecho: datos },
-    { si: true, id: "logo", titulo: "Su logo", detalle: "El sistema toma sus colores de ahí.", boton: "Ponerlo", ruta: configurada ? "/ajustes" : "/asistente?paso=2", hecho: !!emp.logo_archivo },
-    { si: enc("articulos"), id: "articulo", titulo: emp.modo === "servicios" ? "Un servicio que usted vende" : emp.modo === "productos" ? "Un producto que usted vende" : "Algo que usted vende", detalle: "Con su precio. Uno basta para empezar.", boton: "Crearlo", ruta: "/articulos/nuevo", hecho: !!f.articulo },
-    { si: enc("contactos"), id: "cliente", titulo: "Su primer cliente", detalle: "El nombre y el celular alcanzan.", boton: "Crearlo", ruta: "/contactos/nuevo?cliente=1", hecho: !!f.cliente },
+    { si: true, id: "logo", titulo: "Su logo", detalle: "El sistema toma sus colores de ahí.", boton: "Ponerlo", ruta: configurada ? "/ajustes" : "/asistente", hecho: !!emp.logo_archivo },
+    { si: enc("articulos"), id: "articulo", titulo: emp.modo === "servicios" ? "Un servicio que usted vende" : emp.modo === "productos" ? "Un producto que usted vende" : "Algo que usted vende", detalle: "Con su precio. Uno basta; si ya tiene la lista en Excel, tráigala entera.", boton: "Crearlo", ruta: "/articulos/nuevo", hecho: !!f.articulo },
+    { si: enc("contactos"), id: "cliente", titulo: "Su primer cliente", detalle: "El nombre y el celular alcanzan. ¿Ya tiene su lista? Tráigala de una vez.", boton: "Crearlo", ruta: "/contactos/nuevo?cliente=1", hecho: !!f.cliente },
     { si: enc("facturacion"), id: "factura", titulo: "Su primera factura", detalle: "Tres preguntas: a quién, qué y si lleva impuesto.", boton: "Hacerla", ruta: "/facturas/nueva", hecho: !!f.factura },
+    { si: enc("crm") && enc("conocimiento"), id: "bot", titulo: "Enseñarle a su bot", detalle: "Unas preguntas sobre su negocio, y queda listo para contestar.", boton: "Enseñarle", ruta: "/bot/ensenar", hecho: !!f.ensenado },
     { si: enc("crm"), id: "whatsapp", titulo: "Conectar su WhatsApp", detalle: "Escanee un código con el teléfono, como en WhatsApp Web.", boton: "Conectarlo", ruta: "/ajustes/conexiones", hecho: !!f.whatsapp },
     { si: enc("contabilidad"), id: "banco", titulo: "Subir los movimientos del banco", detalle: "Un Excel o una captura: el sistema dice quién le pagó.", boton: "Subirlos", ruta: "/dinero", hecho: !!f.banco },
   ];

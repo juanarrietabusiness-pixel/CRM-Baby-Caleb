@@ -12,6 +12,8 @@ export interface Sesion {
   id: string;
   usuario: Usuario;
   dosfaPendiente: boolean;
+  /** Entró con una contraseña temporal: antes de nada, pone la suya. */
+  debeCambiarClave: boolean;
 }
 
 export async function crearSesion(
@@ -47,6 +49,7 @@ interface FilaSesion {
   correo: string;
   rol: Usuario["rol"];
   activo: number;
+  debe_cambiar_clave: number;
 }
 
 /** `tocar = false`: la lee sin contarla como actividad (lo que la pantalla pide sola). */
@@ -56,7 +59,7 @@ export async function leerSesion(db: D1Database, t: string | null, ahora: number
   const f = await uno<FilaSesion>(
     db,
     `SELECT s.id, s.ultima_actividad, s.vence_en, s.dosfa_pendiente, s.revocada,
-            u.id AS u_id, u.nombre, u.correo, u.rol, u.activo
+            u.id AS u_id, u.nombre, u.correo, u.rol, u.activo, u.debe_cambiar_clave
        FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.id = ?`,
     id,
   );
@@ -70,7 +73,7 @@ export async function leerSesion(db: D1Database, t: string | null, ahora: number
   if (tocar && ahora - f.ultima_actividad > 60_000) {
     await correr(db, "UPDATE sesiones SET ultima_actividad = ? WHERE id = ?", ahora, id);
   }
-  return { id, dosfaPendiente: f.dosfa_pendiente === 1, usuario: { id: f.u_id, nombre: f.nombre, correo: f.correo, rol: f.rol } };
+  return { id, dosfaPendiente: f.dosfa_pendiente === 1, debeCambiarClave: f.debe_cambiar_clave === 1, usuario: { id: f.u_id, nombre: f.nombre, correo: f.correo, rol: f.rol } };
 }
 
 export async function completarDosfa(db: D1Database, sesionId: string): Promise<void> {

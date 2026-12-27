@@ -237,7 +237,7 @@ facturar.get("/facturas/nueva", async (c) => {
     uno<{ itbms: number }>(db, "SELECT itbms FROM facturas WHERE estado = 'publicada' AND tipo = 'factura' ORDER BY publicada_en DESC LIMIT 1"),
   ]);
   if (cli) { v.contacto_id = cli.id; v.cliente = cli.nombre; }
-  if (ultima && ultima.itbms === 0) v.itbms = "sin";
+  if (ultima ? ultima.itbms === 0 : ajustesFacturacion(c.get("marco").empresa).impuesto === "exento") v.itbms = "sin";
   if (f) {
     v.itbms = f.itbms === 0 ? "sin" : "mas";
     v.nota = f.nota;
