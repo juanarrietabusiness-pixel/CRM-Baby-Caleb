@@ -5,8 +5,9 @@ import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, vacio } from "../ui/componentes";
 import type { LineaVista } from "../ui/documentos";
-import { docFactura } from "../ui/impreso";
-import { exigirModulo } from "../nucleo/empresa";
+import { docCotizacion, docFactura } from "../ui/impreso";
+import type { VentaCompleta } from "../acciones/ventas";
+import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
 import { hoyPanama, todos, uno } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
 import { celularBonito } from "../nucleo/formatos";
@@ -15,7 +16,7 @@ import { IMPUESTOS, sumarDias, type Impuesto } from "../nucleo/lineas";
 import type { FacturaCompleta } from "../acciones/facturacion";
 import type { Envio, PorRecordar } from "../acciones/facturar";
 import { INTRO_RECORDATORIO } from "../acciones/facturar";
-import { ajustesFacturacion } from "../acciones/sistema";
+import { ajustesFacturacion, ajustesVentas } from "../acciones/sistema";
 import type { Contacto } from "../acciones/contactos";
 import { decir, ejemplosDe, sqlDelModo } from "../nucleo/giro";
 import type { Modo } from "../nucleo/modulos";
@@ -24,7 +25,10 @@ import type { Modo } from "../nucleo/modulos";
 export const facturar = new Hono<App>();
 
 facturar.use("/facturas/*", async (c, next) => {
-  exigirModulo(c.get("marco").empresa, "facturacion");
+  // El armador también hace cotizaciones: sus buscadores y su dibujo sirven con solo Ventas encendido.
+  const e = c.get("marco").empresa;
+  const delArmador = /^\/facturas\/(clientes|articulos|previa)$/.test(c.req.path);
+  if (!(delArmador && moduloEncendido(e, "ventas"))) exigirModulo(e, "facturacion");
   await next();
 });
 
@@ -114,7 +118,8 @@ function filaRapida(l: LineaRapida, n: number | string, modo: Modo): Html {
   </div>`;
 }
 
-function leer(c: C, b: Cuerpo): { v: Valores; args: Record<string, unknown>; lineas: Record<string, unknown>[] } {
+export type ValoresRapida = Valores;
+export function leer(c: C, b: Cuerpo): { v: Valores; args: Record<string, unknown>; lineas: Record<string, unknown>[] } {
   const art = valores(b, "l_articulo"), desc = valores(b, "l_descripcion"), cant = valores(b, "l_cantidad"), pre = valores(b, "l_precio"), imp = valores(b, "l_impuesto");
   const itbms = (["mas", "incluido", "sin"].includes(txt(b, "itbms") ?? "") ? txt(b, "itbms") : "mas") as ModoItbms;
   const descuento = (txt(b, "descuento") ?? "").replace("%", "").trim();
@@ -148,13 +153,17 @@ function leer(c: C, b: Cuerpo): { v: Valores; args: Record<string, unknown>; lin
 }
 
 /** El dibujo del documento con lo que va escrito. Las cuentas son las del servidor, las mismas de la factura. */
-async function previa(c: C, v: Valores, lineas: Record<string, unknown>[]): Promise<Html> {
+async function previa(c: C, v: Valores, lineas: Record<string, unknown>[], tipo: Tipo = "factura"): Promise<Html> {
   const e = c.get("marco").empresa;
   const listas = lineas.filter((l) => l.precio || l.articulo_id);
   const d = listas.length ? datosDe<{ subtotal: number; descuento: number; itbms: number; total: number; lineas: LineaVista[] }>(await correrAccion(c, "facturas.calcular", { lineas: listas.map((l) => ({ descripcion: "—", ...l })) })) : null;
   const t = d ?? { subtotal: 0, descuento: 0, itbms: 0, total: 0, lineas: [] };
   const cli = v.contacto_id ? await uno<Contacto>(c.get("db"), "SELECT * FROM contactos WHERE id = ?", v.contacto_id) : null;
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(v.fecha) ? v.fecha : hoyPanama();
+  if (tipo === "cotizacion") {
+    const vt = { estado: "cotizacion", numero: "Al crearla", fecha: hoyPanama(), valida_hasta: sumarDias(hoyPanama(), ajustesVentas(e).dias_validez), nota: v.nota, contacto: { nombre: cli?.nombre ?? (v.cliente || "Su cliente") }, subtotal: t.subtotal, descuento: t.descuento, itbms: t.itbms, total: t.total, lineas: t.lineas } as unknown as VentaCompleta;
+    return h`<div data-total="${formatoDinero(t.total)}">${docCotizacion(e, vt, { conLogo: true, vista: true })}</div>`;
+  }
   const dias = v.dias !== "" && Number.isInteger(+v.dias) ? Math.max(0, Math.min(120, +v.dias)) : ajustesFacturacion(e).dias_credito;
   const f = {
     tipo: "factura", estado: "borrador", numero: "Al facturar", fecha, vence: sumarDias(fecha, dias), nota: v.nota, pagado: 0, acreditado: 0, saldo: t.total, cufe: null, motivo: null, fe_estado: "sin_enviar",
@@ -164,24 +173,26 @@ async function previa(c: C, v: Valores, lineas: Record<string, unknown>[]): Prom
   return h`<div data-total="${formatoDinero(t.total)}">${docFactura(e, f, { conLogo: true, vista: true })}</div>`;
 }
 
-async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, status = 200) {
+type Tipo = "factura" | "cotizacion";
+export async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, status = 200, tipo: Tipo = "factura") {
+  const cot = tipo === "cotizacion";
   const modo = c.get("marco").empresa.modo;
   const con = !!v.contacto_id || v.nuevo;
   const lineas = v.lineas.length ? v.lineas : [{ descripcion: "", cantidad: "", precio: "" }];
   const { lineas: ls } = leer(c, { l_descripcion: v.lineas.map((l) => l.descripcion), l_articulo: v.lineas.map((l) => l.articulo_id ?? ""), l_cantidad: v.lineas.map((l) => l.cantidad), l_precio: v.lineas.map((l) => l.precio), l_impuesto: v.lineas.map((l) => l.impuesto ?? ""), itbms: v.itbms, descuento: v.descuento });
-  const doc = await previa(c, v, ls);
+  const doc = await previa(c, v, ls, tipo);
   const total = /data-total="([^"]*)"/.exec(doc.s)?.[1] ?? "$0.00";
   const mas = !!(errores.fecha || errores.dias_credito || v.nota || v.descuento);
   const modos: [ModoItbms, string, string][] = [["mas", "Más ITBMS", "Se suma al precio"], ["incluido", "Ya incluido", "El precio lo trae"], ["sin", "Sin ITBMS", "Exento"]];
   const cuerpo = h`<div class="facturar">
-    <form method="post" action="/facturas/nueva" id="facturar" class="facturar-form" data-previa="/facturas/previa">
+    <form method="post" action="${cot ? "/ventas/nueva" : "/facturas/nueva"}" id="facturar" class="facturar-form" data-previa="/facturas/previa${cot ? "?tipo=cotizacion" : ""}">
       ${errores._ ? aviso(errores._, "bad") : ""}
       <section class="tarjeta paso">
         <h2><span class="paso-n">1</span> ¿A quién?</h2>
         ${buscador({ ruta: "/facturas/clientes", nombre: "cliente", idNombre: "contacto_id", etiqueta: "Cliente", texto: v.cliente, id: v.contacto_id, pista: "Nombre, celular o RUC", error: errores.contacto_id, enfoca: !con })}
         <input type="hidden" name="nuevo" value="${v.nuevo ? "1" : ""}" data-es-nuevo>
         <div class="form cliente-nuevo" data-nuevo-campos ${v.nuevo ? "" : raw("hidden")}>
-          <p class="ancho ayuda-texto">Cliente nuevo: se guarda solo al facturar. El celular sirve para mandársela.</p>
+          <p class="ancho ayuda-texto">Cliente nuevo: se guarda solo al ${cot ? "crear la cotización" : "facturar"}. El celular sirve para mandársela.</p>
           ${campo({ nombre: "celular", etiqueta: "Celular", valor: v.celular, tipo: "tel", inputmode: "tel", placeholder: "6123-4567", error: errores.celular })}
           ${campo({ nombre: "correo", etiqueta: "Correo (opcional)", valor: v.correo, tipo: "email", error: errores.correo })}
           ${campo({ nombre: "ruc", etiqueta: "RUC o cédula (opcional)", valor: v.ruc })}
@@ -189,7 +200,7 @@ async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, 
         </div>
       </section>
       <section class="tarjeta paso">
-        <h2><span class="paso-n">2</span> ¿Qué le vendió y a cuánto?</h2>
+        <h2><span class="paso-n">2</span> ${cot ? "¿Qué le cotiza y a cuánto?" : "¿Qué le vendió y a cuánto?"}</h2>
         <div data-lineas>
           <div data-filas class="rapida-filas">${lineas.map((l, i) => filaRapida(l, i, modo))}</div>
           <template data-plantilla>${filaRapida({ descripcion: "", cantidad: "", precio: "" }, 999, modo)}</template>
@@ -201,27 +212,31 @@ async function pantalla(c: C, v: Valores, errores: Record<string, string> = {}, 
         <h2><span class="paso-n">3</span> ¿Con ITBMS?</h2>
         <div class="segmentos" role="radiogroup" aria-label="ITBMS">${modos.map(([k, t, p]) => h`<label><input type="radio" name="itbms" value="${k}" ${v.itbms === k ? raw("checked") : ""}><span><b>${t}</b><small>${p}</small></span></label>`)}</div>
       </section>
-      <details class="tarjeta" ${mas ? raw("open") : ""}><summary>${ico("settings", 16)} Más opciones <span class="ayuda-texto">fecha, días para pagar, descuento, nota</span></summary>
+      <details class="tarjeta" ${mas ? raw("open") : ""}><summary>${ico("settings", 16)} Más opciones <span class="ayuda-texto">${cot ? "descuento, condiciones" : "fecha, días para pagar, descuento, nota"}</span></summary>
         <div class="form" style="margin-top:12px">
-          ${campo({ nombre: "fecha", etiqueta: "Fecha", tipo: "date", valor: v.fecha || hoyPanama(), error: errores.fecha })}
-          ${campo({ nombre: "dias_credito", etiqueta: "Días para pagar", valor: v.dias, inputmode: "numeric", error: errores.dias_credito })}
+          ${cot ? "" : campo({ nombre: "fecha", etiqueta: "Fecha", tipo: "date", valor: v.fecha || hoyPanama(), error: errores.fecha })}
+          ${cot ? "" : campo({ nombre: "dias_credito", etiqueta: "Días para pagar", valor: v.dias, inputmode: "numeric", error: errores.dias_credito })}
           ${campo({ nombre: "descuento", etiqueta: "Descuento %", valor: v.descuento, inputmode: "decimal", placeholder: "0" })}
-          ${campo({ nombre: "nota", etiqueta: "Nota (sale en la factura)", tipo: "textarea", ancho: true, valor: v.nota })}
+          ${campo({ nombre: "nota", etiqueta: cot ? "Condiciones y detalle (sale en la cotización)" : "Nota (sale en la factura)", tipo: "textarea", ancho: true, valor: v.nota })}
         </div>
       </details>
       <div class="facturar-pie">
         <div class="facturar-total"><span>Total</span><b data-total-rapido>${raw(total)}</b></div>
         <div class="acciones">
-          ${publica(c)
+          ${cot
+            ? h`<button class="btn btn-primario" data-ocupado="Creando…">${ico("save", 16)} Crear cotización</button><a class="btn" href="/ventas">Cancelar</a>`
+            : publica(c)
             ? h`<button class="btn btn-primario" name="hacer" value="enviar" data-ocupado="Facturando…">${ico("send", 16)} Facturar y enviar</button>`
             : h`<button class="btn btn-primario" name="hacer" value="borrador">${ico("save", 16)} Guardar para que la publiquen</button>`}
         </div>
       </div>
-      ${publica(c) ? h`<div class="acciones facturar-otros"><button class="btn" name="hacer" value="facturar" data-ocupado="Facturando…">Facturar sin enviar</button><button class="btn" name="hacer" value="borrador">Guardar borrador</button></div>` : ""}
+      ${publica(c) && !cot ? h`<div class="acciones facturar-otros"><button class="btn" name="hacer" value="facturar" data-ocupado="Facturando…">Facturar sin enviar</button><button class="btn" name="hacer" value="borrador">Guardar borrador</button></div>` : ""}
     </form>
-    <section class="facturar-doc" aria-label="Así se ve la factura"><div class="etiqueta">Así la recibe su cliente</div><div data-previa-doc>${doc}</div></section>
+    <section class="facturar-doc" aria-label="${cot ? "Así se ve la cotización" : "Así se ve la factura"}"><div class="etiqueta">Así la recibe su cliente</div><div data-previa-doc>${doc}</div></section>
   </div>`;
-  return html(c, pagina(c.get("marco"), { titulo: "Nueva factura", activo: "facturacion", ruta: "/facturas/nueva", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Nueva" }], cuerpo }), status);
+  return html(c, pagina(c.get("marco"), cot
+    ? { titulo: "Nueva cotización", activo: "ventas", ruta: "/ventas/nueva", migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: "Nueva" }], cuerpo }
+    : { titulo: "Nueva factura", activo: "facturacion", ruta: "/facturas/nueva", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Nueva" }], cuerpo }), status);
 }
 
 facturar.get("/facturas/nueva", async (c) => {
@@ -250,10 +265,10 @@ facturar.get("/facturas/nueva", async (c) => {
 
 facturar.post("/facturas/previa", async (c) => {
   const { v, lineas } = leer(c, await formulario(c));
-  return html(c, await previa(c, v, lineas));
+  return html(c, await previa(c, v, lineas, c.req.query("tipo") === "cotizacion" ? "cotizacion" : "factura"));
 });
 
-function erroresDe(r: { mensaje: string; campos?: Record<string, string> }): Record<string, string> {
+export function erroresDe(r: { mensaje: string; campos?: Record<string, string> }): Record<string, string> {
   if (!r.campos) return { _: r.mensaje };
   const e: Record<string, string> = {};
   for (const [k, m] of Object.entries(r.campos)) {

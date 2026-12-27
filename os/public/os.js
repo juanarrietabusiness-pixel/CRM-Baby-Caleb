@@ -533,6 +533,11 @@
     var ab = m.parentNode.classList.toggle("mas-abierto"); m.setAttribute("aria-expanded", ab ? "true" : "false");
   });
   document.addEventListener("htmx:afterSettle", ordenarListas);
+  /* Cada tipo pide solo lo suyo: lo que no aplica se esconde al cambiar el tipo. */
+  document.addEventListener("change", function (ev) {
+    var s = ev.target; if (!s.matches || !s.matches("select[name='tipo']") || !s.form) return;
+    s.form.querySelectorAll("[data-solo-tipo]").forEach(function (x) { x.hidden = x.getAttribute("data-solo-tipo").split(" ").indexOf(s.value) < 0; });
+  });
   function alCargar() { ordenarListas(); document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); cerrarCajon(); cerrarPaleta(); }
   document.addEventListener("DOMContentLoaded", alCargar);
   document.addEventListener("htmx:load", function () { document.querySelectorAll("form[data-marcar]").forEach(contarMarcadas); aplicarRecoger(); pintarQr(); });

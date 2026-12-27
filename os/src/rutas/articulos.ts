@@ -7,7 +7,7 @@ import { aviso, campo, casilla, hilo, insignia, inteligentes, paginador, selecto
 import { NOMBRE_TIPO, TIPOS, tiposDelModo, type Articulo, type TipoArticulo } from "../acciones/articulos";
 import { formatoDinero, impuestoDe } from "../nucleo/dinero";
 import { todos, uno } from "../nucleo/db";
-import { exigirModulo } from "../nucleo/empresa";
+import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
 import { ajustesFacturacion } from "../acciones/sistema";
 import { decir, ejemplosDe } from "../nucleo/giro";
 
@@ -104,7 +104,7 @@ articulos.get("/articulos", async (c) => {
   return html(c, pagina(marco, { titulo, activo: "articulos", ruta: `/articulos${tipo ? `?tipo=${tipo}` : ""}`, migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: titulo }], cuerpo }));
 });
 
-function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores?: Record<string, string>; nuevo: boolean }): Html {
+function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores?: Record<string, string>; nuevo: boolean; existencia?: string; costo_inicial?: string }): Html {
   const e = c.get("marco").empresa;
   const v = o.v;
   const err = o.errores ?? {};
@@ -115,9 +115,14 @@ function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores
   const ej = ejemplosDe(e.modo);
   const soloLectura = !mandan(c);
   const conCosto = veCosto(c);
+  const tipoAhora = v.tipo ?? tipos[0]!;
+  const esProducto = tipoAhora === "producto";
+  // Lo que ya había se carga al crear el producto: lo pueden quienes mandan, con Inventario encendido.
+  const cargaInicial = moduloEncendido(e, "inventario") && ["gerencia", "administrador"].includes(c.get("marco").usuario.rol);
   const precio = v.precio ?? 0;
   const imp = impuestoDe(precio, v.impuesto ?? ajustesFacturacion(e).impuesto);
   return h`${ajeno ? aviso(`Es de tipo «${NOMBRE_TIPO[v.tipo!]}» y su negocio ahora vende solo ${e.modo}: no sale en las listas, en las facturas nuevas ni en el bot. Sus facturas de antes siguen igual.`, "warn") : ""}<form method="post" action="${o.url}" class="form tarjeta">
+    ${Object.keys(err).length ? h`<div class="ancho" role="alert">${aviso(err._ ?? "Revise lo marcado en rojo: falta algo o no quedó bien escrito.", "bad")}</div>` : ""}
     <fieldset ${soloLectura ? raw("disabled") : ""} style="display:contents;border:0">
     ${selector({ nombre: "tipo", etiqueta: "Tipo", opciones: tipos.map((t) => [t, NOMBRE_TIPO[t]]), valor: v.tipo ?? tipos[0]!, ...(tipos.includes("iguala") ? { ayuda: "Iguala mensual: un servicio que se cobra cada mes al mismo cliente." } : {}) })}
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre })}
@@ -126,13 +131,12 @@ function formArticulo(c: C, o: { url: string; v: Partial<ArticuloVisto>; errores
     ${conCosto ? campo({ avz: true, nombre: "costo", etiqueta: "Costo ($)", valor: dolares(v.costo) || "", inputmode: "decimal", error: err.costo, ayuda: "Lo que le cuesta. Solo lo ven Contador, Gerencia y Administrador; nunca el cliente ni el bot." }) : ""}
     ${campo({ avz: true, nombre: "categoria", etiqueta: "Categoría", valor: v.categoria, placeholder: ej.categoria })}
     ${campo({ avz: true, nombre: "unidad", etiqueta: "Unidad", valor: v.unidad, placeholder: ej.unidad })}
-    ${e.modo !== "servicios" ? campo({ avz: true, nombre: "codigo_barras", etiqueta: "Código de barras", valor: v.codigo_barras, inputmode: "numeric" }) : ""}
-    ${tipos.includes("iguala") ? selector({ nombre: "periodicidad", etiqueta: "Se cobra (solo igualas)", opciones: PERIODOS, valor: v.periodicidad ?? "mensual" }) : ""}
+    ${e.modo !== "servicios" ? h`<div class="solo-tipo" data-solo-tipo="producto" ${esProducto ? "" : raw("hidden")}>${campo({ avz: true, nombre: "codigo_barras", etiqueta: "Código de barras", valor: v.codigo_barras, inputmode: "numeric" })}</div>` : ""}
+    ${tipos.includes("iguala") ? h`<div class="solo-tipo" data-solo-tipo="iguala" ${tipoAhora === "iguala" ? "" : raw("hidden")}>${selector({ nombre: "periodicidad", etiqueta: "Se cobra cada", opciones: PERIODOS, valor: v.periodicidad ?? "mensual" })}</div>` : ""}
     ${campo({ avz: true, nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, tipo: "textarea", ancho: true, ayuda: "Sale en la cotización. Escriba lo que incluye." })}
-    ${e.modo !== "servicios" ? h`<div class="ancho">${casilla({ nombre: "lleva_inventario", etiqueta: "Lleva existencias (inventario)", marcada: v.lleva_inventario === undefined ? true : v.lleva_inventario === 1, ...(e.modo === "ambos" ? { ayuda: "Los servicios e igualas nunca llevan." } : {}) })}</div>` : ""}
+    ${e.modo !== "servicios" ? h`<div class="ancho solo-tipo" data-solo-tipo="producto" ${esProducto ? "" : raw("hidden")}><div class="form">${casilla({ nombre: "lleva_inventario", etiqueta: "Lleva existencias (inventario)", marcada: v.lleva_inventario === undefined ? true : v.lleva_inventario === 1, ...(e.modo === "ambos" ? { ayuda: "Los servicios e igualas nunca llevan." } : {}) })}${o.nuevo && cargaInicial ? h`${campo({ nombre: "existencia", etiqueta: "¿Cuántos tiene ahora?", valor: o.existencia ?? "", inputmode: "decimal", placeholder: "0", error: err.existencia, ayuda: "Si ya tiene mercancía, escriba cuántos hay y cuánto le costó cada uno. Vacío: empieza en cero." })}${campo({ nombre: "costo_inicial", etiqueta: "Costo de cada uno ($)", valor: o.costo_inicial ?? "", inputmode: "decimal", error: err.costo_inicial, ayuda: "Sin ITBMS. Hace falta para que el inventario valga lo correcto en sus libros." })}` : ""}</div></div>` : ""}
     </fieldset>
     ${!o.nuevo && precio ? h`<p class="ancho ayuda-texto">Con impuesto: <b class="mono">${formatoDinero(precio + imp)}</b> (${formatoDinero(precio)} + ${formatoDinero(imp)}).</p>` : ""}
-    ${err._ ? h`<div class="ancho">${aviso(err._, "bad")}</div>` : ""}
     ${soloLectura ? h`<p class="ancho ayuda-texto">${decir(e.modo, "Solo Gerencia y Administración cambian precios y productos.")}</p>` : h`<div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/articulos" : `/articulos/${v.id}`}">Cancelar</a>${masOpciones("Más opciones", "costo, categoría, unidad, descripción")}</div>`}
   </form>`;
 }
@@ -168,14 +172,27 @@ articulos.get("/articulos/nuevo", (c) => {
 
 articulos.post("/articulos/nuevo", async (c) => {
   const marco = c.get("marco");
-  const e = entradaDe(await formulario(c), veCosto(c), marco.empresa.modo);
-  const r = await correrAccion(c, "articulos.crear", e);
-  const d = datosDe<ArticuloVisto>(r);
+  const b = await formulario(c);
+  const e = entradaDe(b, veCosto(c), marco.empresa.modo);
+  const existencia = (txt(b, "existencia") ?? "").replace(",", ".").trim();
+  const costoInicial = (txt(b, "costo_inicial") ?? "").trim();
+  const carga = e.tipo === "producto" && "lleva_inventario" in e && e.lleva_inventario && Number(existencia) > 0;
+  // Antes de crear nada: sin el costo, lo que ya hay valdría cero en los libros.
+  const previos: Record<string, string> = {};
+  if (existencia && !(Number(existencia) >= 0)) previos.existencia = "Escriba cuántos hay, en números.";
+  else if (carga && !costoInicial) previos.costo_inicial = "Escriba cuánto le costó cada uno (sin ITBMS) para cargar lo que ya tiene.";
+  const r = Object.keys(previos).length ? null : await correrAccion(c, "articulos.crear", e);
+  const d = r ? datosDe<ArticuloVisto>(r) : null;
   if (d) {
-    avisar(c, `${d.nombre} quedó creado con el código ${d.codigo}.`);
+    let extra = "";
+    if (carga) {
+      const ri = await correrAccion(c, "inventario.inicial", { articulo_id: d.id, cantidad: existencia, costo: costoInicial });
+      extra = ri.ok ? ` Entraron ${existencia} al inventario.` : ` No se pudo cargar lo que ya tiene: ${ri.mensaje} Cárguelo en Inventario.`;
+    }
+    avisar(c, `${d.nombre} quedó creado con el código ${d.codigo}.${extra}`);
     return ir(c, `/articulos/${d.id}`);
   }
-  const cuerpo = formArticulo(c, { url: "/articulos/nuevo", v: { ...e, precio: undefined, costo: undefined } as Partial<ArticuloVisto>, errores: r.ok ? {} : errores(r), nuevo: true });
+  const cuerpo = formArticulo(c, { url: "/articulos/nuevo", v: { ...e, precio: undefined, costo: undefined } as Partial<ArticuloVisto>, errores: r ? (r.ok ? {} : errores(r)) : previos, nuevo: true, existencia, costo_inicial: costoInicial });
   return html(c, pagina(marco, { titulo: decir(marco.empresa.modo, "Nuevo producto o servicio"), activo: "articulos", ruta: "/articulos/nuevo", migas: [{ etiqueta: decir(marco.empresa.modo, "Productos y servicios"), ruta: "/articulos" }, { etiqueta: "Nuevo" }], cuerpo }), 422);
 });
 

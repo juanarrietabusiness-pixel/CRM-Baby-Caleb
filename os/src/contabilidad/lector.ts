@@ -20,11 +20,11 @@ export interface LecturaArchivo extends Lectura {
   origen: "archivo" | "ia";
 }
 
-const IMAGENES = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" } as const;
+export const IMAGENES = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" } as const;
 const empieza = (b: Uint8Array, ...x: number[]) => x.every((v, i) => b[i] === v);
 
 /** Por los primeros bytes, no por el nombre: el nombre puede mentir. */
-function queEs(b: Uint8Array): "xlsx" | "xls" | "pdf" | keyof typeof IMAGENES | "heic" | "texto" {
+export function queEs(b: Uint8Array): "xlsx" | "xls" | "pdf" | keyof typeof IMAGENES | "heic" | "texto" {
   if (empieza(b, 0x50, 0x4b, 3, 4)) return "xlsx";
   if (empieza(b, 0xd0, 0xcf, 0x11, 0xe0)) return "xls";
   if (empieza(b, 0x25, 0x50, 0x44, 0x46)) return "pdf";
