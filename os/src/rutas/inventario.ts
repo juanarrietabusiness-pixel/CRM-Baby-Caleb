@@ -111,7 +111,7 @@ inventario.get("/inventario", async (c) => {
           <tbody>${filas.map((f) => h`<tr>
             <td data-label=""><a class="fila-enlace" href="/inventario/${f.id}">${f.nombre}</a>${f.codigo ? h` <span class="apagado mono" style="font-size:12px">${f.codigo}</span>` : ""}</td>
             <td data-label="Categoría" class="extra avz">${f.categoria || "—"}</td>
-            <td data-label="Hay" class="num">${f.existencia_texto} <span class="apagado">${f.unidad}</span></td>
+            <td data-label="Hay" class="num tc-der">${f.existencia_texto} <span class="apagado">${f.unidad}</span></td>
             <td data-label="Mínimo" class="num extra avz">${f.minimo ? f.minimo_texto : "—"}</td>
             ${veCosto(c) ? h`<td data-label="Costo" class="num extra avz">${f.costo_texto ?? ""}</td><td data-label="Vale" class="num extra avz">${f.valor_texto ?? ""}</td>` : ""}
             <td data-label="Estado">${estadoStock(f)}</td></tr>`)}</tbody></table></div></div>`

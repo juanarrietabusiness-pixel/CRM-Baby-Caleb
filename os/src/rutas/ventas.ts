@@ -55,7 +55,7 @@ ventas.get("/ventas", async (c) => {
           <tbody>${d.filas.map((v) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/ventas/${v.id}">${v.numero}</a></td>
             <td data-label="">${v.cliente}</td><td data-label="Fecha" class="extra">${v.fecha}</td>
-            <td data-label="Total" class="num">${formatoDinero(v.total)}</td>
+            <td data-label="Total" class="num tc-der">${formatoDinero(v.total)}</td>
             <td data-label="Estado">${insignia(NOMBRE_ESTADO_VENTA[v.estado], TONO[v.estado])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("handshake", texto || estado ? "Nada con ese filtro" : "Todavía no hay cotizaciones", texto || estado ? undefined : "Arme la primera aquí, por MCP o desde el chat.", vende(c) ? h`<a class="btn btn-primario" href="/ventas/nueva">${ico("plus", 16)} Nueva cotización</a>` : undefined)}
     ${paginador({ total: d.total, pagina: pag, porPagina: 50, base: base(estado) })}`;

@@ -91,7 +91,7 @@ articulos.get("/articulos", async (c) => {
             <td data-label="Código" class="mono extra avz">${a.codigo ?? "—"}</td>
             <td data-label=""><a class="fila-enlace" href="/articulos/${a.id}">${a.nombre}</a>${a.categoria ? h` <span class="apagado" style="font-size:12px">· ${a.categoria}</span>` : ""}</td>
             <td data-label="Tipo" class="extra">${insignia(NOMBRE_TIPO[a.tipo], a.tipo === "iguala" ? "naranja" : a.tipo === "servicio" ? "info" : "acento")}</td>
-            <td data-label="Precio" class="num">${a.precio_texto}${a.tipo === "iguala" && a.periodicidad ? h` <span class="apagado">/${a.periodicidad === "mensual" ? "mes" : a.periodicidad === "anual" ? "año" : "trim."}</span>` : ""}</td>
+            <td data-label="Precio" class="num tc-der">${a.precio_texto}${a.tipo === "iguala" && a.periodicidad ? h` <span class="apagado">/${a.periodicidad === "mensual" ? "mes" : a.periodicidad === "anual" ? "año" : "trim."}</span>` : ""}</td>
             <td data-label="Impuesto" class="extra avz">${IMPUESTOS.find(([k]) => k === a.impuesto)?.[1].split(" (")[0] ?? a.impuesto}</td>
             ${conCosto ? h`<td data-label="Costo" class="num extra avz">${formatoDinero(a.costo ?? 0)}</td>` : ""}
           </tr>`,

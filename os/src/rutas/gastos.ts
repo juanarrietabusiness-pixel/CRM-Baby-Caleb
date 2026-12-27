@@ -58,7 +58,7 @@ gastos.get("/gastos", async (c) => {
             <td data-label="Fecha" class="extra">${g.fecha}</td>
             <td data-label="">${g.descripcion}${g.proveedor ? h` <span class="apagado" style="font-size:12px">· ${g.proveedor}</span>` : ""}${g.archivo_id ? h` ${ico("paperclip", 14)}` : ""}</td>
             <td data-label="Categoría" class="extra avz">${g.categoria_texto}</td>
-            <td data-label="Total" class="num">${g.total_texto}</td>
+            <td data-label="Total" class="num tc-der">${g.total_texto}</td>
             <td data-label="Estado">${insignia(ESTADO[g.estado][0], ESTADO[g.estado][1])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("wallet", "No hay gastos aquí", "Registre cada gasto con la foto del recibo: así el ITBMS y la renta salen solos.", registra(c) ? h`<a class="btn btn-primario" href="/gastos/nuevo">${ico("plus", 16)} Nuevo gasto</a>` : undefined)}`;
   return html(c, pagina(c.get("marco"), { titulo: "Gastos", activo: "gastos", ruta: estado ? `/gastos?estado=${estado}` : "/gastos", migas: [{ etiqueta: "Gastos", ruta: "/gastos" }, { etiqueta: estado ? ESTADO[estado as Gasto["estado"]][0] : periodo }], cuerpo }));
