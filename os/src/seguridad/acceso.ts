@@ -9,7 +9,7 @@ export const BLOQUEO_MS = 15 * 60_000;
 /** Y una misma dirección IP no puede fallar más de 20 veces en 15 minutos. */
 export const MAX_FALLOS_IP = 20;
 
-export type Evento = "ingreso" | "fallo" | "bloqueo" | "bloqueo_ip" | "salida" | "dosfa_ok" | "dosfa_fallo" | "equipo_recordado" | "codigo_respaldo" | "llave_mcp" | "instalacion";
+export type Evento = "ingreso" | "fallo" | "bloqueo" | "bloqueo_ip" | "salida" | "dosfa_ok" | "dosfa_fallo" | "equipo_recordado" | "codigo_respaldo" | "llave_mcp" | "instalacion" | "soporte";
 
 export async function registrarAcceso(
   db: D1Database,

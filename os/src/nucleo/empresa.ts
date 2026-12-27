@@ -1,6 +1,7 @@
 import { jsonSeguro, uno } from "./db";
 import { estaEncendido, modulosEncendidos, type Modo, type Modulo } from "./modulos";
 import { ErrorUsuario } from "./errores";
+import { cabeEnPlan } from "./plan";
 
 export interface FilaEmpresa {
   nombre: string;
@@ -27,6 +28,8 @@ export interface FilaEmpresa {
   servicio: "activo" | "por_pagar" | "suspendido";
   servicio_texto: string;
   servicio_enlace: string | null;
+  /** Lo que su plan incluye, en JSON (ver nucleo/plan). Vacío = sin límites. */
+  plan: string;
 }
 
 /** En pausa por falta de pago: se puede ver y descargar todo, pero nada cambia ni contesta el bot. */
@@ -46,15 +49,16 @@ export async function leerEmpresa(db: D1Database): Promise<Empresa> {
     ...f,
     modulos,
     ajustes: jsonSeguro(f.ajustes, {}),
-    encendidos: modulosEncendidos(modulos, f.modo),
+    encendidos: modulosEncendidos(modulos, f.modo).filter((m) => cabeEnPlan(f, m.id)),
   };
 }
 
 export function moduloEncendido(e: Empresa, id: string): boolean {
-  return estaEncendido(id, e.modulos, e.modo);
+  return estaEncendido(id, e.modulos, e.modo) && cabeEnPlan(e, id);
 }
 
 export function exigirModulo(e: Empresa, id: string): void {
+  if (!cabeEnPlan(e, id)) throw new ErrorUsuario("Su plan no incluye ese módulo. Hable con quien le alquila el sistema para agregarlo.", "apagado");
   if (!moduloEncendido(e, id)) throw new ErrorUsuario("Ese módulo está apagado en esta empresa. Se enciende en Ajustes.", "apagado");
 }
 

@@ -8,6 +8,8 @@ import { dolares } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { formatoDinero } from "../nucleo/dinero";
 import type { AjustesSocios, Ticket } from "../acciones/socios";
+import type { EntradaSoporte } from "../plataforma/agencia";
+import { selector } from "../ui/componentes";
 
 /** Socios con puntos y el programa de vendedores; y Soporte (pedidos de ayuda), que es de todos. */
 export const socios = new Hono<App>();
@@ -109,7 +111,34 @@ const TONO_TICKET: Record<Ticket["estado"], "warn" | "info" | "dim"> = { abierto
 
 socios.get("/soporte", async (c) => {
   const filas = datosDe<{ tickets: Ticket[] }>(await correrAccion(c, "soporte.buscar", {}))?.tickets ?? [];
+  const alquilado = !c.get("marco").plataforma;
+  const esAdmin = rol(c) === "administrador";
+  const entradas = alquilado && mandan(c) ? datosDe<{ entradas: EntradaSoporte[] }>(await correrAccion(c, "soporte.entradas", {}))?.entradas ?? [] : [];
+  const plan = alquilado && mandan(c) ? datosDe<{ plan: string | null; modulos?: string[] | "todos"; personas: number; personas_tope?: number | null; ia_incluida?: boolean; ia_usa_su_llave?: boolean; ia_usado_texto?: string; ia_tope_texto?: string; ia_agotada?: boolean }>(await correrAccion(c, "plan.ver", {})) : null;
+  const pedida = entradas.find((x) => x.estado === "pedida"), vigente = entradas.find((x) => x.vigente);
+  const horas = selector({ nombre: "horas", etiqueta: "Por cuánto tiempo", opciones: [["1", "1 hora"], ["4", "4 horas"], ["24", "1 día"], ["72", "3 días"]], valor: "4" });
+  const ESTADO_ENTRADA = (x: EntradaSoporte): [string, "ok" | "warn" | "dim" | "bad"] => x.vigente ? ["Puede entrar", "ok"] : x.estado === "pedida" ? ["Espera su respuesta", "warn"] : x.estado === "negada" ? ["No se permitió", "dim"] : x.estado === "terminada" ? ["Terminada", "dim"] : ["Venció", "dim"];
+  const bloqueEntrada = !alquilado || !mandan(c) ? "" : h`<section class="tarjeta" id="entrada" aria-labelledby="t-entrada">
+      <div class="tarjeta-titulo" id="t-entrada">${ico("lock", 18)} Que Soporte entre a ayudarle</div>
+      <p class="ayuda-texto">Soporte solo entra si usted lo permite, por el tiempo que diga. No puede tocar sus usuarios, contraseñas ni llaves; lo delicado que pida le queda a usted por confirmar, y todo lo que haga sale en la Bitácora a nombre de «Soporte».</p>
+      ${pedida ? h`<div class="aviso aviso-warn" role="status">${ico("life-buoy", 18)}<span><b>${pedida.pedida_por || "Soporte"} pide entrar:</b> ${pedida.motivo}</span></div>
+          ${esAdmin ? h`<form method="post" action="/soporte/entrada/permitir" class="form"><input type="hidden" name="id" value="${pedida.id}">${horas}
+            <div class="ancho acciones"><button class="btn btn-primario">${ico("circle-check", 16)} Permitir</button><button class="btn" formaction="/soporte/entrada/negar">No permitir</button></div></form>` : h`<p class="ayuda-texto">Lo responde un administrador.</p>`}`
+        : vigente ? h`<div class="aviso aviso-ok" role="status">${ico("circle-check", 18)}<span>Soporte puede entrar hasta <b>${cuando(vigente.vence_en)}</b>.${vigente.veces ? ` Ha entrado ${vigente.veces === 1 ? "una vez" : `${vigente.veces} veces`}.` : " Todavía no ha entrado."}</span></div>
+          <form method="post" action="/soporte/entrada/terminar" class="acciones"><button class="btn btn-peligro" data-confirmar="¿Sacar a Soporte ahora? Se le cierra la sesión al instante.">${ico("x", 16)} Sacar a Soporte ahora</button></form>`
+        : esAdmin ? h`<details><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px">${ico("plus", 16)} Dejar entrar a Soporte</summary>
+          <form method="post" action="/soporte/entrada/permitir" class="form">${horas}<div class="ancho acciones"><button class="btn btn-primario">${ico("circle-check", 16)} Permitir</button></div></form></details>` : ""}
+      ${entradas.length ? h`<details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px">Las veces que se ha pedido (${entradas.length})</summary>
+        <ul style="list-style:none;padding:0;display:grid;gap:6px">${entradas.map((x) => { const [t, tono] = ESTADO_ENTRADA(x); return h`<li class="ficha-mini">${insignia(t, tono)} <span>${x.motivo}</span> <span class="apagado" style="font-size:12px">${cuando(x.pedida_en)}${x.resuelta_por ? ` · respondió ${x.resuelta_por}` : ""}${x.veces ? ` · entró ${x.veces === 1 ? "una vez" : `${x.veces} veces`}` : ""}</span></li>`; })}</ul></details>` : ""}
+    </section>`;
+  const bloquePlan = plan?.plan ? h`<section class="tarjeta" aria-labelledby="t-plan"><div class="tarjeta-titulo" id="t-plan">${ico("hand-coins", 18)} Su plan: ${plan.plan}</div>
+      <dl class="datos">
+        <div><dt>Personas</dt><dd>${plan.personas}${plan.personas_tope ? ` de ${plan.personas_tope}` : " (sin tope)"}</dd></div>
+        <div><dt>Módulos</dt><dd>${plan.modulos === "todos" || !plan.modulos ? "Todos" : `${plan.modulos.length} incluidos`}</dd></div>
+        <div><dt>IA incluida</dt><dd>${plan.ia_incluida ? (plan.ia_usa_su_llave ? "Sí, pero usa su propia llave" : h`${plan.ia_usado_texto} de ${plan.ia_tope_texto} este mes${plan.ia_agotada ? h` ${insignia("Se acabó", "bad")}` : ""}`) : "No"}</dd></div>
+      </dl></section>` : "";
   const cuerpo = h`
+    ${bloqueEntrada}${bloquePlan}
     ${c.get("marco").plataforma ? "" : h`<p class="ayuda-texto">Le llega a quien le alquila el sistema. No escriba contraseñas ni datos de sus clientes.</p>`}
     <form method="post" action="/soporte" class="form tarjeta">
       ${campo({ nombre: "asunto", etiqueta: "¿Qué necesita?", requerido: true, ancho: true })}
@@ -135,6 +164,13 @@ socios.post("/soporte", async (c) => {
   const b = await formulario(c);
   return responder(c, await correrAccion(c, "soporte.crear", { asunto: txt(b, "asunto") ?? "", ...(txt(b, "detalle") ? { detalle: txt(b, "detalle") } : {}), ...(txt(b, "pantalla") ? { pantalla: txt(b, "pantalla") } : {}) }), "Pedido enviado: le avisamos cuando lo respondan.", "/soporte");
 });
+
+socios.post("/soporte/entrada/permitir", async (c) => {
+  const b = await formulario(c);
+  return responder(c, await correrAccion(c, "soporte.permitir_entrada", { ...(txt(b, "id") ? { id: txt(b, "id") } : {}), horas: Number(txt(b, "horas") ?? 4) }), "Listo: Soporte ya puede entrar. Puede sacarlo cuando quiera.", "/soporte#entrada");
+});
+socios.post("/soporte/entrada/negar", async (c) => responder(c, await correrAccion(c, "soporte.negar_entrada", { id: txt(await formulario(c), "id") ?? "" }), "No se permitió la entrada.", "/soporte#entrada"));
+socios.post("/soporte/entrada/terminar", async (c) => responder(c, await correrAccion(c, "soporte.terminar_entrada", {}), "Soporte quedó afuera.", "/soporte#entrada"));
 
 socios.post("/soporte/:id", async (c) => {
   const b = await formulario(c);

@@ -7,6 +7,7 @@ import { leerEmpresa, type Empresa } from "../nucleo/empresa";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
 import { MODULOS, type Modo, estaEncendido, moduloPorId, modulosDe } from "../nucleo/modulos";
+import { cabeEnPlan } from "../nucleo/plan";
 import { decir, sqlDelModo } from "../nucleo/giro";
 import { correoValido } from "../nucleo/formatos";
 import { GRUPOS_APROBACION, ajustesAprobacion, gruposDe } from "../nucleo/aprobaciones";
@@ -35,9 +36,12 @@ export function estadoModulos(e: Empresa) {
     id: m.id,
     nombre: decir(e.modo, m.nombre),
     descripcion: modulosDe(e.modo).find((x) => x.id === m.id)?.descripcion ?? m.descripcion,
-    encendido: estaEncendido(m.id, e.modulos, e.modo),
-    se_puede_cambiar: m.disponible && !m.fijo && !(m.requiereProductos && e.modo === "servicios"),
-    nota: !m.disponible
+    encendido: estaEncendido(m.id, e.modulos, e.modo) && cabeEnPlan(e, m.id),
+    en_su_plan: cabeEnPlan(e, m.id),
+    se_puede_cambiar: m.disponible && !m.fijo && !(m.requiereProductos && e.modo === "servicios") && cabeEnPlan(e, m.id),
+    nota: !cabeEnPlan(e, m.id)
+      ? "Su plan no lo incluye."
+      : !m.disponible
       ? `Llega en la fase ${m.fase}.`
       : m.fijo
         ? "Siempre encendido."
@@ -161,6 +165,7 @@ export const accionesEmpresa = [
       if (e.encendido && m.requiereProductos && emp.modo === "servicios") {
         throw new ErrorUsuario(`${m.nombre} solo aplica si la empresa vende productos. Cambie el modo primero.`);
       }
+      if (e.encendido && !cabeEnPlan(emp, m.id)) throw new ErrorUsuario(`Su plan no incluye ${m.nombre}. Hable con quien le alquila el sistema para agregarlo.`, "apagado");
       const antes = estaEncendido(m.id, emp.modulos, emp.modo);
       const modulos = { ...emp.modulos, [m.id]: e.encendido };
       await ctx.db.batch([

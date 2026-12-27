@@ -19,11 +19,15 @@ const P = (modulo: string, filas: [ruta: string, nombre: string, para: string][]
 export const PANTALLAS: readonly Pantalla[] = [
   ...P("inicio", [
     ["/", "Inicio", "Lo que hay que hacer hoy, con su botón, y los números de la semana."],
+    ["/novedades", "Novedades", "Lo nuevo del sistema y cómo se usa, contado por quien se lo alquila."],
     ["/guia", "Guía", "Busca cualquier tarea con sus palabras y le dice dónde se hace."],
     ["/asistente", "Preparar el negocio", "Los datos básicos del negocio la primera vez: nombre, qué vende, impuesto, numeración y color."],
     ["/mis-clientes", "Mis clientes del sistema", "Los negocios que alquilan el sistema: si su WhatsApp está bien, quién no entra y quién debe."],
     ["/mis-clientes/nuevo", "Nuevo negocio", "Crear un negocio vacío para quien le va a alquilar el sistema, con quién paga y su plan."],
     ["/mis-clientes/planes", "Planes y cobro", "Los planes y precios del alquiler, y qué pasa cuando una mensualidad vence."],
+    ["/mis-clientes/negocio/:slug", "Un negocio", "Cuánto usa el sistema, qué pantallas se le han caído y la entrada de Soporte, que solo abre con su permiso."],
+    ["/mis-clientes/novedades", "Novedades", "Contarles algo nuevo a todos los negocios: les sale en su panel con un aviso."],
+    ["/mis-clientes/plantillas", "Plantillas", "Con qué módulos nace un negocio según su tipo."],
     ["/mis-clientes/soporte", "Piden ayuda", "Lo que los negocios escriben en su Soporte, para contestarles."],
   ]),
   ...P("agente", [
@@ -174,7 +178,7 @@ export const PANTALLAS: readonly Pantalla[] = [
 export const NO_SON_PANTALLAS: readonly string[] = [
   "/archivos/:id{arc_[a-z0-9]+}", "/archivos/logo", "/buscar", "/ayudante", "/mis-clientes/altas", "/contactos/descargar", "/facturas/:id/imprimir", "/facturas/:id/pdf", "/ventas/:id/pdf", "/facturas/articulos", "/facturas/clientes",
   "/conversaciones/:id/archivo/:aid{arc_[a-z0-9]+}", "/conversaciones/:id/vivo", "/conversaciones/novedades", "/avisos/llave", "/ajustes/conexiones/:id/qr/bloque",
-  "/ingresar", "/ingresar/2fa", "/ingresar/activar-2fa", "/instalar",
+  "/ingresar", "/ingresar/2fa", "/ingresar/activar-2fa", "/instalar", "/soporte/entrar",
 ];
 
 /** Botones que no corren una acción con su propia explicación. */

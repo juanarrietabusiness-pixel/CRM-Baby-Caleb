@@ -202,6 +202,15 @@ inicio.post("/ejemplo/borrar", async (c) => {
   return ir(c, "/");
 });
 
+inicio.get("/novedades", async (c) => {
+  const ns = datosDe<{ novedades: { id: string; titulo: string; texto: string; enlace: string | null; publicada_en: number }[] }>(await correrAccion(c, "novedades.listar", {}))?.novedades ?? [];
+  const cuerpo = ns.length
+    ? h`${ns.map((n) => h`<article class="tarjeta"><div class="acciones"><h2 style="font-size:16px;font-weight:700">${n.titulo}</h2><span class="apagado" style="font-size:12px">${cuando(n.publicada_en)}</span></div>
+        <p style="white-space:pre-wrap">${n.texto}</p>${n.enlace ? h`<div class="acciones"><a class="btn" href="${n.enlace}">${ico("arrow-right", 16)} Verlo</a></div>` : ""}</article>`)}`
+    : vacio("megaphone", "Todavía no hay novedades", "Cuando el sistema traiga algo nuevo, se lo contamos aquí.");
+  return html(c, pagina(c.get("marco"), { titulo: "Novedades", activo: "inicio", ruta: "/novedades", migas: [{ etiqueta: "Inicio", ruta: "/" }, { etiqueta: "Novedades" }], cuerpo }));
+});
+
 inicio.get("/guia", async (c) => {
   const marco = c.get("marco");
   const q = c.req.query("q") ?? "";

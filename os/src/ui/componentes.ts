@@ -42,8 +42,10 @@ export function selector(o: {
   error?: string;
   ancho?: boolean;
   avz?: boolean;
+  /** Cuando el mismo campo sale varias veces en la pantalla. */
+  id?: string;
 }): Html {
-  const idc = `f-${o.nombre}`;
+  const idc = o.id ?? `f-${o.nombre}`;
   return h`<div class="campo ${o.ancho ? "ancho" : ""} ${o.error ? "con-error" : ""} ${o.avz && !o.error ? "avz" : ""}">
     <label for="${idc}">${o.etiqueta}${o.ayuda ? ayuda(o.ayuda) : ""}</label>
     <select id="${idc}" name="${o.nombre}">${o.opciones.map(([v, t]) => h`<option value="${v}" ${v === o.valor ? raw("selected") : ""}>${t}</option>`)}</select>

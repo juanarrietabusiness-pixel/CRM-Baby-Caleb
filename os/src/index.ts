@@ -38,6 +38,8 @@ import { servidorMcp } from "./mcp/servidor";
 import { oauthPermiso, oauthPublico, urlMetadatosRecurso } from "./rutas/oauth";
 import { leerEmpresa } from "./nucleo/empresa";
 import { ErrorUsuario } from "./nucleo/errores";
+import { ID_SOPORTE } from "./nucleo/plan";
+import { anotarFalla } from "./nucleo/fallas";
 import { COOKIE_SESION, cookieBorrar, leerSesion, type Sesion } from "./seguridad/sesiones";
 import { h, ico } from "./ui/html";
 import { pagina, paginaSuelta } from "./ui/layout";
@@ -202,6 +204,8 @@ app.use("*", async (c, next) => {
   if (s.dosfaPendiente) return fuera("/ingresar/2fa");
   if (s.usuario.rol === "agente") return fuera("/ingresar");
   if (s.debeCambiarClave && !/^\/(ajustes\/cuenta|archivos\/logo)/.test(new URL(c.req.url).pathname)) return fuera("/ajustes/cuenta/clave-nueva");
+  // Soporte entra a ayudar: la cuenta, las personas, las llaves y los respaldos son del negocio.
+  if (s.usuario.id === ID_SOPORTE && /^\/ajustes\/(cuenta(?!\/vista)|usuarios|llaves|respaldos|seguridad)/.test(new URL(c.req.url).pathname)) throw new ErrorUsuario("Eso lo hace una persona del negocio, no Soporte.", "prohibido");
   const aviso = precarga ? null : leerAviso(leerCookie(c.req.header("cookie") ?? null, COOKIE_AVISO));
   if (aviso) c.header("Set-Cookie", `${COOKIE_AVISO}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSegura(c) ? "; Secure" : ""}`, { append: true });
   c.set("sesionId", s.id);
@@ -255,6 +259,12 @@ app.onError((err, c) => {
     return html(c, paginaSuelta("No se pudo", h`<div class="caja">${cuerpo}</div>`), err.status);
   }
   console.error("error no esperado", c.req.method, c.req.path, err);
+  // Queda anotado en la base del negocio (dónde y qué clase de falla, sin datos) para quien lo alquila.
+  const base = c.get("db");
+  if (base) {
+    const p = anotarFalla(base, c.req.method, c.req.path, err).catch(() => undefined);
+    try { c.executionCtx.waitUntil(p); } catch { /* en pruebas no hay a quién dejárselo */ }
+  }
   const cuerpo = h`${aviso("Algo falló de nuestro lado. Ya quedó registrado; intente de nuevo en un momento.", "bad")}<a class="btn" href="/">Ir al Inicio</a>`;
   if (marco) return html(c, pagina(marco, { titulo: "Algo falló", activo: "", ruta: c.req.path, cuerpo }), 500);
   return html(c, paginaSuelta("Algo falló", h`<div class="caja">${cuerpo}</div>`), 500);

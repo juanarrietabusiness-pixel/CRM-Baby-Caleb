@@ -14,6 +14,7 @@ import { nuevoSecretoTotp, uriTotp, verificarTotp } from "../seguridad/totp";
 import { correoValido } from "../nucleo/formatos";
 import { leerCookie } from "../plataforma/tenencia";
 import { destinoTrasIngreso } from "./oauth";
+import { entrarComoSoporte } from "../seguridad/soporte";
 
 export const acceso = new Hono<App>();
 
@@ -197,6 +198,15 @@ acceso.post("/ingresar/activar-2fa", async (c) => {
   const codigos = await nuevosCodigos(c.get("db"), s.usuario.id, Date.now());
   c.header("Cache-Control", "no-store");
   return html(c, paginaSuelta("Códigos de respaldo", cajaCodigos(codigos, destinoTrasIngreso(c, sinConfigurar ? "/asistente" : "/"), "Ya los guardé, seguir"), e.color_acento));
+});
+
+// Soporte entra con el pase que le dio el permiso del negocio: un solo uso, dos minutos.
+acceso.get("/soporte/entrar", async (c) => {
+  const pase = c.req.query("pase") ?? "";
+  const t = pase.length >= 20 ? await entrarComoSoporte({ env: c.env, empresa: c.get("empresaReg"), db: c.get("db"), r2: c.get("r2") }, pase, { ip: ip(c), navegador: navegador(c), ahora: Date.now() }) : null;
+  if (!t) return html(c, paginaSuelta("Soporte", h`<div class="caja">${aviso("Ese pase ya no sirve: se usa una sola vez y vence en dos minutos, o el negocio terminó el permiso. Pida otro desde Mis clientes.", "bad")}</div>`), 403);
+  c.header("Set-Cookie", cookieSesion(t, esSegura(c)), { append: true });
+  return c.redirect("/", 302);
 });
 
 acceso.post("/salir", async (c) => {

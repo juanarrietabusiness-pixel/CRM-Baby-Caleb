@@ -178,6 +178,7 @@ ${estiloAcento(acento)}
       </div>
     </header>
     <main class="contenido${p.lleno ? " lleno" : ""}" id="contenido" tabindex="-1">
+      ${marco.usuario.id === "usr_soporte" ? h`<div class="aviso aviso-warn" role="status">${ico("life-buoy", 18)}<span>Está dentro como <b>Soporte</b> de ${e.nombre}. Todo lo que haga queda anotado a nombre de Soporte, y lo delicado lo confirma el negocio.</span></div>` : ""}
       ${!marco.plataforma && (e.servicio === "suspendido" || (e.servicio === "por_pagar" && ["gerencia", "administrador"].includes(marco.usuario.rol)))
         ? h`<div class="aviso ${e.servicio === "suspendido" ? "aviso-bad" : "aviso-warn"}" role="status">${ico("triangle-alert", 18)}<span>${e.servicio_texto} ${e.servicio_enlace ? h`<a href="${e.servicio_enlace}" target="_blank" rel="noopener" hx-boost="false">Ver la factura</a> · ` : ""}<a href="/soporte">Escribir a soporte</a></span></div>` : ""}
       ${marco.aviso ? h`<div class="aviso ${marco.aviso.tipo === "ok" ? "aviso-ok" : "aviso-bad"}" role="status">${ico(marco.aviso.tipo === "ok" ? "circle-check" : "triangle-alert", 18)}<span>${marco.aviso.texto}</span></div>` : ""}

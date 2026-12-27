@@ -33,11 +33,11 @@ beforeAll(async () => {
 });
 
 describe("todo por MCP", () => {
-  it("solo quedan para personas: llaves, contraseñas, el permiso de avisos del navegador, validar cobros, aprobar y las conversaciones del panel", () => {
+  it("solo quedan para personas: llaves, contraseñas, el pase de Soporte, el permiso de avisos del navegador, validar cobros, aprobar y las conversaciones del panel", () => {
     expect(CATALOGO.filter((a) => a.soloPanel).map((a) => a.id).sort()).toEqual([
       "agente.conversar", "avisos.encender_equipo", "ayudante.preguntar", "bot.ajustes", "canales.configurar", "cobros.validar", "cobros.validar_lote",
       "cuenta.cambiar_clave", "cuenta.clave_nueva", "cuenta.codigos_respaldo", "llaves.crear", "nomina.confirmar_tasas",
-      "plataforma.conectar_github", "plataforma.enlace_de_cuenta",
+      "plataforma.conectar_github", "plataforma.conectar_ia", "plataforma.enlace_de_cuenta", "plataforma.entrar",
       "por_confirmar.decidir", "por_confirmar.decidir_varias", "telegram.codigo", "usuarios.restablecer", "web.generar_llave",
     ]);
   });
