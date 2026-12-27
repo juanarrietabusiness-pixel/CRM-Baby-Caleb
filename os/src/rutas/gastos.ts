@@ -4,7 +4,7 @@ import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } fr
 import { b64 } from "../seguridad/cripto";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, casilla, insignia, selector, vacio, masOpciones } from "../ui/componentes";
+import { aviso, campo, casilla, insignia, selector, vacio, masOpciones, fechaCorta } from "../ui/componentes";
 import { dolares } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { hoyPanama, todos } from "../nucleo/db";
@@ -56,7 +56,7 @@ gastos.get("/gastos", async (c) => {
           <thead><tr><th>Número</th><th class="extra">Fecha</th><th>Descripción</th><th class="extra avz">Categoría</th><th class="num">Total</th><th>Estado</th></tr></thead>
           <tbody>${d.filas.map((g) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/gastos/${g.id}">${g.numero}</a></td>
-            <td data-label="Fecha" class="extra">${g.fecha}</td>
+            <td data-label="Fecha" class="extra">${fechaCorta(g.fecha)}</td>
             <td data-label="">${g.descripcion}${g.proveedor ? h` <span class="apagado" style="font-size:12px">· ${g.proveedor}</span>` : ""}${g.archivo_id ? h` ${ico("paperclip", 14)}` : ""}</td>
             <td data-label="Categoría" class="extra avz">${g.categoria_texto}</td>
             <td data-label="Total" class="num tc-der">${g.total_texto}</td>

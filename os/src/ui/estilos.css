@@ -656,6 +656,8 @@
   .primeros li.hecho b { color: var(--dim); text-decoration: line-through; }
   .primeros li.sigue > .ico { color: var(--accent-texto); }
   .preguntar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  button.preguntar { width: 100%; min-height: 56px; }
+  button.preguntar > span:first-child { display: inline-flex; align-items: center; gap: 8px; }
   .preguntar label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
   .preguntar input { flex: 1 1 14rem; }
   .negocios { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px; }

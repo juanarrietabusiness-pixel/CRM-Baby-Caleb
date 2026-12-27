@@ -114,6 +114,15 @@ export function cuando(ms: number | null | undefined): string {
   return `${d.getUTCDate()} ${meses[d.getUTCMonth()]} ${d.getUTCFullYear() !== hoy.getUTCFullYear() ? d.getUTCFullYear() + " " : ""}${hh}`;
 }
 
+/** Una fecha AAAA-MM-DD como se dice: «17 dic» (con el año solo si no es este). Lo que no es fecha pasa igual. */
+export function fechaCorta(f: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(f ?? "");
+  if (!m) return f ?? "—";
+  const meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const esteAnio = new Date(Date.now() - 5 * 3600_000).getUTCFullYear();
+  return `${+m[3]!} ${meses[+m[2]! - 1]}${+m[1]! !== esteAnio ? ` ${m[1]}` : ""}`;
+}
+
 export const ICONO_NOTA: Record<string, string> = { nota: "sticky-note", llamada: "phone", reunion: "calendar", tarea: "list-checks", correo: "mail", whatsapp: "messages-square" };
 const NOMBRE_NOTA: Record<string, string> = { nota: "Nota", llamada: "Llamada", reunion: "Reunión", tarea: "Tarea", correo: "Correo", whatsapp: "WhatsApp" };
 

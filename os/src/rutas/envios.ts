@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, paginaDe, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, casilla, insignia, paginador, selector, vacio } from "../ui/componentes";
+import { aviso, campo, casilla, insignia, paginador, selector, vacio, fechaCorta } from "../ui/componentes";
 import { dolares } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { hoyPanama, todos, uno } from "../nucleo/db";
@@ -76,7 +76,7 @@ envios.get("/envios", async (c) => {
           <tbody>${d.filas.map((e) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/envios/${e.id}">${e.numero}</a></td>
             <td data-label="">${e.cliente} <span class="apagado" style="font-size:12px">· ${e.direccion}</span></td>
-            <td data-label="Fecha" class="extra">${e.fecha}</td>
+            <td data-label="Fecha" class="extra">${fechaCorta(e.fecha)}</td>
             <td data-label="Zona" class="extra">${e.zona ?? "—"}</td>
             <td data-label="Repartidor" class="extra">${e.repartidor ?? h`<span class="apagado">Sin asignar</span>`}</td>
             <td data-label="Cobrar" class="num">${e.cobrar ? e.cobrar_texto : "—"}</td>

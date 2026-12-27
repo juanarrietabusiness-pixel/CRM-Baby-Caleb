@@ -75,9 +75,18 @@ inicio.get("/", async (c) => {
   rapido(enc("ventas") && rol !== "contador", "/ventas/nueva", "file-text", "Nueva cotización");
   rapido(enc("gastos") && rol !== "vendedor", "/gastos/nuevo", "wallet", "Anotar un gasto");
 
+  const mandaAqui = rol === "gerencia" || rol === "administrador";
+  const ej = mandaAqui ? datosDe<{ hay: boolean; contactos: number; articulos: number }>(await correrAccion(c, "ejemplo.ver", {})) : null;
+  const ejemplo = !ej ? "" : ej.hay
+    ? h`<div class="aviso warn" role="status">${ico("flask-conical", 18)}<span>Hay <b>datos de ejemplo</b> (${ej.contactos} clientes y ${ej.articulos} para vender). Cuando ya no los necesite, quítelos: lo suyo no se toca.</span>
+        <form method="post" action="/ejemplo/borrar"><button class="btn" data-confirmar="¿Quitar los datos de ejemplo? Lo que usted creó no se toca.">${ico("trash-2", 16)} Quitar los de ejemplo</button></form></div>`
+    : pasos && !pasos.terminados && pasos.visible
+      ? h`<form method="post" action="/ejemplo/cargar" class="acciones"><span class="ayuda-texto">¿Quiere ver el sistema con algo adentro antes de poner lo suyo?</span><button class="btn" data-ocupado="Cargando…">${ico("flask-conical", 16)} Cargar datos de ejemplo</button></form>`
+      : "";
   const cuerpo = h`
     <div class="saludo"><h2>Buenas, ${marco.usuario.nombre.split(" ")[0]}.</h2><div class="acciones">${rapidos}</div></div>
     ${pasos && !pasos.terminados && pasos.visible ? tarjetaPasos(pasos) : ""}
+    ${ejemplo}
     <section aria-labelledby="t-hoy">
       <h2 id="t-hoy" class="seccion">Para hoy ${hoy.length ? h`<span class="n">${hoy.length}</span>` : ""}</h2>
       ${hoy.length
@@ -99,11 +108,9 @@ inicio.get("/", async (c) => {
           <a href="${a.enlace ?? "/"}" style="flex:1;color:inherit">${a.texto}<br><span class="ayuda-texto" style="font-size:12px">${cuando(a.creado_en)}</span></a>
           <form method="post" action="/avisos/${a.id}/visto"><button class="btn btn-icono" aria-label="Dar por visto">${ico("check", 16)}</button></form></div>`)}</div></section>` : ""}
     </div>` : ""}
-    <form action="/guia" method="get" class="tarjeta preguntar" role="search">
-      <label for="f-guia">${ico("compass", 18)} ¿No sabe dónde se hace algo?</label>
-      <input id="f-guia" name="q" placeholder="Escríbalo con sus palabras: «cambiar un precio»…">
-      <button class="btn" aria-label="Buscar en la Guía">${ico("search", 16)}</button>
-    </form>`;
+    <button type="button" class="tarjeta preguntar" data-abrir-ayudante aria-haspopup="dialog" style="text-align:left;cursor:pointer;font:inherit;color:inherit">
+      <span>${ico("circle-help", 18)} ¿No sabe dónde se hace algo? <b>Pregunte en Ayuda</b></span><span class="ayuda-texto">Escríbalo con sus palabras y le dice dónde está.</span>
+    </button>`;
   return html(c, pagina(marco, { titulo: "Inicio", activo: "inicio", ruta: "/", cuerpo }));
 });
 
@@ -182,6 +189,19 @@ inicio.get("/buscar", async (c) => {
 });
 
 // ── La Guía ───────────────────────────────────────────────────────────────
+inicio.post("/ejemplo/cargar", async (c) => {
+  const r = await correrAccion(c, "ejemplo.cargar", {});
+  avisar(c, r.ok ? "Listo: hay unos clientes y algo que vender, de ejemplo. Practique con ellos; se quitan desde el Inicio." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/");
+});
+
+inicio.post("/ejemplo/borrar", async (c) => {
+  const r = await correrAccion(c, "ejemplo.borrar", {});
+  const d = datosDe<{ mensaje: string }>(r);
+  avisar(c, d?.mensaje ?? (r.ok ? "Hecho." : r.mensaje), r.ok ? "ok" : "bad");
+  return ir(c, "/");
+});
+
 inicio.get("/guia", async (c) => {
   const marco = c.get("marco");
   const q = c.req.query("q") ?? "";
