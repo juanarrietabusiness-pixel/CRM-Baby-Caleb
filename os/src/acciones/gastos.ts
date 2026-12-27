@@ -10,6 +10,8 @@ import { NUMERO_TOMADO, subirContador } from "../nucleo/secuencias";
 import { FECHA } from "../nucleo/lineas";
 import type { Rol } from "../nucleo/roles";
 import type { Modo } from "../nucleo/modulos";
+import { deB64 } from "../seguridad/cripto";
+import { leerRecibo } from "../contabilidad/recibo";
 
 /**
  * Las categorías de gasto son fijas: cada una cae en una cuenta del catálogo
@@ -114,6 +116,28 @@ export const FILTRO_GASTOS = z.object({
 });
 
 export const accionesGastos = [
+  accion({
+    id: "gastos.leer_recibo",
+    modulo: "gastos",
+    titulo: "Leer un recibo con la IA",
+    descripcion:
+      "Lee la foto o el PDF de un recibo y propone el gasto (fecha, comercio, número, categoría, subtotal, ITBMS y total) SIN guardarlo. Lo que no se lee viene vacío y en «dudas». Revíselo con la persona y regístrelo con gastos.registrar.",
+    roles: REGISTRAN,
+    escribe: false,
+    entrada: z.object({ archivo_base64: z.string().min(8).max(7_000_000).describe("La foto (JPG, PNG, WEBP) o el PDF del recibo en base64, hasta 5 MB.") }),
+    ejecutar: async (ctx, e, emp) => {
+      let b: Uint8Array;
+      try {
+        b = deB64(e.archivo_base64.replace(/^data:[^,]+,/, ""));
+      } catch {
+        throw new ErrorUsuario("El recibo no llegó completo. Súbalo de nuevo.");
+      }
+      const l = await leerRecibo(ctx, emp, b, categoriasDe(emp.modo));
+      const prov = l.proveedor ? await uno<{ id: string; nombre: string }>(ctx.db, "SELECT id, nombre FROM contactos WHERE archivado = 0 AND es_proveedor = 1 AND nombre = ? COLLATE NOCASE", l.proveedor) : null;
+      const txtDe = (n: number | null) => (n === null ? null : (n / 100).toFixed(2));
+      return { ...l, proveedor_id: prov?.id ?? null, subtotal_texto: txtDe(l.subtotal), itbms_texto: txtDe(l.itbms), total_texto: txtDe(l.total), revisar: "Lo leyó la IA: confirme los montos con la persona antes de registrar." };
+    },
+  }),
   accion({
     id: "gastos.buscar",
     modulo: "gastos",

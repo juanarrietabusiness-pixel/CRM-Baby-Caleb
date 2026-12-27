@@ -366,6 +366,9 @@
   html:not([data-modo="facil"]) .solo-facil { display: none; }
   .ver-avz .solo-facil[data-ver-avz] { background: var(--accent-soft); }
   .btn-fantasma { background: none; border-style: dashed; }
+  .solo-tipo { display: contents; }
+  .solo-tipo[hidden] { display: none; }
+  .recibo-primero { background: var(--accent-soft); border: 1px dashed var(--linelit); border-radius: 12px; padding: 12px; }
   [data-ver-avz] { max-width: 100%; min-width: 0; }
   [data-ver-avz] .ayuda-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pila-pag { display: flex; flex-direction: column; gap: 18px; min-width: 0; }

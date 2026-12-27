@@ -40,7 +40,7 @@ export function docFactura(e: Empresa, f: FacturaCompleta, o: { conLogo: boolean
   </article>`;
 }
 
-export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolean; volver?: string; pdf?: string }): Html {
+export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolean; volver?: string; pdf?: string; vista?: boolean }): Html {
   const aj = ajustesFacturacion(e);
   const esCot = v.estado === "cotizacion" || v.estado === "enviada";
   return h`<article class="doc">
@@ -52,6 +52,6 @@ export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolea
     ${v.nota ? h`<p class="doc-nota">${v.nota}</p>` : ""}
     ${aj.datos_pago ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
     ${aj.pie ? h`<footer class="doc-pie">${aj.pie}</footer>` : ""}
-    ${botones(o.volver, o.pdf)}
+    ${o.vista ? "" : botones(o.volver, o.pdf)}
   </article>`;
 }

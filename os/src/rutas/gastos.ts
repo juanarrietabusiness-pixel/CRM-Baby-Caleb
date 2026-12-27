@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
+import { b64 } from "../seguridad/cripto";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, casilla, insignia, selector, vacio, masOpciones } from "../ui/componentes";
@@ -64,22 +65,28 @@ gastos.get("/gastos", async (c) => {
   return html(c, pagina(c.get("marco"), { titulo: "Gastos", activo: "gastos", ruta: estado ? `/gastos?estado=${estado}` : "/gastos", migas: [{ etiqueta: "Gastos", ruta: "/gastos" }, { etiqueta: estado ? ESTADO[estado as Gasto["estado"]][0] : periodo }], cuerpo }));
 });
 
-async function formGasto(c: C, o: { url: string; v: Partial<Gasto> & { subtotal_txt?: string; itbms_txt?: string }; error?: string; nuevo: boolean }): Promise<Html> {
+async function formGasto(c: C, o: { url: string; v: Partial<Gasto> & { subtotal_txt?: string; itbms_txt?: string }; error?: string; nuevo: boolean; archivo_id?: string | undefined; leido?: string[] | undefined }): Promise<Html> {
   const proveedores = await todos<{ id: string; nombre: string }>(c.get("db"), "SELECT id, nombre FROM contactos WHERE archivado = 0 AND es_proveedor = 1 ORDER BY nombre COLLATE NOCASE LIMIT 1000");
   const v = o.v;
   return h`<form method="post" action="${o.url}" class="form tarjeta" enctype="multipart/form-data" data-hx-boost="false">
+    ${o.error ? h`<div class="ancho" role="alert">${aviso(o.error, "bad")}</div>` : ""}
+    ${o.nuevo ? h`<div class="campo ancho recibo-primero">
+      <label for="f-recibo">${o.archivo_id ? "Recibo guardado. ¿Otra foto?" : "Empiece por la foto del recibo"}</label>
+      <input id="f-recibo" type="file" name="recibo" accept="image/*,application/pdf" capture="environment">
+      <div class="acciones" style="margin-top:8px"><button class="btn" formaction="/gastos/leer" formnovalidate data-ocupado="Leyendo el recibo…">${ico("sparkles", 16)} Leer el recibo y llenar el gasto</button><span class="ayuda-texto">Hasta 5 MB. La IA propone y usted revisa. También puede llenarlo a mano.</span></div>
+      ${o.leido ? aviso(h`Lo leyó la IA: <b>revise los montos</b> antes de guardar. ${o.leido.join(" ")}`, "warn") : ""}
+    </div>` : h`<div class="campo ancho"><label for="f-recibo">Foto o PDF del recibo</label><input id="f-recibo" type="file" name="recibo" accept="image/*,application/pdf" capture="environment"><span class="ayuda-texto">Hasta 5 MB. Desde el teléfono abre la cámara.</span></div>`}
     ${campo({ nombre: "fecha", etiqueta: "Fecha del recibo", tipo: "date", valor: v.fecha ?? hoyPanama(), requerido: true })}
     ${selector({ nombre: "categoria", etiqueta: "Categoría", opciones: categoriasDe(v.categoria === "mercancia" ? "ambos" : c.get("marco").empresa.modo), valor: v.categoria ?? "otros", ayuda: "Cada categoría cae sola en su cuenta contable. No hay que escoger cuentas." })}
     ${campo({ nombre: "descripcion", etiqueta: "Descripción", valor: v.descripcion, requerido: true, ancho: true, placeholder: "p. ej. Pauta en Meta de enero" })}
-    <div class="campo avz"><label for="f-proveedor_id">Proveedor</label>
+    <div class="campo ${o.leido ? "" : "avz"}"><label for="f-proveedor_id">Proveedor</label>
       <select id="f-proveedor_id" name="proveedor_id"><option value="">— Sin proveedor —</option>${proveedores.map((p) => h`<option value="${p.id}" ${p.id === v.proveedor_id ? raw("selected") : ""}>${p.nombre}</option>`)}</select></div>
-    ${campo({ avz: true, nombre: "factura_proveedor", etiqueta: "Número de su factura", valor: v.factura_proveedor, ayuda: "Si lo escribe, el sistema no deja registrar dos veces la misma factura." })}
+    ${campo({ avz: !o.leido, nombre: "factura_proveedor", etiqueta: "Número de su factura", valor: v.factura_proveedor, ayuda: "Si lo escribe, el sistema no deja registrar dos veces la misma factura." })}
     ${campo({ nombre: "subtotal", etiqueta: "Monto sin ITBMS ($)", valor: v.subtotal_txt ?? dolares(v.subtotal), inputmode: "decimal", requerido: true })}
-    ${campo({ avz: true, nombre: "itbms", etiqueta: "ITBMS del recibo ($)", valor: v.itbms_txt ?? dolares(v.itbms), inputmode: "decimal", ayuda: "Vacío y marcado «lleva ITBMS»: se calcula el 7 %." })}
+    ${campo({ avz: !o.leido, nombre: "itbms", etiqueta: "ITBMS del recibo ($)", valor: v.itbms_txt ?? dolares(v.itbms), inputmode: "decimal", ayuda: "Vacío y marcado «lleva ITBMS»: se calcula el 7 %." })}
     ${o.nuevo ? h`<div class="campo" style="align-self:end">${casilla({ nombre: "con_itbms", etiqueta: "Lleva ITBMS (7 %)" })}</div>` : ""}
     ${o.nuevo ? selector({ nombre: "metodo", etiqueta: "Cómo se pagó", opciones: METODOS_GASTO.map((m) => [m, NOMBRE_METODO_GASTO[m]!]), valor: v.metodo ?? "transferencia" }) : ""}
-    <div class="campo ancho"><label for="f-recibo">Foto o PDF del recibo</label><input id="f-recibo" type="file" name="recibo" accept="image/*,application/pdf" capture="environment"><span class="ayuda-texto">Hasta 5 MB. Desde el teléfono abre la cámara.</span></div>
-    ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
+${o.archivo_id ? h`<input type="hidden" name="archivo_id" value="${o.archivo_id}">` : ""}
     <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Registrar gasto" : "Guardar cambios"}</button><a class="btn" href="/gastos">Cancelar</a>${masOpciones("Más opciones", "proveedor, número de factura, ITBMS exacto")}</div>
   </form>`;
 }
@@ -95,6 +102,42 @@ gastos.get("/gastos/nuevo", async (c) => {
   if (!registra(c)) return c.redirect("/gastos", 302);
   const cuerpo = await formGasto(c, { url: "/gastos/nuevo", v: {}, nuevo: true });
   return html(c, pagina(c.get("marco"), { titulo: "Nuevo gasto", activo: "gastos", ruta: "/gastos/nuevo", migas: [{ etiqueta: "Gastos", ruta: "/gastos" }, { etiqueta: "Nuevo" }], cuerpo }));
+});
+
+/** La foto primero: se guarda, la IA propone el gasto y la persona lo revisa antes de registrarlo. */
+gastos.post("/gastos/leer", async (c) => {
+  if (!registra(c)) return c.redirect("/gastos", 302);
+  const b = await formulario(c);
+  const f = Array.isArray(b.recibo) ? b.recibo[0] : b.recibo;
+  const v: Partial<Gasto> & { subtotal_txt?: string; itbms_txt?: string } = { fecha: txt(b, "fecha") ?? "", categoria: (txt(b, "categoria") ?? "otros") as Gasto["categoria"], descripcion: txt(b, "descripcion") ?? "", factura_proveedor: txt(b, "factura_proveedor") ?? "", subtotal_txt: txt(b, "subtotal") ?? "", itbms_txt: txt(b, "itbms") ?? "", proveedor_id: txt(b, "proveedor_id") ?? null };
+  let archivo = txt(b, "archivo_id");
+  let error = "";
+  let leido: string[] | undefined;
+  if (!(f instanceof File) || f.size === 0) error = "Escoja primero la foto o el PDF del recibo.";
+  else {
+    try {
+      const datos = await f.arrayBuffer();
+      archivo = await guardarArchivo(c.get("ctx"), { nombre: f.name, tipo: f.type, datos, carpeta: "respaldos" });
+      const r = await correrAccion(c, "gastos.leer_recibo", { archivo_base64: b64(new Uint8Array(datos)) });
+      const d = datosDe<{ fecha: string | null; descripcion: string; categoria: string | null; numero: string; proveedor: string; proveedor_id: string | null; subtotal_texto: string | null; itbms_texto: string | null; dudas: string[] }>(r);
+      if (!d) error = r.ok ? "" : r.mensaje;
+      else {
+        if (d.fecha) v.fecha = d.fecha;
+        if (d.categoria) v.categoria = d.categoria as Gasto["categoria"];
+        if (d.descripcion) v.descripcion = d.descripcion;
+        if (d.numero) v.factura_proveedor = d.numero;
+        if (d.proveedor_id) v.proveedor_id = d.proveedor_id;
+        if (d.subtotal_texto) v.subtotal_txt = d.subtotal_texto;
+        if (d.itbms_texto) v.itbms_txt = d.itbms_texto;
+        leido = [...(d.proveedor && !d.proveedor_id ? [`El comercio «${d.proveedor}» no está entre sus proveedores.`] : []), ...d.dudas];
+      }
+    } catch (e) {
+      if (!(e instanceof ErrorUsuario)) throw e;
+      error = e.message;
+    }
+  }
+  const cuerpo = await formGasto(c, { url: "/gastos/nuevo", v, error, nuevo: true, archivo_id: archivo, leido });
+  return html(c, pagina(c.get("marco"), { titulo: "Nuevo gasto", activo: "gastos", ruta: "/gastos/nuevo", migas: [{ etiqueta: "Gastos", ruta: "/gastos" }, { etiqueta: "Nuevo" }], cuerpo }), error ? 422 : 200);
 });
 
 gastos.post("/gastos/nuevo", async (c) => {
@@ -117,7 +160,7 @@ gastos.post("/gastos/nuevo", async (c) => {
     ...(txt(b, "itbms") ? { itbms: txt(b, "itbms") } : {}),
     con_itbms: txt(b, "con_itbms") === "1",
     metodo: txt(b, "metodo"),
-    ...(archivo ? { archivo_id: archivo } : {}),
+    ...(archivo ?? txt(b, "archivo_id") ? { archivo_id: archivo ?? txt(b, "archivo_id") } : {}),
   };
   const r = error ? null : await correrAccion(c, "gastos.registrar", args);
   const d = r ? datosDe<{ id: string; numero: string }>(r) : null;
@@ -126,7 +169,7 @@ gastos.post("/gastos/nuevo", async (c) => {
     return ir(c, "/gastos");
   }
   const v = { fecha: args.fecha ?? "", categoria: args.categoria as Gasto["categoria"], descripcion: args.descripcion, factura_proveedor: txt(b, "factura_proveedor") ?? "", subtotal_txt: txt(b, "subtotal") ?? "", itbms_txt: txt(b, "itbms") ?? "", metodo: args.metodo as Gasto["metodo"] };
-  const cuerpo = await formGasto(c, { url: "/gastos/nuevo", v, error: error || (r && !r.ok ? r.mensaje : ""), nuevo: true });
+  const cuerpo = await formGasto(c, { url: "/gastos/nuevo", v, error: error || (r && !r.ok ? r.mensaje : ""), nuevo: true, archivo_id: args.archivo_id });
   return html(c, pagina(c.get("marco"), { titulo: "Nuevo gasto", activo: "gastos", ruta: "/gastos/nuevo", migas: [{ etiqueta: "Gastos", ruta: "/gastos" }, { etiqueta: "Nuevo" }], cuerpo }), 422);
 });
 

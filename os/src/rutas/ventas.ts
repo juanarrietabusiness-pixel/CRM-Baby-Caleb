@@ -10,6 +10,8 @@ import { hoyPanama, todos, uno } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
 import { NOMBRE_ESTADO_VENTA, nombrePeriodo, type EstadoVenta, type Iguala, type VentaCompleta } from "../acciones/ventas";
 import { articulosParaSelector, clientesParaSelector } from "./facturas";
+import { erroresDe, leer, pantalla } from "./facturar";
+import { ajustesFacturacion } from "../acciones/sistema";
 import { NOMBRE_ESTADO_ENTREGA, type EstadoEntrega } from "../acciones/envios";
 
 export const ventas = new Hono<App>();
@@ -82,20 +84,45 @@ function entradaVenta(b: Awaited<ReturnType<typeof formulario>>) {
 
 ventas.get("/ventas/nueva", async (c) => {
   if (!vende(c)) return c.redirect("/ventas", 302);
-  const cuerpo = await formVenta(c, { url: "/ventas/nueva", v: { contacto_id: c.req.query("contacto") ?? "", lineas: [] }, nuevo: true });
-  return html(c, pagina(c.get("marco"), { titulo: "Nueva cotización", activo: "ventas", ruta: "/ventas/nueva", migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: "Nueva" }], cuerpo }));
+  // El mismo armador de la factura: a quién (con buscador), qué y a cuánto, y el dibujo al lado.
+  const cid = c.req.query("contacto") ?? "";
+  const cli = cid ? await uno<{ id: string; nombre: string }>(c.get("db"), "SELECT id, nombre FROM contactos WHERE id = ? AND archivado = 0", cid) : null;
+  const sinImpuesto = ajustesFacturacion(c.get("marco").empresa).impuesto === "exento";
+  return pantalla(c, { contacto_id: cli?.id ?? "", cliente: cli?.nombre ?? "", nuevo: false, celular: "", correo: "", ruc: "", dv: "", lineas: [], itbms: sinImpuesto ? "sin" : "mas", fecha: "", dias: "", descuento: "", nota: "" }, {}, 200, "cotizacion");
 });
 
 ventas.post("/ventas/nueva", async (c) => {
-  const { args, v } = entradaVenta(await formulario(c));
-  const r = await correrAccion(c, "ventas.crear", args);
+  if (!vende(c)) return c.redirect("/ventas", 302);
+  const { v, args, lineas } = leer(c, await formulario(c));
+  const errores: Record<string, string> = {};
+  // Escribió el nombre y no lo escogió: si hay uno solo que se llama así, es ese; si no, que lo diga.
+  if (!v.contacto_id && v.cliente && !v.nuevo) {
+    const iguales = await todos<{ id: string }>(c.get("db"), "SELECT id FROM contactos WHERE archivado = 0 AND nombre = ? COLLATE NOCASE LIMIT 2", v.cliente);
+    if (iguales.length === 1) v.contacto_id = iguales[0]!.id;
+    else if (iguales.length > 1) errores.contacto_id = "Hay más de un cliente con ese nombre: escójalo de la lista.";
+    else {
+      v.nuevo = true;
+      errores.contacto_id = "Ese cliente es nuevo. Ponga su celular (o déjelo vacío) y toque el botón otra vez para crearlo con su cotización.";
+    }
+  }
+  if (!v.contacto_id && !v.cliente) errores.contacto_id = "¿A quién le cotiza? Escoja o escriba el cliente.";
+  if (!lineas.length) errores.lineas = "Escriba qué le cotiza y el precio.";
+  else if (v.lineas.some((l) => !l.descripcion)) errores.lineas = "A una línea le falta qué es lo que cotiza.";
+  else if (v.lineas.some((l) => !l.precio && !l.articulo_id)) errores.lineas = "A una línea le falta el precio.";
+  if (Object.keys(errores).length) return pantalla(c, v, errores, 422, "cotizacion");
+  if (!v.contacto_id) {
+    const r = await correrAccion(c, "contactos.crear", { ...(args.cliente_nuevo as object), es_cliente: true, nombre_confirmado: true });
+    const d = datosDe<{ id: string }>(r);
+    if (!d) return pantalla(c, v, erroresDe(r as { mensaje: string }), 422, "cotizacion");
+    v.contacto_id = d.id;
+  }
+  const r = await correrAccion(c, "ventas.crear", { contacto_id: v.contacto_id, lineas, ...(v.nota ? { nota: v.nota } : {}) });
   const d = datosDe<{ id: string; numero: string }>(r);
   if (d) {
     avisar(c, `Cotización ${d.numero} creada.`);
     return ir(c, `/ventas/${d.id}`);
   }
-  const cuerpo = await formVenta(c, { url: "/ventas/nueva", v, error: r.ok ? "" : r.mensaje, nuevo: true });
-  return html(c, pagina(c.get("marco"), { titulo: "Nueva cotización", activo: "ventas", ruta: "/ventas/nueva", migas: [{ etiqueta: "Ventas", ruta: "/ventas" }, { etiqueta: "Nueva" }], cuerpo }), 422);
+  return pantalla(c, v, erroresDe(r as { mensaje: string }), 422, "cotizacion");
 });
 
 async function fichaVenta(c: C, v: VentaCompleta, error?: string): Promise<Html> {

@@ -215,6 +215,7 @@ function formContacto(o: { accionUrl: string; v: Partial<Contacto>; errores?: Re
   const v = o.v;
   const err = o.errores ?? {};
   return h`<form method="post" action="${o.accionUrl}" class="form tarjeta">
+    ${Object.keys(err).length ? h`<div class="ancho" role="alert">${aviso(err._ ?? "Revise lo marcado en rojo: falta algo o no quedó bien escrito.", "bad")}</div>` : ""}
     ${selector({ avz: true, nombre: "tipo", etiqueta: "Es", opciones: [["persona", "Una persona"], ["empresa", "Una empresa"]], valor: v.tipo ?? "persona" })}
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre, ayuda: "El nombre real: es el que va en cotizaciones y facturas.", autocomplete: "off" })}
     ${campo({ nombre: "celular", etiqueta: "Celular", valor: celularBonito(v.celular ?? null), tipo: "tel", inputmode: "tel", error: err.celular, ayuda: "Con o sin +507. Es la llave: no puede haber dos contactos con el mismo celular." })}
@@ -230,7 +231,6 @@ function formContacto(o: { accionUrl: string; v: Partial<Contacto>; errores?: Re
       ${casilla({ nombre: "es_proveedor", etiqueta: "Es proveedor", marcada: v.es_proveedor === 1 })}
       ${casilla({ nombre: "nombre_confirmado", etiqueta: "Es su nombre real", marcada: o.nuevo || v.nombre_confirmado === 1, ayuda: "Para marcarlo como cliente hace falta confirmar el nombre (no un apodo de WhatsApp)." })}
     </div>
-    ${err._ ? h`<div class="ancho">${aviso(err._, "bad")}</div>` : ""}
     <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/contactos" : `/contactos/${v.id}`}">Cancelar</a>${masOpciones("Más opciones", "RUC, dirección, etiquetas")}</div>
   </form>`;
 }
