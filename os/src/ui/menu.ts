@@ -52,6 +52,15 @@ export function menuDe(m: Modulo, rol: Rol): EntradaMenu[] {
   return m.menu.filter((e) => AJUSTES_POR_ROL[e.ruta]?.includes(rol) ?? true);
 }
 
+/** ¿Ese puesto abre esa pantalla? Las de adentro siguen a la del menú que tienen encima. */
+export function puedeAbrir(modulo: string, ruta: string, rol: Rol): boolean {
+  if (NO_VE[rol].includes(modulo)) return false;
+  const bajo = (r: string) => ruta === r || ruta.startsWith(`${r}/`);
+  if (NO_ABRE[rol]?.some(bajo)) return false;
+  const deAjustes = Object.keys(AJUSTES_POR_ROL).filter(bajo).sort((a, b) => b.length - a.length)[0];
+  return !deAjustes || AJUSTES_POR_ROL[deAjustes]!.includes(rol);
+}
+
 /** Quien lleva los libros los necesita completos, escoja lo que escoja la empresa. */
 export function menuSencillo(emp: Pick<Empresa, "ajustes">, rol: Rol): boolean {
   return emp.ajustes.menu?.estilo !== "completo" && rol !== "contador";

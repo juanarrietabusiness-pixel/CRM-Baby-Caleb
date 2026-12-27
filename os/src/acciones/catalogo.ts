@@ -26,6 +26,7 @@ import { accionesEnvios } from "./envios";
 import { accionesWeb } from "./web";
 import { accionesNomina } from "./nomina";
 import { accionesAgente } from "./agente";
+import { accionesAyudante } from "./ayudante";
 import { accionesMarketing } from "./marketing";
 import { accionesSocios, accionesSoporte } from "./socios";
 import { accionesBitacora, accionesConfirmar, accionesCuenta, accionesGuia, accionesLlaves, accionesNotas, accionesUsuarios } from "./administracion";
@@ -37,6 +38,7 @@ import { accionesBitacora, accionesConfirmar, accionesCuenta, accionesGuia, acci
  */
 export const CATALOGO: readonly Accion[] = [
   ...accionesInicio,
+  ...accionesAyudante,
   ...accionesPlataforma,
   ...accionesEmpresa,
   ...accionesMarca,

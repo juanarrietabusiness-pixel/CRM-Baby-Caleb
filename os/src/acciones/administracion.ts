@@ -10,7 +10,6 @@ import { claveSegura, hashClave, sha256, token, verificarClave } from "../seguri
 import { cerrarTodas } from "../seguridad/sesiones";
 import type { Ctx } from "../nucleo/contexto";
 import { ejecutarAccion } from "./ejecutar";
-import { buscarEnGuia } from "../ui/guia";
 import { hacerRespaldo, listarRespaldos } from "../plataforma/respaldos";
 
 // ── Notas y actividades ────────────────────────────────────────────────────
@@ -518,16 +517,6 @@ export const accionesConfirmar = [
 
 // ── Guía y respaldos ───────────────────────────────────────────────────────
 export const accionesGuia = [
-  accion({
-    id: "guia.buscar",
-    modulo: "inicio",
-    titulo: "Buscar en la Guía",
-    descripcion: "Busca una tarea con sus propias palabras («¿cómo creo un cliente?») y dice dónde se hace en el sistema y con qué herramienta.",
-    roles: TODOS,
-    escribe: false,
-    entrada: z.object({ texto: z.string().trim().max(200).optional() }),
-    ejecutar: async (ctx, e, emp) => buscarEnGuia(e.texto ?? "", { rol: ctx.usuario.rol, empresa: emp, plataforma: ctx.empresa.plataforma }),
-  }),
   accion({
     id: "respaldos.listar",
     modulo: "ajustes",

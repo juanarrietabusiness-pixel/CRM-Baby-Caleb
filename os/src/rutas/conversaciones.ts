@@ -297,6 +297,7 @@ function cabezaConv(c: C, v: VistaConversacion, oob = false): Html {
       <form method="post" action="/conversaciones/${v.id}/devolver" hx-post="/conversaciones/${v.id}/devolver" ${SOLO_CHAT}><button data-ocupado="…" aria-pressed="${bot}" ${bot || v.exencion?.exento ? raw("disabled") : ""}>${ico("bot", 16)} Contesta el bot</button></form>
       <form method="post" action="/conversaciones/${v.id}/tomar" hx-post="/conversaciones/${v.id}/tomar" ${SOLO_CHAT}><button data-ocupado="…" aria-pressed="${mia || deOtra}" ${mia ? raw("disabled") : ""} ${deOtra ? raw(`title="Toque para atenderla usted"`) : ""}>${ico("user", 16)} ${deOtra ? `Contesta ${v.asignada ?? "otra persona"}` : "Contesto yo"}</button></form>
     </div>
+    <button type="button" class="btn btn-icono solo-tel" data-abrir-ayudante aria-label="Ayuda">${ico("circle-help", 18)}</button>
     <button type="button" class="btn btn-icono solo-angosto" data-ver-cliente aria-label="Ver los datos y la cuenta del cliente">${ico("user-round-search", 18)}</button>
     ${cerrada ? "" : h`<form method="post" action="/conversaciones/${v.id}/cerrar"><button class="btn" data-ocupado="…" title="Cerrar: dar por terminada la conversación" aria-label="Cerrar la conversación">${ico("check", 16)} <span class="d-only">Cerrar</span></button></form>`}
   </div>`;

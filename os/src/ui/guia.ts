@@ -1,6 +1,7 @@
 import type { Empresa } from "../nucleo/empresa";
 import { moduloEncendido } from "../nucleo/empresa";
 import type { Rol } from "../nucleo/roles";
+import { todoElMapa } from "./mapa";
 import { cabeEnModo, decir, type Solo } from "../nucleo/giro";
 
 /**
@@ -165,6 +166,7 @@ export interface ResultadoGuia {
   titulo: string;
   como: string;
   ruta: string;
+  modulo: string;
   herramienta_mcp?: string;
 }
 
@@ -172,24 +174,37 @@ export function tareasVisibles(rol: Rol, e: Empresa, plataforma = false): Tarea[
   return TAREAS.filter((t) => (plataforma || !t.soloPlataforma) && moduloEncendido(e, t.modulo) && cabeEnModo(t.solo, e.modo) && (!t.roles || t.roles.includes(rol)));
 }
 
+const COMUNES = new Set(["como", "para", "una", "los", "las", "que", "del", "con", "donde", "quiero", "puedo", "hago", "hacer", "por", "mis"]);
+
+/**
+ * Busca en las tareas escritas a mano y en el mapa del panel (cada pantalla y
+ * cada botón, sacado del código). Lo escrito a mano va primero: tiene las
+ * palabras de la gente. Lo del mapa que ya cuenta una tarea no se repite.
+ */
 export function buscarEnGuia(texto: string, o: { rol: Rol; empresa: Empresa; plataforma?: boolean }): { frecuentes: ResultadoGuia[]; resultados: ResultadoGuia[] } {
   const visibles = tareasVisibles(o.rol, o.empresa, o.plataforma);
   const m = o.empresa.modo;
-  const fmt = (t: Tarea): ResultadoGuia => ({ titulo: decir(m, t.titulo), como: decir(m, t.como), ruta: t.ruta, ...(t.herramienta ? { herramienta_mcp: t.herramienta } : {}) });
+  const fmt = (t: Pick<Tarea, "titulo" | "como" | "ruta" | "modulo" | "herramienta">): ResultadoGuia => ({ titulo: decir(m, t.titulo), como: decir(m, t.como), ruta: t.ruta, modulo: t.modulo, ...(t.herramienta ? { herramienta_mcp: t.herramienta } : {}) });
   const frecuentes = visibles.filter((t) => t.frecuentePara?.includes(o.rol)).slice(0, 4).map(fmt);
-  const q = sinTildes(texto).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["como", "para", "una", "los", "las", "que", "del", "con"].includes(w));
-  if (!q.length) return { frecuentes, resultados: visibles.map(fmt) };
-  const puntuadas = visibles
-    .map((t) => {
-      const heno = sinTildes(`${t.titulo} ${t.palabras} ${t.como}`);
+  const contadas = new Set(visibles.map((t) => t.herramienta).filter(Boolean));
+  const titulos = new Set(visibles.map((t) => sinTildes(t.titulo)));
+  const delMapa = todoElMapa(o).filter((x) => !(x.herramienta && contadas.has(x.herramienta)) && !titulos.has(sinTildes(x.titulo)) && !!titulos.add(sinTildes(x.titulo)));
+  const q = sinTildes(texto).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !COMUNES.has(w));
+  if (!q.length) return { frecuentes, resultados: [...visibles, ...delMapa].map(fmt) };
+  const todas = [
+    ...visibles.map((t) => ({ t, alto: sinTildes(`${t.titulo} ${t.palabras}`), bajo: sinTildes(t.como), peso: 1 })),
+    ...delMapa.map((t) => ({ t, alto: sinTildes(t.titulo), bajo: sinTildes(t.como), peso: 0.6 })),
+  ];
+  const raiz = (w: string) => (w.length > 4 ? w.slice(0, -1) : w); // cobro → cobr: encuentra cobrar, cobros…
+  // Una palabra que sale en todos lados («factura») dice poco; una rara («cufe») dice mucho.
+  const valor = new Map(q.map((w) => [w, Math.log(1 + todas.length / (1 + todas.filter((x) => x.alto.includes(raiz(w))).length))]));
+  const puntuadas = todas
+    .map((x) => {
       let p = 0;
-      for (const w of q) {
-        if (heno.includes(w)) p += 2;
-        else if (w.length > 4 && heno.includes(w.slice(0, -1))) p += 1; // plural/singular
-      }
-      return { t, p };
+      for (const w of q) p += valor.get(w)! * (x.alto.includes(w) ? 3 : x.alto.includes(raiz(w)) ? 2.5 : x.bajo.includes(raiz(w)) ? 1 : 0);
+      return { t: x.t, p: p * x.peso };
     })
     .filter((x) => x.p > 0)
-    .sort((a, b) => b.p - a.p);
+    .sort((x, y) => y.p - x.p);
   return { frecuentes, resultados: puntuadas.slice(0, 8).map((x) => fmt(x.t)) };
 }

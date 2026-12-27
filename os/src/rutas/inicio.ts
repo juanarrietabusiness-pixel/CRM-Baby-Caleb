@@ -5,6 +5,9 @@ import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, selector, vacio } from "../ui/componentes";
 import { buscarEnGuia, sinTildes, tareasVisibles } from "../ui/guia";
+import type { BotonExplicado } from "../ui/mapa";
+import { tieneCerebro, ultimoDelHilo } from "../agente/motor";
+import type { GrupoEncontrado } from "../acciones/ayudante";
 import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { todos, uno } from "../nucleo/db";
 import { formatoDinero } from "../nucleo/dinero";
@@ -109,6 +112,54 @@ inicio.post("/primeros-pasos/:que{ocultar|mostrar}", async (c) => {
   return ir(c, "/");
 });
 
+const ICONO_GRUPO: Record<GrupoEncontrado["tipo"], string> = { contactos: "user", articulos: "package", facturas: "receipt-text", ventas: "handshake", chats: "messages-square", gastos: "wallet" };
+
+// ── El ayudante: sabe en qué pantalla está y qué hace cada botón ──────────
+const enlaceAyuda = (x: { ruta: string; texto: string; como?: string }): Html =>
+  x.como
+    ? h`<div class="ayuda-paso"><b>${x.texto}</b><span>${x.como}</span><a class="btn" href="${x.ruta}">Llévame ahí ${ico("chevron-right", 16)}</a></div>`
+    : h`<a class="btn" href="${x.ruta}">${x.texto} ${ico("chevron-right", 16)}</a>`;
+const burbujaAyuda = (autor: "persona" | "agente", texto: string, extra: Html | string = ""): Html => h`<div class="ayuda-msj ${autor}"><p>${texto}</p>${extra}</div>`;
+
+inicio.get("/ayudante", async (c) => {
+  const marco = c.get("marco");
+  const ruta = (c.req.query("ruta") ?? "/").slice(0, 300);
+  const p = datosDe<{ nombre: string | null; para: string; botones: BotonExplicado[] }>(await correrAccion(c, "guia.pantalla", { ruta }));
+  const hilo = c.req.query("hilo");
+  const antes = hilo ? await ultimoDelHilo(c.get("ctx"), hilo) : [];
+  const conIa = tieneCerebro(marco.empresa);
+  const cuerpo = h`
+    ${p?.nombre
+      ? h`<section class="ayuda-aqui"><h3>${p.nombre}</h3><p>${p.para}</p>
+          ${p.botones.length ? h`<details><summary>Qué hace cada botón (${p.botones.length}) ${ico("chevron-down", 14, "chev")}</summary><dl>${p.botones.map((b) => h`<dt>${b.letrero ?? b.titulo}</dt><dd>${b.letrero && b.letrero !== b.titulo ? `${b.titulo}. ` : ""}${b.que}</dd>`)}</dl></details>` : ""}</section>`
+      : ""}
+    <div id="ayuda-hilo" aria-live="polite">${antes.map((m) => burbujaAyuda(m.autor, m.texto))}</div>
+    <form hx-post="/ayudante" hx-target="#ayuda-hilo" hx-swap="beforeend" class="ayuda-form" data-ayuda-form>
+      <input type="hidden" name="ruta" value="${ruta}"><input type="hidden" name="hilo_id" value="${hilo && antes.length ? hilo : ""}" data-ayuda-id>
+      <label class="sr-only" for="ayuda-texto">Su pregunta</label>
+      <input id="ayuda-texto" name="texto" required maxlength="2000" autocomplete="off" placeholder="${conIa ? "Pregunte o pida: «factúrale a Ana»" : "¿Qué quiere hacer?"}">
+      <button class="btn btn-primario btn-icono" aria-label="Enviar">${ico("send", 18)}</button>
+    </form>
+    <p class="ayuda-espera ayuda-texto" role="status">Pensando…</p>
+    <p class="ayuda-texto">${conIa
+      ? "Lo que toca dinero o a un cliente queda por confirmar."
+      : ["gerencia", "administrador"].includes(marco.usuario.rol)
+        ? h`Le digo dónde se hace todo. Para que además lo haga por usted, <a href="/ajustes/conexiones#cerebro">ponga la llave de IA</a>.`
+        : "Le digo dónde se hace todo."} <a href="/guia">Ver la Guía completa</a></p>`;
+  return html(c, cuerpo);
+});
+
+inicio.post("/ayudante", async (c) => {
+  const b = await formulario(c);
+  const texto = txt(b, "texto") ?? "";
+  const r = await correrAccion(c, "ayudante.preguntar", { texto, ruta: txt(b, "ruta") || undefined, hilo_id: txt(b, "hilo_id") || undefined });
+  const d = datosDe<{ texto: string; enlaces: { ruta: string; texto: string; como?: string }[]; hilo_id: string | null; por_confirmar: number }>(r);
+  if (!d) return html(c, h`${burbujaAyuda("persona", texto)}${burbujaAyuda("agente", r.ok ? "Listo." : r.mensaje)}`);
+  if (d.hilo_id) c.header("X-Ayuda-Hilo", d.hilo_id);
+  const extra = h`${d.enlaces.map(enlaceAyuda)}${d.por_confirmar && ["gerencia", "administrador"].includes(c.get("marco").usuario.rol) ? h`<a class="btn" href="/ajustes/por-confirmar">Ver lo que falta confirmar ${ico("chevron-right", 16)}</a>` : ""}`;
+  return html(c, h`${burbujaAyuda("persona", texto)}${burbujaAyuda("agente", d.texto, extra)}`);
+});
+
 // ── Ctrl K: buscar en todo ────────────────────────────────────────────────
 inicio.get("/buscar", async (c) => {
   const marco = c.get("marco");
@@ -117,18 +168,8 @@ inicio.get("/buscar", async (c) => {
   const grupos: Html[] = [];
   const guia = buscarEnGuia(q, { rol: marco.usuario.rol, empresa: e, plataforma: marco.plataforma });
   if (q.length >= 2) {
-    if (moduloEncendido(e, "contactos")) {
-      const r = await correrAccion(c, "contactos.buscar", { texto: q, por_pagina: 6 });
-      const filas = r.ok && "datos" in r ? (r.datos as { filas: { id: string; nombre: string; celular: string | null; es_cliente: number }[] }).filas : [];
-      if (filas.length)
-        grupos.push(h`<div class="grupo">Contactos</div>${filas.map((f) => h`<a href="/contactos/${f.id}" role="option">${ico("user", 16)}<span>${f.nombre}</span><small>${celularBonito(f.celular)}${f.es_cliente ? " · cliente" : ""}</small></a>`)}`);
-    }
-    if (moduloEncendido(e, "articulos")) {
-      const r = await correrAccion(c, "articulos.buscar", { texto: q, por_pagina: 6 });
-      const filas = r.ok && "datos" in r ? (r.datos as { filas: { id: string; nombre: string; codigo: string; precio: number }[] }).filas : [];
-      if (filas.length)
-        grupos.push(h`<div class="grupo">${decir(e.modo, "Productos y servicios")}</div>${filas.map((f) => h`<a href="/articulos/${f.id}" role="option">${ico("package", 16)}<span>${f.nombre}</span><small>${f.codigo} · ${formatoDinero(f.precio)}</small></a>`)}`);
-    }
+    for (const g of datosDe<GrupoEncontrado[]>(await correrAccion(c, "buscar.todo", { texto: q })) ?? [])
+      grupos.push(h`<div class="grupo">${g.nombre}</div>${g.filas.map((f) => h`<a href="${f.ruta}" role="option">${ico(ICONO_GRUPO[g.tipo], 16)}<span>${f.titulo}</span><small>${f.detalle}</small></a>`)}`);
     const apps = e.encendidos.filter((m) => sinTildes(m.nombre).includes(sinTildes(q)));
     if (apps.length) grupos.push(h`<div class="grupo">Ir a</div>${apps.map((m) => h`<a href="${m.menu[0]?.ruta ?? "/"}" role="option">${ico(m.icono, 16)}<span>${m.nombre}</span></a>`)}`);
   }
@@ -153,7 +194,14 @@ inicio.get("/guia", async (c) => {
     </form>
     ${!q && g.frecuentes.length ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("star", 18)} En su puesto lo que más se usa</div><div style="display:flex;flex-direction:column;gap:8px">${g.frecuentes.map(fila)}</div></section>` : ""}
     <section class="tarjeta"><div class="tarjeta-titulo">${ico("compass", 18)} ${q ? `Resultados para «${q}»` : "Todo lo que se puede hacer"}</div>
-      ${g.resultados.length ? h`<div style="display:flex;flex-direction:column;gap:8px">${g.resultados.map(fila)}</div>` : vacio("search", "No encontré esa tarea", decir(marco.empresa.modo, "Pruebe con otras palabras, o con Ctrl K para buscar contactos y productos."))}
+      ${!g.resultados.length
+        ? vacio("search", "No encontré esa tarea", decir(marco.empresa.modo, "Pruebe con otras palabras, o con Ctrl K para buscar contactos y productos."))
+        : q
+          ? h`<div style="display:flex;flex-direction:column;gap:8px">${g.resultados.map(fila)}</div>`
+          : marco.empresa.encendidos.map((m) => {
+              const suyas = g.resultados.filter((t) => t.modulo === m.id);
+              return suyas.length ? h`<details class="guia-grupo"><summary>${ico(m.icono, 18)}<span>${m.nombre}</span><small>${suyas.length}</small>${ico("chevron-down", 14, "chev")}</summary><div>${suyas.map(fila)}</div></details>` : "";
+            })}
     </section>
     <p class="ayuda-texto">Con el teclado: <span class="tecla">N</span> crear lo de esta pantalla · <span class="tecla">/</span> buscar · <span class="tecla">↑</span> <span class="tecla">↓</span> recorrer la lista · <span class="tecla">Enter</span> abrir · <span class="tecla">Esc</span> cerrar · <span class="tecla">Ctrl K</span> buscar en todo · <span class="tecla">Ctrl J</span> esta Guía.</p>`;
   return html(c, pagina(marco, { titulo: "Guía", activo: "guia", ruta: "/guia", migas: [{ etiqueta: "Inicio", ruta: "/" }, { etiqueta: "Guía" }], cuerpo }));

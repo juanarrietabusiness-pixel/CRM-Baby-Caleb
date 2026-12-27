@@ -261,7 +261,7 @@ function bloqueQr(kid: string, d: VistaQr): Html {
               </ol>
               <img src="${d.qr.qr}" alt="Código QR para vincular WhatsApp" width="320" height="320" style="width:min(100%,320px);height:auto;display:block;background:#fff;border-radius:12px;padding:8px">
               <p class="ayuda-texto">El código cambia solo cada pocos segundos; esta pantalla se actualiza sola.</p>`
-          : h`<p class="ayuda-texto">${est.conexion === "arrancando" || est.conexion === "cerrada" ? "Preparando el código… aparece en unos segundos." : "Todavía no hay código. Si tarda más de un minuto, toque «Reiniciar el servicio»."}</p>`
+          : h`<p class="ayuda-texto">${est.conexion === "arrancando" || est.conexion === "cerrada" ? "Preparando el código… aparece en unos segundos." : "Todavía no hay código. Si tarda más de un minuto, toque «Reiniciar la conexión»."}</p>`
     }
     ${est.ultimoError && !est.conectado ? h`<p class="ayuda-texto">Último aviso del puente: <span class="mono">${est.ultimoError}</span></p>` : ""}
   </div>`;
@@ -287,8 +287,8 @@ async function pantallaQr(c: C, extra?: Html): Promise<Response> {
     ${
       encendido
         ? h`<section class="tarjeta" aria-labelledby="t-qr-acc"><div class="tarjeta-titulo" id="t-qr-acc">${ico("settings", 18)} Si algo no anda</div>
-            <p class="ayuda-texto"><b>Reiniciar el servicio</b> levanta de nuevo lo que sostiene el WhatsApp. No hace falta volver a escanear: vuelve solo en menos de un minuto.</p>
-            <form method="post" action="/ajustes/conexiones/${kid}/qr/reiniciar" style="margin-bottom:16px"><button class="btn">${ico("rotate-cw", 16)} Reiniciar el servicio</button></form>
+            <p class="ayuda-texto"><b>Reiniciar la conexión</b> levanta de nuevo lo que sostiene el WhatsApp. No hace falta volver a escanear: vuelve solo en menos de un minuto.</p>
+            <form method="post" action="/ajustes/conexiones/${kid}/qr/reiniciar" style="margin-bottom:16px"><button class="btn">${ico("rotate-cw", 16)} Reiniciar la conexión</button></form>
             ${
               est?.credenciales?.vinculado || est?.conectado
                 ? h`<p class="ayuda-texto"><b>Desvincular</b> cierra la sesión y borra sus credenciales: para volver hay que escanear un código nuevo. Sirve para cambiar de número.</p>
