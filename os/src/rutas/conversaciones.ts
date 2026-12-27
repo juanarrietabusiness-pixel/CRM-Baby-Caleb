@@ -321,7 +321,7 @@ function cajaEnsenar(c: C, v: VistaConversacion, o: { oob?: boolean; respuesta?:
       ? h`<details class="ensenar" ${o.error ? raw("open") : ""}><summary>${ico("lightbulb", 16)} <span>El bot no supo: «${q.pregunta.slice(0, 90)}»</span> <b>Enseñarle la respuesta</b></summary>
           <form method="post" action="/conversaciones/${v.id}/ensenar" class="form">
             <input type="hidden" name="pregunta_id" value="${q.id}">
-            ${campo({ nombre: "respuesta", etiqueta: "¿Qué debe contestar cuando le pregunten esto?", tipo: "textarea", ancho: true, requerido: true, valor: o.respuesta ?? "", ayuda: "Sin precios: el bot los lee de sus productos y servicios." })}
+            ${campo({ nombre: "respuesta", etiqueta: "¿Qué debe contestar cuando le pregunten esto?", tipo: "textarea", ancho: true, requerido: true, valor: o.respuesta ?? "", ayuda: "Sin precios: el bot los lee de su catálogo." })}
             <label class="casilla ancho"><input type="checkbox" name="mandar" value="1" checked> Mandársela también a este cliente ahora</label>
             ${o.error ? h`<div class="ancho">${aviso(o.error, "bad")}</div>` : ""}
             <div class="ancho acciones"><button class="btn btn-primario">${ico("check", 16)} Enseñarle</button></div>

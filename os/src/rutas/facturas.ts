@@ -14,6 +14,8 @@ import { docFactura } from "../ui/impreso";
 import { whatsappFactura } from "../acciones/facturar";
 import { ajustesFe } from "../fe/pac";
 import { jsonSeguro } from "../nucleo/db";
+import { sqlDelModo } from "../nucleo/giro";
+import type { Modo } from "../nucleo/modulos";
 
 export const facturas = new Hono<App>();
 
@@ -32,8 +34,8 @@ const valida = (c: C) => (VALIDAN as readonly string[]).includes(rol(c));
 export async function clientesParaSelector(db: D1Database) {
   return todos<{ id: string; nombre: string }>(db, "SELECT id, nombre FROM contactos WHERE archivado = 0 AND es_cliente = 1 ORDER BY nombre COLLATE NOCASE LIMIT 1000");
 }
-export async function articulosParaSelector(db: D1Database) {
-  return todos<ArticuloOpcion>(db, "SELECT id, nombre, precio, impuesto, descripcion, codigo FROM articulos WHERE activo = 1 ORDER BY nombre COLLATE NOCASE LIMIT 1000");
+export async function articulosParaSelector(db: D1Database, modo: Modo) {
+  return todos<ArticuloOpcion>(db, `SELECT id, nombre, precio, impuesto, descripcion, codigo FROM articulos WHERE activo = 1 AND ${sqlDelModo(modo)} ORDER BY nombre COLLATE NOCASE LIMIT 1000`);
 }
 
 const ESTADO_PAGO: Record<EstadoPago, [string, "ok" | "warn" | "bad" | "info" | "dim"]> = {
@@ -112,21 +114,21 @@ facturas.get("/facturas", async (c) => {
             <td data-label="Estado">${insigniaFactura(f)}</td>
           </tr>`,
         )}</tbody></table></div></div>`
-    : vacio("receipt-text", texto || vista !== "todas" ? "Nada en esta vista" : "Todavía no hay facturas", texto || vista !== "todas" ? "Pruebe otra vista o quite la búsqueda." : "Cree una factura, factúrela desde una venta o genere las igualas del mes.", creaFacturas(c) ? h`<a class="btn btn-primario" href="/facturas/nueva">${ico("plus", 16)} Nueva factura</a>` : undefined);
+    : vacio("receipt-text", texto || vista !== "todas" ? "Nada en esta vista" : "Todavía no hay facturas", texto || vista !== "todas" ? "Pruebe otra vista o quite la búsqueda." : marco.empresa.modo === "productos" ? "Cree una factura o factúrela desde una venta." : "Cree una factura, factúrela desde una venta o genere las igualas del mes.", creaFacturas(c) ? h`<a class="btn btn-primario" href="/facturas/nueva">${ico("plus", 16)} Nueva factura</a>` : undefined);
   const cuerpo = h`${barra}${lista}${paginador({ total: d.total, pagina: pag, porPagina: 50, base: base(vista) })}`;
   return html(c, pagina(marco, { titulo: "Facturas", activo: "facturacion", ruta: vista === "todas" ? "/facturas" : `/facturas?vista=${vista}`, migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: VISTAS.find(([k]) => k === vista)![1] }], cuerpo }));
 });
 
 async function formFactura(c: C, o: { url: string; v: { contacto_id?: string; fecha?: string; dias_credito?: string; nota?: string; lineas: LineaForm[] }; errores?: Record<string, string>; nuevo: boolean }): Promise<Html> {
   const db = c.get("db");
-  const [clientes, arts] = await Promise.all([clientesParaSelector(db), articulosParaSelector(db)]);
+  const [clientes, arts] = await Promise.all([clientesParaSelector(db), articulosParaSelector(db, c.get("marco").empresa.modo)]);
   const e = o.errores ?? {};
   const dias = o.v.dias_credito ?? String(ajustesFacturacion(c.get("marco").empresa).dias_credito);
   return h`<form method="post" action="${o.url}" class="form tarjeta">
     ${clientes.length ? selectorContacto(clientes, o.v.contacto_id, { error: e.contacto_id }) : h`<div class="ancho">${aviso(h`Primero cree un cliente en <a href="/contactos/nuevo">Contactos</a> (marcado como cliente).`, "warn")}</div>`}
     ${campo({ nombre: "fecha", etiqueta: "Fecha", tipo: "date", valor: o.v.fecha ?? hoyPanama(), error: e.fecha })}
     ${campo({ nombre: "dias_credito", etiqueta: "Días para pagar", valor: dias, inputmode: "numeric", error: e.dias_credito })}
-    ${editorLineas(arts, o.v.lineas, e.lineas)}
+    ${editorLineas(arts, o.v.lineas, e.lineas, {}, c.get("marco").empresa.modo)}
     ${campo({ nombre: "nota", etiqueta: "Nota (sale en la factura)", tipo: "textarea", ancho: true, valor: o.v.nota })}
     ${e._ ? h`<div class="ancho">${aviso(e._, "bad")}</div>` : ""}
     <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Guardar borrador" : "Guardar cambios"}</button><a class="btn" href="/facturas">Cancelar</a></div>

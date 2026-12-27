@@ -2,6 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { FichaEncontrada } from "./conocimiento";
 import { palabrasDe, sinTildes } from "./conocimiento";
 import { formatoDinero } from "../nucleo/dinero";
+import { decir, loQueVende } from "../nucleo/giro";
+import type { Modo } from "../nucleo/modulos";
+import type { UsoIa } from "../nucleo/ia";
 
 /**
  * El cerebro del bot: recibe la pregunta con lo que el motor ya juntó (fichas
@@ -29,6 +32,8 @@ export interface DatoVivo {
 
 export interface EntradaCerebro {
   empresa: string;
+  /** Qué vende la empresa: el bot no nombra lo que no existe en su giro. */
+  modo?: Modo;
   descripcion: string;
   trato: "usted" | "tu";
   historial: { autor: string; texto: string }[];
@@ -50,12 +55,18 @@ export interface SalidaCerebro {
   pasar: boolean;
   motivo?: string;
   sabia: boolean;
+  /** Lo que gastó la IA en esta respuesta. */
+  uso?: UsoIa;
+  /** La IA falló y contestó el cerebro simple: el dueño tiene que saberlo. */
+  fallo?: string;
 }
 
 export interface ConfigCerebro {
   proveedor: "simulado" | "anthropic";
   modelo: string;
   llave?: string;
+  /** Claude está pedido, pero no se puede usar (la llave no se puede leer). */
+  fallo?: string;
 }
 
 export const MODELO_POR_DEFECTO = "claude-opus-5-5";
@@ -98,7 +109,7 @@ export function tocaPersona(pregunta: string, pasarSi: string[]): string | null 
 }
 
 function frasePrecio(d: DatoVivo, trato: "usted" | "tu"): string {
-  if (!d.precio) return `${d.nombre}: se cotiza según lo que necesite.`;
+  if (!d.precio) return d.tipo === "producto" || d.tipo === "kit" ? `${d.nombre}: una persona del equipo le confirma el precio.` : `${d.nombre}: se cotiza según lo que necesite.`;
   const impuesto = d.con_impuesto !== d.precio ? ` (${dinero(d.con_impuesto)} con ITBMS)` : "";
   const no = d.disponible ? "" : trato === "usted" ? " Por ahora no lo tenemos disponible; si gusta, le aviso cuando vuelva." : " Por ahora no está disponible.";
   return `${d.nombre}: ${d.desde ? "desde " : ""}${dinero(d.precio)}${impuesto}.${no}`;
@@ -137,18 +148,20 @@ export function separarMarca(texto: string): { texto: string; pasar: boolean } {
 }
 
 export function sistema(e: EntradaCerebro): string {
+  const modo = e.modo ?? "ambos";
   const trato = e.trato === "usted" ? "Hable siempre de usted, nunca tutee." : "Tutee con respeto.";
   return [
     `Usted atiende por chat a los clientes de ${e.empresa}. ${e.descripcion}`.trim(),
+    loQueVende(modo),
     `${trato} Responda corto (2 a 4 frases), claro y amable, en español de Panamá, sin markdown.`,
-    "Use SOLO la información de <conocimiento> y <datos_vivos>. Los precios y la disponibilidad salen únicamente de <datos_vivos>: nunca invente ni redondee un monto, y escríbalos tal como aparecen ahí. Si un precio dice «desde», diga «desde».",
+    decir(modo, "Use SOLO la información de <conocimiento> y <datos_vivos>. Los precios y la disponibilidad salen únicamente de <datos_vivos>: nunca invente ni redondee un monto, y escríbalos tal como aparecen ahí. Si un precio dice «desde», diga «desde»."),
     "Si preguntan un total, sume los precios exactos de <datos_vivos> y muestre la cuenta (por ejemplo: A + B = total). Un monto que escribió el cliente es su presupuesto: puede repetirlo como tal, pero nunca como precio nuestro ni dentro de una suma.",
     "Si un precio no lleva ITBMS, diga «sin ITBMS» y nada más. Si anuncia una cantidad de opciones, nombre exactamente esa cantidad.",
     // En positivo a propósito: al nombrarle lo que no debe decir, el modelo pequeño lo empezaba a escribir.
     "Empiece directo por la respuesta, sin llamar al cliente de ninguna forma si no sabe su nombre.",
-    "Si el cliente solo saluda, salude, preséntese como el asistente y haga una pregunta; no ofrezca servicios todavía.",
-    "Nunca confirme un pago, nunca diga que un pedido salió o llega en una fecha, nunca ofrezca descuentos ni diga que cambió un documento: eso lo hace una persona.",
-    `Si no sabe la respuesta, si el cliente pregunta cómo pagar o confirma la compra, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. ${MARCA_PERSONA} va solo al principio, nunca dentro del texto. Si pregunta un precio, un total, qué incluye o qué plan le conviene, contéstelo usted sin ${MARCA_PERSONA} y termine con una pregunta, aunque diga que quiere el plan.`,
+    "Si el cliente solo saluda, salude, preséntese como el asistente y haga una pregunta; no ofrezca nada todavía.",
+    `Nunca confirme un pago, ${modo === "servicios" ? "nunca prometa una fecha de entrega o de cita" : "nunca diga que un pedido salió o llega en una fecha"}, nunca ofrezca descuentos ni diga que cambió un documento: eso lo hace una persona.`,
+    `Si no sabe la respuesta, si el cliente pregunta cómo pagar o confirma la compra, quiere negociar o pide hablar con alguien, empiece su respuesta con ${MARCA_PERSONA} y después escriba el mensaje para el cliente diciendo que una persona del equipo le escribe en breve. ${MARCA_PERSONA} va solo al principio, nunca dentro del texto. Si pregunta un precio, un total, ${modo === "productos" ? "qué trae o cuál producto le conviene" : "qué incluye o qué plan le conviene"}, contéstelo usted sin ${MARCA_PERSONA} y termine con una pregunta, aunque diga que ${modo === "productos" ? "lo quiere" : "quiere el plan"}.`,
     e.siempre.length ? `Reglas de la empresa:\n- ${e.siempre.join("\n- ")}` : "",
     e.pasarSi.length ? `Pase a una persona (${MARCA_PERSONA}) cuando: ${e.pasarSi.join("; ")}.` : "",
   ]
@@ -161,11 +174,11 @@ export function contexto(e: EntradaCerebro): string {
   const linea = (d: DatoVivo) => {
     const desde = d.desde ? "desde " : "";
     const precio = !d.precio ? "se cotiza (no dé un monto)" : d.con_impuesto === d.precio ? `${desde}${dinero(d.precio)} sin ITBMS` : `${desde}${dinero(d.precio)} sin ITBMS, ${dinero(d.con_impuesto)} con ITBMS`;
-    return `- ${d.nombre} (${d.tipo}): ${precio}; ${d.disponible ? "disponible" : "NO disponible"}`;
+    return `- ${d.nombre} (${d.tipo}): ${precio}${e.modo === "servicios" ? "" : d.disponible ? "; disponible" : "; NO disponible"}`;
   };
   const datos = e.datos.map(linea).join("\n");
   const resto = e.catalogo?.length ? `\nResto del catálogo (úselo solo si hace falta para la respuesta):\n${e.catalogo.map(linea).join("\n")}` : "";
-  return `<conocimiento>\n${fichas || "(no hay fichas sobre esto)"}\n</conocimiento>\n<datos_vivos>\n${datos || "(la pregunta no nombra ningún producto)"}${resto}\n</datos_vivos>`;
+  return `<conocimiento>\n${fichas || "(no hay fichas sobre esto)"}\n</conocimiento>\n<datos_vivos>\n${datos || "(la pregunta no nombra nada del catálogo)"}${resto}\n</datos_vivos>`;
 }
 
 export async function pensarConClaude(e: EntradaCerebro, cfg: ConfigCerebro): Promise<SalidaCerebro> {
@@ -196,17 +209,32 @@ export async function pensarConClaude(e: EntradaCerebro, cfg: ConfigCerebro): Pr
     messages: mensajes,
     ...(conRespaldo ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
   });
-  if (r.stop_reason === "refusal") return { texto: "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA no quiso responder.", sabia: false };
-  const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
-  if (!texto) return { texto: "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA no devolvió texto.", sabia: false };
+  const uso: UsoIa = { modelo: cfg.modelo, entrada: r.usage.input_tokens, salida: r.usage.output_tokens };
+  if (r.stop_reason === "refusal") return { uso, texto: "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA no quiso responder.", sabia: false };
+  const crudo = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+  // Si se acabó el espacio a mitad de una frase, al cliente le llega hasta la última completa.
+  const texto = r.stop_reason === "max_tokens" ? crudo.slice(0, Math.max(crudo.lastIndexOf("."), crudo.lastIndexOf("?"), crudo.lastIndexOf("!")) + 1) : crudo;
+  if (!texto) return { uso, texto: "Le paso con una persona del equipo, que le escribe en breve.", pasar: true, motivo: "La IA no devolvió texto.", sabia: false };
   const pase = separarMarca(texto);
   if (pase.pasar) {
     const aviso = e.trato === "usted" ? "Una persona del equipo le escribe en breve." : "Una persona del equipo te escribe en breve.";
     // Si la escribió a mitad del texto, puede no haberle dicho al cliente que lo pasa.
     const avisado = /\b(una persona|del equipo|le escribe|te escribe)\b/i.test(pase.texto);
-    return { texto: pase.texto === "" ? "Le paso con una persona del equipo, que le escribe en breve." : avisado ? pase.texto : `${pase.texto} ${aviso}`, pasar: true, motivo: "La IA pidió pasar a una persona.", sabia: e.fichas.length > 0 };
+    return { uso, texto: pase.texto === "" ? "Le paso con una persona del equipo, que le escribe en breve." : avisado ? pase.texto : `${pase.texto} ${aviso}`, pasar: true, motivo: "La IA pidió pasar a una persona.", sabia: e.fichas.length > 0 };
   }
-  return { texto, pasar: false, sabia: true };
+  return { texto, pasar: false, sabia: true, uso };
+}
+
+/** Por qué no contestó la IA, en palabras de quien no programa. Nunca trae la llave. */
+export function explicarFallo(err: unknown): string {
+  const estado = (err as { status?: number } | null)?.status;
+  const dice = err instanceof Error ? err.message : String(err);
+  if (estado === 401 || estado === 403) return "La llave de la IA no sirve o fue borrada. Ponga una nueva en Ajustes › Conexiones.";
+  if (/credit|billing|balance/i.test(dice)) return "Se acabó el saldo de la cuenta de la IA. Recárguelo en console.anthropic.com.";
+  if (estado === 429) return "La cuenta de la IA llegó a su límite de uso por ahora.";
+  if (estado && estado >= 500) return "El servicio de la IA está caído en este momento.";
+  if (estado) return `La IA rechazó el pedido (error ${estado}).`;
+  return "No se pudo hablar con la IA (se cortó o tardó demasiado).";
 }
 
 export async function pensar(e: EntradaCerebro, cfg: ConfigCerebro): Promise<SalidaCerebro> {
@@ -215,9 +243,8 @@ export async function pensar(e: EntradaCerebro, cfg: ConfigCerebro): Promise<Sal
       return await pensarConClaude(e, cfg);
     } catch (err) {
       // Si la IA falla (llave mala, sin saldo, caída), el cliente no se queda sin respuesta.
-      const s = pensarSimulado(e);
-      return { ...s, motivo: s.motivo ?? `La IA falló (${err instanceof Error ? err.message.slice(0, 120) : "error"}); contestó el cerebro simple.` };
+      return { ...pensarSimulado(e), fallo: explicarFallo(err) };
     }
   }
-  return pensarSimulado(e);
+  return { ...pensarSimulado(e), ...(cfg.fallo ? { fallo: cfg.fallo } : {}) };
 }

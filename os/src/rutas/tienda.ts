@@ -8,6 +8,7 @@ import { exigirModulo } from "../nucleo/empresa";
 import { ErrorUsuario } from "../nucleo/errores";
 import { formatoDinero } from "../nucleo/dinero";
 import { MODOS_META } from "../web/meta";
+import { decir } from "../nucleo/giro";
 
 /** La tienda web: los pedidos que llegaron por la API, los eventos de compra a Meta y la llave. */
 export const tienda = new Hono<App>();
@@ -43,6 +44,7 @@ tienda.get("/web", async (c) => {
     await correrAccion(c, "web.pedidos", { ...(texto ? { texto } : {}), pagina: pag }),
   ) ?? { total: 0, filas: [] };
   const est = miran(c) ? datosDe<EstadoWeb>(await correrAccion(c, "web.estado", {})) : null;
+  const envia = c.get("marco").empresa.modo !== "servicios";
   const cuerpo = h`${est && !est.tiene_llave ? aviso(h`La tienda todavía no tiene llave para mandar pedidos. ${mandan(c) ? h`Créela en <a href="/web/ajustes">Llave y ajustes</a>.` : "Gerencia la crea en Llave y ajustes."}`, "warn") : ""}
     <div class="barra-lista">
       <form class="buscar" method="get" action="/web" role="search">
@@ -52,16 +54,16 @@ tienda.get("/web", async (c) => {
     </div>
     ${d.filas.length
       ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-          <thead><tr><th>Pedido</th><th>Cliente</th><th>Llegó</th><th class="num">Total</th><th>Pago que dijo</th><th>Entrega</th><th>Estado</th></tr></thead>
+          <thead><tr><th>Pedido</th><th>Cliente</th><th>Llegó</th><th class="num">Total</th><th>Pago que dijo</th>${envia ? h`<th>Entrega</th>` : ""}<th>Estado</th></tr></thead>
           <tbody>${d.filas.map((p) => h`<tr>
             <td data-label="Pedido" class="mono"><a class="fila-enlace" href="/ventas/${p.venta_id}">${p.externo_id}</a> <span class="apagado" style="font-size:12px">${p.numero}</span></td>
             <td data-label="">${p.cliente}</td>
             <td data-label="Llegó">${cuando(p.creado_en)}</td>
             <td data-label="Total" class="num">${p.total_texto}</td>
             <td data-label="Pago">${p.pago_metodo || "—"}${p.pago_referencia ? h` <span class="apagado mono" style="font-size:12px">${p.pago_referencia}</span>` : ""}</td>
-            <td data-label="Entrega">${p.entrega ?? "—"}</td>
+            ${envia ? h`<td data-label="Entrega">${p.entrega ?? "—"}</td>` : ""}
             <td data-label="Estado">${insignia(...(ESTADO_VENTA[p.estado] ?? [p.estado, "dim"]))}</td></tr>`)}</tbody></table></div>
-        <p class="ayuda-texto">Un pedido web entra como venta confirmada: ya bajó el inventario y creó su entrega. Lo que dice del pago es lo que dijo la tienda: Caja lo comprueba en el banco y factura.</p>`
+        <p class="ayuda-texto">Un pedido web entra como venta confirmada${envia ? ": ya bajó el inventario y creó su entrega" : ""}. Lo que dice del pago es lo que dijo la tienda: Caja lo comprueba en el banco y factura.</p>`
       : vacio("globe", texto ? "Nada con ese filtro" : "Todavía no han llegado pedidos de la tienda", texto ? undefined : "Cuando la tienda mande un pedido con su llave, aparece aquí.")}
     ${paginador({ total: d.total, pagina: pag, porPagina: 50, base: texto ? `/web?q=${encodeURIComponent(texto)}` : "/web" })}`;
   return html(c, pagina(c.get("marco"), { titulo: "Tienda web", activo: "web", ruta: "/web", migas: [{ etiqueta: "Tienda web", ruta: "/web" }, { etiqueta: "Pedidos" }], cuerpo }));
@@ -122,7 +124,7 @@ tienda.get("/web/ajustes", async (c) => {
           <p class="ayuda-texto">La llave se muestra una sola vez. Va en el servidor de la tienda (nunca en el código que corre en el navegador). Al cambiarla, la anterior deja de servir.</p>`
         : ""}
     </section>`;
-  const opciones = mandan(c)
+  const opciones = mandan(c) && c.get("marco").empresa.modo !== "servicios"
     ? h`<section class="tarjeta"><div class="tarjeta-titulo">${ico("settings", 18)} Pedidos</div>
         <form method="post" action="/web/ajustes" class="form">
           <div class="ancho">${interruptor({ nombre: "crear_entrega", marcado: est.crear_entrega, etiqueta: "Crear la entrega sola cuando el pedido trae dirección" })}</div>
@@ -147,9 +149,9 @@ tienda.get("/web/ajustes", async (c) => {
     <div style="margin-top:12px">
       <p>Dirección de la API: <code class="mono">${api}</code></p>
       <ul class="lista-simple">
-        <li><code class="mono">GET ${api}/catalogo</code> — productos con precio con ITBMS y <code>disponible</code> (sí/no). Sin llave. Nunca dice el costo ni cuántos quedan.</li>
+        <li><code class="mono">GET ${api}/catalogo</code> — ${decir(c.get("marco").empresa.modo, "productos y servicios")} con precio con ITBMS y <code>disponible</code> (sí/no). Sin llave. Nunca dice el costo ni cuántos quedan.</li>
         <li><code class="mono">GET ${api}/zonas</code> — zonas de envío con su tarifa. Sin llave.</li>
-        <li><code class="mono">POST ${api}/pedidos</code> — con <code>Authorization: Bearer jweb_…</code>. Cuerpo JSON: <code>externo_id</code> (el número de su pedido, único), <code>cliente</code> {nombre, celular, correo, direccion, referencia}, <code>lineas</code> [{codigo o articulo_id, cantidad}], <code>zona</code>, <code>pago</code> {metodo, referencia}, <code>meta</code> {fbp, fbc, client_user_agent, client_ip_address, event_source_url}. Los precios los pone el sistema, no la tienda. Responde 201 (nuevo) o 200 (ya había llegado: no se duplica), 409 si no alcanza el inventario (no queda nada a medias).</li>
+        <li><code class="mono">POST ${api}/pedidos</code> — con <code>Authorization: Bearer jweb_…</code>. Cuerpo JSON: <code>externo_id</code> (el número de su pedido, único), <code>cliente</code> {nombre, celular, correo, direccion, referencia}, <code>lineas</code> [{codigo o articulo_id, cantidad}], <code>zona</code>, <code>pago</code> {metodo, referencia}, <code>meta</code> {fbp, fbc, client_user_agent, client_ip_address, event_source_url}. Los precios los pone el sistema, no la tienda. Responde 201 (nuevo) o 200 (ya había llegado: no se duplica)${c.get("marco").empresa.modo === "servicios" ? "" : ", 409 si no alcanza el inventario (no queda nada a medias)"}.</li>
         <li><code class="mono">GET ${api}/pedidos/{externo_id}</code> — con la llave: el estado del pedido y de su entrega.</li>
       </ul>
       <p class="ayuda-texto">El evento de compra a Meta usa <code>pedido-{externo_id}</code> como event_id: si la tienda también manda el Purchase desde el píxel del navegador con ese mismo event_id, Meta no lo cuenta dos veces.</p>

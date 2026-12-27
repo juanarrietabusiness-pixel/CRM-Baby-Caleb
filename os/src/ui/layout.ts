@@ -1,3 +1,4 @@
+import { decir } from "../nucleo/giro";
 import { h, ico, raw, type Html } from "./html";
 import type { Empresa } from "../nucleo/empresa";
 import { textoSobre } from "../nucleo/empresa";
@@ -181,7 +182,7 @@ ${barraInferior(marco, p)}
 
 <div class="capa" id="paleta" hidden>
   <div class="paleta" role="dialog" aria-modal="true" aria-label="Buscar en todo">
-    <input type="search" id="paleta-q" name="q" placeholder="Buscar contactos, productos, tareas… o «¿cómo…?»" autocomplete="off" aria-label="Buscar en todo"
+    <input type="search" id="paleta-q" name="q" placeholder="${decir(e.modo, "Buscar contactos, productos, tareas… o «¿cómo…?»")}" autocomplete="off" aria-label="Buscar en todo"
       hx-get="/buscar" hx-trigger="input changed delay:150ms, paleta-abierta" hx-target="#paleta-res" hx-boost="false">
     <div class="paleta-res" id="paleta-res" role="listbox"></div>
   </div>

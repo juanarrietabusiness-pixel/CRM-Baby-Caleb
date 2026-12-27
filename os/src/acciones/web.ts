@@ -15,6 +15,7 @@ import { cifrar, iguales, sha256, token } from "../seguridad/cripto";
 import { batchConInventario, bodegaPrincipal, existenciasDe, sentenciasSalida } from "../inventario/existencias";
 import { lineaEnvio, sentenciasEntrega, type Zona } from "./envios";
 import { MODOS_META, ajustesMeta, datosDePersona, enviarEventosMeta, estadoMeta, eventoCompra, sentenciaEventoMeta } from "../web/meta";
+import { sqlDelModo } from "../nucleo/giro";
 
 // ── Ajustes de la tienda web ───────────────────────────────────────────────
 export interface AjustesWeb {
@@ -58,7 +59,7 @@ function estadoWeb(e: Empresa, origen?: string) {
 export async function catalogoWeb(db: D1Database, emp: Empresa) {
   const filas = await todos<{ id: string; codigo: string | null; nombre: string; descripcion: string; categoria: string; unidad: string; tipo: string; precio: number; impuesto: Impuesto; lleva_inventario: number }>(
     db,
-    "SELECT id, codigo, nombre, descripcion, categoria, unidad, tipo, precio, impuesto, lleva_inventario FROM articulos WHERE activo = 1 AND tipo IN ('producto', 'kit', 'servicio') ORDER BY categoria COLLATE NOCASE, nombre COLLATE NOCASE LIMIT 2000",
+    `SELECT id, codigo, nombre, descripcion, categoria, unidad, tipo, precio, impuesto, lleva_inventario FROM articulos WHERE activo = 1 AND tipo <> 'iguala' AND ${sqlDelModo(emp.modo)} ORDER BY categoria COLLATE NOCASE, nombre COLLATE NOCASE LIMIT 2000`,
   );
   const conInventario = moduloEncendido(emp, "inventario") ? filas.filter((a) => a.tipo === "producto" && a.lleva_inventario).map((a) => a.id) : [];
   const hay = await existenciasDe(db, conInventario, await bodegaPrincipal(db));

@@ -10,11 +10,14 @@ import { sentenciaBitacora } from "../nucleo/bitacora";
 import { descifrar } from "../seguridad/cripto";
 import { frenoPuesto } from "../acciones/sistema";
 import { type Canal, type Entrante, credencialesDe, enviarTexto } from "../canales/conectores";
-import { CLASES, NOMBRE_ADJUNTO, claseDe, guardarAdjunto } from "../canales/adjuntos";
+import { CLASES, NOMBRE_ADJUNTO, claseDe, guardarAdjunto, soloEtiqueta } from "../canales/adjuntos";
 import { puenteDe } from "../canales/puente";
 import { buscarFichas, claveDe, palabrasDe, sinTildes } from "./conocimiento";
 import { type ConfigCerebro, type DatoVivo, type EntradaCerebro, MODELO_POR_DEFECTO, type SalidaCerebro, esSaludo, pensar, responderSaludo } from "./cerebro";
 import { type Revision, limpiarTrato, revisarRespuesta } from "./revisor";
+import { sqlDelModo } from "../nucleo/giro";
+import type { Modo } from "../nucleo/modulos";
+import { anotarUso } from "../nucleo/ia";
 
 /**
  * El motor de las conversaciones: lo que pasa cuando un cliente escribe.
@@ -34,6 +37,10 @@ export interface AjustesBot {
   /** Cómo se presenta cuando el cliente solo saluda. Vacío: la presentación de siempre. */
   saludo: string;
   horas_callado: number;
+  /** Cuánto espera por si el cliente sigue escribiendo, para contestar una sola vez. */
+  espera_seg: number;
+  /** Si nadie atiende la conversación en estas horas, la retoma el bot cuando el cliente vuelva a escribir. 0: nunca. */
+  horas_volver: number;
   proveedor: "simulado" | "anthropic";
   modelo: string;
   llave?: string;
@@ -46,6 +53,8 @@ export function ajustesBot(e: Empresa): AjustesBot {
     descripcion: a.descripcion ?? "",
     saludo: a.saludo ?? "",
     horas_callado: a.horas_callado ?? 12,
+    espera_seg: a.espera_seg ?? 6,
+    horas_volver: a.horas_volver ?? 24,
     proveedor: a.proveedor === "anthropic" ? "anthropic" : "simulado",
     modelo: a.modelo || MODELO_POR_DEFECTO,
     ...(a.llave ? { llave: a.llave } : {}),
@@ -58,7 +67,7 @@ export async function configCerebro(ctx: Pick<Ctx, "env">, e: Empresa): Promise<
   try {
     return { proveedor: "anthropic", modelo: a.modelo, llave: await descifrar(a.llave, ctx.env.OS_MASTER_KEY) };
   } catch {
-    return { proveedor: "simulado", modelo: a.modelo };
+    return { proveedor: "simulado", modelo: a.modelo, fallo: "No se pudo leer la llave de la IA guardada. Póngala otra vez en Ajustes › Conexiones." };
   }
 }
 
@@ -89,14 +98,14 @@ const CATALOGO_CORTO = 40;
  * `resto` trae los demás artículos con precio si el catálogo es corto: sin
  * ellos el bot no puede sumar un plan con la pauta ni recomendar otro plan.
  */
-export async function datosVivos(db: D1Database, pregunta: string, extraIds: string[] = [], conInventario = false): Promise<{ datos: DatoVivo[]; resto: DatoVivo[] }> {
+export async function datosVivos(db: D1Database, pregunta: string, extraIds: string[] = [], conInventario = false, modo: Modo = "ambos"): Promise<{ datos: DatoVivo[]; resto: DatoVivo[] }> {
   const q = palabrasDe(pregunta);
   const existencia = conInventario
     ? `CASE WHEN tipo = 'producto' AND lleva_inventario = 1 THEN (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m JOIN bodegas b ON b.id = m.bodega_id WHERE m.articulo_id = articulos.id AND b.principal = 1) > 0 ELSE 1 END`
     : "1";
   const filas = await todos<{ id: string; nombre: string; tipo: string; precio: number; impuesto: string; activo: number; categoria: string; descripcion: string | null; hay: number }>(
     db,
-    `SELECT id, nombre, tipo, precio, impuesto, activo, categoria, descripcion, ${existencia} AS hay FROM articulos WHERE activo = 1`,
+    `SELECT id, nombre, tipo, precio, impuesto, activo, categoria, descripcion, ${existencia} AS hay FROM articulos WHERE activo = 1 AND ${sqlDelModo(modo)}`,
   );
   const texto = sinTildes(pregunta);
   const puntuadas = filas
@@ -153,8 +162,8 @@ export async function pensarRespuesta(ctx: Pick<Ctx, "env" | "db">, e: Empresa, 
     return { texto: responderSaludo({ empresa: e.nombre, trato: a.trato, pregunta, saludo: a.saludo }), pasar: false, sabia: true, bloqueada: [], fichas: [] };
   }
   const [fichas, r] = await Promise.all([saluda ? [] : buscarFichas(ctx.db, pregunta), reglas(ctx.db)]);
-  const { datos, resto } = saluda ? { datos: [], resto: [] } : await datosVivos(ctx.db, pregunta, fichas.flatMap((f) => (f.articulo_id ? [f.articulo_id] : [])), moduloEncendido(e, "inventario"));
-  const entrada: EntradaCerebro = { empresa: e.nombre, descripcion: a.descripcion, trato: a.trato, historial, pregunta, fichas, datos, catalogo: resto, saludo: a.saludo, siempre: r.siempre, pasarSi: r.pasar };
+  const { datos, resto } = saluda ? { datos: [], resto: [] } : await datosVivos(ctx.db, pregunta, fichas.flatMap((f) => (f.articulo_id ? [f.articulo_id] : [])), moduloEncendido(e, "inventario"), e.modo);
+  const entrada: EntradaCerebro = { empresa: e.nombre, modo: e.modo, descripcion: a.descripcion, trato: a.trato, historial, pregunta, fichas, datos, catalogo: resto, saludo: a.saludo, siempre: r.siempre, pasarSi: r.pasar };
   const articulos = [...datos, ...resto].filter((d) => d.precio > 0);
   const revisar = (texto: string): Revision =>
     revisarRespuesta(texto, {
@@ -167,6 +176,7 @@ export async function pensarRespuesta(ctx: Pick<Ctx, "env" | "db">, e: Empresa, 
   const cfg = await configCerebro(ctx, e);
   const pensarLimpio = async (x: EntradaCerebro) => {
     const s = await pensar(x, cfg);
+    if (s.uso) await anotarUso(ctx, "bot", s.uso).catch((err) => console.error("no se anotó el gasto de la IA", err));
     return { ...s, texto: limpiarTrato(s.texto) };
   };
   let salida = await pensarLimpio(entrada);
@@ -189,6 +199,7 @@ export async function pensarRespuesta(ctx: Pick<Ctx, "env" | "db">, e: Empresa, 
     sabia: salida.sabia,
     bloqueada: rev.motivos,
     fichas: usadas,
+    ...(salida.fallo ? { fallo: salida.fallo } : {}),
   };
 }
 
@@ -295,8 +306,41 @@ async function bajarAdjunto(ctx: Ctx, canal: Canal, m: Entrante, mensajeId: stri
   else await bajando;
 }
 
+/** ¿Hay una persona a cargo ahora mismo, o escribió hace poco? */
+async function tomadaPorPersona(ctx: Ctx, cid: string): Promise<boolean> {
+  const c = await uno<{ atiende: string; hasta: number | null }>(ctx.db, "SELECT atiende, bot_callado_hasta AS hasta FROM conversaciones WHERE id = ?", cid);
+  return c?.atiende === "persona" || (c?.hasta ?? 0) > ctx.ahora;
+}
+
+/**
+ * ¿La conversación está con una persona que ya no la atiende? Cuenta desde lo
+ * último que hizo alguien: escribir, tomarla, asignarla o recibirla del bot.
+ */
+async function seQuedoSola(ctx: Ctx, e: Empresa, conv: Conversacion): Promise<boolean> {
+  const horas = ajustesBot(e).horas_volver;
+  if (!horas) return false;
+  const u = await uno<{ en: number | null }>(
+    ctx.db,
+    `SELECT MAX(en) AS en FROM (
+       SELECT MAX(creado_en) AS en FROM mensajes WHERE conversacion_id = ?1 AND autor IN ('persona', 'sistema')
+       UNION ALL SELECT MAX(en) FROM bitacora WHERE entidad = 'conversacion' AND entidad_id = ?1)`,
+    conv.id,
+  );
+  return !!u?.en && u.en < ctx.ahora - horas * 3600_000;
+}
+
+/** La IA falló: se avisa al dueño, una vez cada seis horas (no una por mensaje). */
+export async function avisarFalloIa(ctx: Ctx, fallo: string): Promise<void> {
+  console.error("bot: la IA falló", fallo);
+  const hace = await uno(ctx.db, "SELECT id FROM avisos WHERE tipo = 'ia_fallo' AND creado_en > ?", ctx.ahora - 6 * 3600_000);
+  if (hace) return;
+  await ctx.db.batch([
+    sentenciaAviso(ctx, { para: ["gerencia", "administrador"], tipo: "ia_fallo", texto: `El bot está contestando sin IA: ${fallo} Mientras tanto usa las fichas tal cual y pasa a una persona lo que no sabe.`, enlace: "/ajustes/conexiones#t-bot", entidad: "bot", entidadId: "ia" }),
+  ]);
+}
+
 /** Lo que pasa cuando llega un mensaje de un cliente. */
-export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: Entrante): Promise<Resultado> {
+export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: Entrante, o: { hayMas?: boolean } = {}): Promise<Resultado> {
   // 1. La conversación (una por canal y cliente).
   let conv = await uno<Conversacion>(ctx.db, "SELECT * FROM conversaciones WHERE canal_id = ? AND externo = ?", canal.id, m.externo);
   if (!conv) {
@@ -340,6 +384,13 @@ export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: En
   await bajarAdjunto(ctx, canal, m, mid);
 
   // 4. ¿Le toca al bot?
+  if (conv.atiende === "persona" && (await seQuedoSola(ctx, e, conv))) {
+    await ctx.db.batch([
+      ctx.db.prepare("UPDATE conversaciones SET atiende = 'bot', asignada_a = NULL, bot_callado_hasta = NULL, motivo_persona = NULL, actualizado_en = ? WHERE id = ?").bind(ctx.ahora, conv.id),
+      sentenciaBitacora(ctx, { entidad: "conversacion", entidadId: conv.id, accion: "vuelve_al_bot", motivo: "Nadie la atendió en el tiempo puesto en los ajustes del bot." }),
+    ]);
+    conv = { ...conv, atiende: "bot", asignada_a: null, bot_callado_hasta: null, motivo_persona: null };
+  }
   const exento = motivoExencion(await exencionDelBot(ctx.db, conv.contacto_id));
   const calla =
     !moduloEncendido(e, "crm") ? "El módulo de conversaciones está apagado."
@@ -369,22 +420,42 @@ export async function procesarEntrante(ctx: Ctx, e: Empresa, canal: Canal, m: En
     }
     return { conversacion_id: conv.id, calla };
   }
+  if (m.adjunto && !m.texto && claseDe(m.adjunto) === "sticker") return { conversacion_id: conv.id, calla: "Solo mandó un sticker." };
   if (m.adjunto && !m.texto) {
     const quien = await pasarAPersona(ctx, conv, `Mandó ${CLASES[claseDe(m.adjunto)]} (una persona tiene que verlo).`, false);
     await mandar(ctx, canal, conv, "Gracias, lo recibimos. Una persona del equipo lo revisa y le escribe en breve.", "bot");
     return { conversacion_id: conv.id, paso_a_persona: quien };
   }
 
-  // 5. Pensar, revisar y mandar.
-  const historial = (
-    await todos<{ autor: string; texto: string }>(ctx.db, "SELECT autor, texto FROM mensajes WHERE conversacion_id = ? AND autor IN ('cliente', 'bot', 'persona') ORDER BY creado_en DESC LIMIT 13", conv.id)
-  ).reverse().slice(0, -1);
-  const r = await pensarRespuesta(ctx, e, texto, historial);
-  if (!r.sabia) await anotarPregunta(ctx, conv.id, texto);
+  // 5. Los mensajes seguidos se contestan juntos: el bot espera un momento y
+  // solo responde quien llegó de último, con todo lo que el cliente escribió.
+  if (o.hayMas) return { conversacion_id: conv.id, calla: "El cliente siguió escribiendo: se contesta todo junto." };
+  const espera = ctx.agrupar ? ajustesBot(e).espera_seg : 0;
+  if (espera > 0) {
+    await new Promise((listo) => setTimeout(listo, espera * 1000));
+    const ultimo = await uno<{ id: string }>(ctx.db, "SELECT id FROM mensajes WHERE conversacion_id = ? AND autor = 'cliente' ORDER BY creado_en DESC, rowid DESC LIMIT 1", conv.id);
+    if (ultimo && ultimo.id !== mid) return { conversacion_id: conv.id, calla: "El cliente siguió escribiendo: se contesta todo junto." };
+    if (await tomadaPorPersona(ctx, conv.id)) return { conversacion_id: conv.id, calla: "La tomó una persona." };
+  }
+
+  // 6. Pensar, revisar y mandar.
+  const previos = (
+    await todos<{ autor: string; texto: string }>(ctx.db, "SELECT autor, texto FROM mensajes WHERE conversacion_id = ? AND autor IN ('cliente', 'bot', 'persona') ORDER BY creado_en DESC, rowid DESC LIMIT 20", conv.id)
+  ).reverse();
+  // Lo que el cliente escribió desde la última respuesta es UNA pregunta.
+  let corte = previos.length - 1;
+  while (corte > 0 && previos[corte - 1]!.autor === "cliente") corte--;
+  const juntos = previos.slice(corte).map((x) => x.texto).filter((x) => !soloEtiqueta(x));
+  const pregunta = (juntos.length ? juntos.join("\n") : texto).slice(-2000);
+  const r = await pensarRespuesta(ctx, e, pregunta, previos.slice(Math.max(0, corte - 12), corte));
+  if (r.fallo) await avisarFalloIa(ctx, r.fallo);
+  // Pensar toma unos segundos: si mientras tanto contestó una persona, manda ella.
+  if (await tomadaPorPersona(ctx, conv.id)) return { conversacion_id: conv.id, calla: "La tomó una persona." };
+  if (!r.sabia) await anotarPregunta(ctx, conv.id, pregunta);
   if (r.bloqueada.length) await ctx.db.batch([sentenciaBitacora(ctx, { entidad: "conversacion", entidadId: conv.id, accion: "guardia_freno", motivo: r.bloqueada.join(" ").slice(0, 500) })]);
   await mandar(ctx, canal, conv, r.texto, "bot");
   if (r.pasar) {
-    const quien = await pasarAPersona(ctx, conv, r.motivo ?? "El bot pidió ayuda.", INTERES.test(texto));
+    const quien = await pasarAPersona(ctx, conv, r.motivo ?? "El bot pidió ayuda.", INTERES.test(pregunta));
     return { conversacion_id: conv.id, respondio: r.texto, paso_a_persona: quien };
   }
   return { conversacion_id: conv.id, respondio: r.texto };

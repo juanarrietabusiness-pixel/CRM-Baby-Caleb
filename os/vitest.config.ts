@@ -55,6 +55,8 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             MIGRACIONES: migraciones,
+            // Los mensajes se agrupan sin esperar de verdad.
+            OS_SIN_ESPERA: "1",
             // SOLO para las pruebas. La de verdad la crea el despliegue con
             // `wrangler secret put` y no vive en ningún archivo.
             OS_MASTER_KEY: "clave-maestra-de-pruebas-no-es-la-de-verdad-0123456789",

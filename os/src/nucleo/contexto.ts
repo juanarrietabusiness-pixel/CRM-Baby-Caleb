@@ -28,6 +28,8 @@ export interface Ctx {
    * de Cloudflare. Sin esto (pruebas, tareas de la noche) se espera ahí mismo.
    */
   despues?: (p: Promise<unknown>) => void;
+  /** Mensajes de un canal en vivo: se espera un momento por si el cliente sigue escribiendo. */
+  agrupar?: boolean;
   /** La página se trae por si acaso (el ratón pasó por encima): nada se marca como visto. */
   mirando?: boolean;
   /** La empresa ya leída en esta petición. Se olvida con cada cambio. */

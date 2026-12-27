@@ -4,10 +4,11 @@ import { marcado, avisar, correrAccion, datosDe, formulario, html, ir, rutaSegur
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
-import { MODULOS, moduloPorId } from "../nucleo/modulos";
+import { modulosDe } from "../nucleo/modulos";
+import type { VistaModo } from "../acciones/empresa";
 import { leerEmpresa, moduloEncendido, type Empresa } from "../nucleo/empresa";
 import { hoyPanama } from "../nucleo/db";
-import { GRUPOS_APROBACION, ajustesAprobacion } from "../nucleo/aprobaciones";
+import { ajustesAprobacion, gruposDe } from "../nucleo/aprobaciones";
 import { ajustesFacturacion, ajustesVentas, frenoPuesto } from "../acciones/sistema";
 import { NOMBRE_PROVEEDOR_FE, PROVEEDORES_FE } from "../fe/pac";
 import { ErrorUsuario } from "../nucleo/errores";
@@ -50,11 +51,11 @@ ajustes.get("/ajustes", async (c) => {
   const esAdmin = marco.usuario.rol === "administrador";
   const columnas = h`<nav class="ajustes-apps" aria-label="Ajustes por app">
     <a href="/ajustes" ${!app ? raw('aria-current="page"') : ""}>${ico("building-2", 16)} General</a>
-    ${MODULOS.filter((m) => !m.fijo).map((m) => h`<a href="/ajustes?app=${m.id}" ${app === m.id ? raw('aria-current="page"') : ""}>${ico(m.icono, 16)} ${m.nombre}<span class="estado ${moduloEncendido(e, m.id) ? "on" : ""}" aria-label="${moduloEncendido(e, m.id) ? "encendido" : "apagado"}"></span></a>`)}
+    ${modulosDe(e.modo).filter((m) => !m.fijo).map((m) => h`<a href="/ajustes?app=${m.id}" ${app === m.id ? raw('aria-current="page"') : ""}>${ico(m.icono, 16)} ${m.nombre}<span class="estado ${moduloEncendido(e, m.id) ? "on" : ""}" aria-label="${moduloEncendido(e, m.id) ? "encendido" : "apagado"}"></span></a>`)}
   </nav>`;
 
   let contenido: Html;
-  const m = app ? moduloPorId(app) : undefined;
+  const m = app ? modulosDe(e.modo).find((x) => x.id === app) : undefined;
   if (m && !m.fijo) {
     const on = moduloEncendido(e, m.id);
     const posible = m.disponible && !(m.requiereProductos && e.modo === "servicios");
@@ -100,7 +101,7 @@ ajustes.get("/ajustes", async (c) => {
     <section class="tarjeta" aria-labelledby="t-modo">
       <div class="tarjeta-titulo" id="t-modo">${ico("shapes", 18)} ¿Qué vende?</div>
       <form method="post" action="/ajustes/modo" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-        ${selector({ nombre: "modo", etiqueta: "Modo de la empresa", opciones: [["servicios", "Solo servicios"], ["productos", "Solo productos"], ["ambos", "Productos y servicios"]], valor: e.modo, ayuda: "En servicios se esconden existencias, bodega y envíos. En productos, las igualas." })}
+        ${selector({ nombre: "modo", etiqueta: "Modo de la empresa", opciones: [["servicios", "Solo servicios"], ["productos", "Solo productos"], ["ambos", "Productos y servicios"]], valor: e.modo, ayuda: "Todo el sistema se adapta: el menú, los textos y el bot. Antes de cambiar le decimos qué se va a esconder." })}
         ${esAdmin ? h`<button class="btn btn-primario">Cambiar</button>` : h`<span class="ayuda-texto">Solo un administrador lo cambia.</span>`}
       </form>
     </section>
@@ -130,7 +131,7 @@ ajustes.get("/ajustes", async (c) => {
       <div class="tarjeta-titulo" id="t-aprob">${ico("badge-check", 18)} Qué pide aprobación</div>
       <p class="ayuda-texto">Cuando lo pide el agente, una llave de MCP o el asistente de Telegram, lo marcado queda <b>por confirmar</b> hasta que Gerencia lo apruebe aquí o con un botón en Telegram, y queda en la bitácora. Lo que hace una persona en el panel no pide aprobación. Facturas, cobros, pagos de planilla y mensajes a clientes la piden siempre.</p>
       <form method="post" action="/ajustes/aprobaciones" class="form">
-        ${GRUPOS_APROBACION.map((g) => h`<div class="ancho">${interruptor({ nombre: g.id, marcado: ajustesAprobacion(e)[g.id], etiqueta: g.titulo })}<p class="ayuda-texto">${g.detalle}</p></div>`)}
+        ${gruposDe(e.modo).map((g) => h`<div class="ancho">${interruptor({ nombre: g.id, marcado: ajustesAprobacion(e)[g.id], etiqueta: g.titulo })}<p class="ayuda-texto">${g.detalle}</p></div>`)}
         <div class="ancho"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
     </section>` : ""}
@@ -272,9 +273,30 @@ ajustes.post("/ajustes/marca/usar", async (c) => {
 });
 
 ajustes.post("/ajustes/modo", async (c) => {
-  const r = await correrAccion(c, "empresa.cambiar_modo", { modo: txt(await formulario(c), "modo") });
-  avisar(c, r.ok ? "Modo cambiado." : r.mensaje, r.ok ? "ok" : "bad");
+  const b = await formulario(c);
+  const modo = txt(b, "modo");
+  const v = datosDe<VistaModo>(await correrAccion(c, "empresa.ver_cambio_de_modo", { modo }));
+  if (v?.cambia && v.se_esconde.length && txt(b, "seguro") !== "1") return ir(c, `/ajustes/modo?a=${v.a}`);
+  const r = await correrAccion(c, "empresa.cambiar_modo", { modo });
+  avisar(c, r.ok ? "Listo: el sistema ya habla como su negocio." : r.mensaje, r.ok ? "ok" : "bad");
   return ir(c, "/ajustes");
+});
+
+// Antes de cambiar de giro: qué se esconde, qué aparece y qué se queda por fuera.
+ajustes.get("/ajustes/modo", async (c) => {
+  exigirRol(c, ["administrador"]);
+  const v = datosDe<VistaModo>(await correrAccion(c, "empresa.ver_cambio_de_modo", { modo: c.req.query("a") }));
+  if (!v) return ir(c, "/ajustes");
+  const lista = (t: string, icono: string, x: string[]) => (x.length ? h`<div><b>${ico(icono, 16)} ${t}</b><ul class="lista-simple">${x.map((y) => h`<li>${y}</li>`)}</ul></div>` : "");
+  const cuerpo = h`<section class="tarjeta" style="max-width:760px;display:flex;flex-direction:column;gap:14px">
+    <h2 style="font-size:18px;font-weight:700">Pasar a: ${v.a_texto}</h2>
+    ${lista("Se esconde", "eye-off", v.se_esconde)}${lista("Aparece", "eye", v.aparece)}
+    ${v.articulos_fuera ? aviso(h`Quedan por fuera <b>${v.articulos_fuera}</b> de su catálogo${v.ejemplos.length ? `: ${v.ejemplos.join(", ")}${v.articulos_fuera > v.ejemplos.length ? "…" : ""}` : ""}. No salen en facturas nuevas ni en el bot.`, "warn") : ""}
+    ${v.igualas_activas ? aviso(h`Tiene <b>${v.igualas_activas}</b> ${v.igualas_activas === 1 ? "iguala activa" : "igualas activas"}: <b>dejan de facturarse</b> mientras esté en este modo.`, "bad") : ""}
+    <p class="ayuda-texto">Nada se borra. Si vuelve al modo de antes, todo aparece otra vez igual.</p>
+    <form method="post" action="/ajustes/modo" class="acciones"><input type="hidden" name="modo" value="${v.a}"><input type="hidden" name="seguro" value="1"><a class="btn" href="/ajustes">Dejarlo como está</a><button class="btn btn-primario">Sí, cambiar</button></form>
+  </section>`;
+  return html(c, pagina(c.get("marco"), { titulo: "Cambiar lo que vende", activo: "ajustes", ruta: "/ajustes", migas: [{ etiqueta: "Ajustes", ruta: "/ajustes" }, { etiqueta: "Lo que vende" }], cuerpo }));
 });
 
 ajustes.post("/ajustes/menu", async (c) => {
@@ -291,7 +313,7 @@ ajustes.post("/ajustes/seguridad", async (c) => {
 
 ajustes.post("/ajustes/aprobaciones", async (c) => {
   const b = await formulario(c);
-  const r = await correrAccion(c, "aprobaciones.ajustar", Object.fromEntries(GRUPOS_APROBACION.map((g) => [g.id, txt(b, g.id) === "1"])));
+  const r = await correrAccion(c, "aprobaciones.ajustar", Object.fromEntries(gruposDe(c.get("marco").empresa.modo).map((g) => [g.id, txt(b, g.id) === "1"])));
   avisar(c, r.ok ? "Guardado: así se aprueba desde ahora." : r.mensaje, r.ok ? "ok" : "bad");
   return ir(c, "/ajustes");
 });

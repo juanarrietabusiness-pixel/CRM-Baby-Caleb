@@ -98,15 +98,28 @@ async function recibir(ctx: Ctx, canal: Canal, entrantes: Entrante[]): Promise<v
   await ctx.db.prepare("UPDATE canales SET ultimo_evento_en = ? WHERE id = ?").bind(ctx.ahora, canal.id).run();
   if (!entrantes.length) return;
   const empresa = await leerEmpresa(ctx.db);
-  for (const m of entrantes.slice(0, 20)) {
-    try {
-      await procesarEntrante({ ...ctx, ahora: Date.now() }, empresa, canal, m);
-    } catch (err) {
-      console.error("webhook: no se pudo procesar un mensaje", canal.tipo, err);
-    }
-  }
-  await despacharAvisosTelegram(ctx).catch(() => 0);
+  // De una misma persona, en orden; varias personas, a la vez (nadie espera por otro).
+  const porPersona = new Map<string, Entrante[]>();
+  for (const m of entrantes.slice(0, 20)) porPersona.set(m.externo, [...(porPersona.get(m.externo) ?? []), m]);
+  const trabajo = Promise.all(
+    [...porPersona.values()].map(async (suyos) => {
+      for (const [i, m] of suyos.entries()) {
+        try {
+          // Si en la misma entrega vienen más del mismo cliente, se contesta en el último.
+          await procesarEntrante({ ...ctx, ahora: Date.now(), agrupar: !sinEspera(ctx) }, empresa, canal, m, { hayMas: suyos.slice(i + 1).some((x) => !x.desdeLaEmpresa) });
+        } catch (err) {
+          console.error("webhook: no se pudo procesar un mensaje", canal.tipo, err);
+        }
+      }
+    }),
+  ).then(() => despacharAvisosTelegram(ctx).catch(() => 0));
+  // Si el canal corta la llamada antes de tiempo, el trabajo termina igual.
+  ctx.despues?.(trabajo);
+  await trabajo;
 }
+
+/** En las pruebas no se espera de verdad. */
+const sinEspera = (ctx: Ctx): boolean => ctx.env.OS_SIN_ESPERA === "1";
 
 // ── El puente de WhatsApp por QR (os/puente-wa) ────────────────────────────
 //

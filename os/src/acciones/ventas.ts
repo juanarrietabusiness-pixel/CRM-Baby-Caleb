@@ -343,6 +343,7 @@ export const accionesIgualas = [
   accion({
     id: "igualas.buscar",
     modulo: "ventas",
+    disponibleSi: (e) => e.modo !== "productos",
     titulo: "Ver las igualas",
     descripcion: "Las igualas (servicios que se cobran cada mes) por estado o cliente, con lo que se cobra en cada una.",
     roles: VEN,
@@ -368,6 +369,7 @@ export const accionesIgualas = [
   accion({
     id: "igualas.crear",
     modulo: "ventas",
+    disponibleSi: (e) => e.modo !== "productos",
     titulo: "Crear iguala",
     descripcion: "Le pone a un cliente un servicio que se le cobra cada mes (o cada trimestre/año, según el servicio). El precio va SIN ITBMS; si no se da, se usa el del servicio. inicio = primer mes que se cobra (AAAA-MM).",
     roles: ["gerencia", "administrador", "agente"],
@@ -412,6 +414,7 @@ export const accionesIgualas = [
   accion({
     id: "igualas.actualizar",
     modulo: "ventas",
+    disponibleSi: (e) => e.modo !== "productos",
     titulo: "Cambiar una iguala",
     descripcion: "Cambia precio, descripción, días de crédito, último mes o estado (activa, pausada, terminada) de una iguala. Lo ya facturado no cambia.",
     roles: ["gerencia", "administrador", "agente"],
@@ -447,6 +450,7 @@ export const accionesIgualas = [
   accion({
     id: "igualas.facturar_mes",
     modulo: "ventas",
+    disponibleSi: (e) => e.modo !== "productos",
     titulo: "Facturar las igualas del mes",
     descripcion:
       "Crea los BORRADORES de factura de todas las igualas activas a las que les toca ese mes (AAAA-MM). Nunca factura dos veces el mismo mes. Después se revisan y se publican (facturas.publicar_lote).",

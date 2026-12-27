@@ -2,6 +2,8 @@ import { h, ico, raw, type Html } from "./html";
 import { formatoDinero } from "../nucleo/dinero";
 import type { Cuerpo } from "../rutas/comun";
 import { valores } from "../rutas/comun";
+import { decir } from "../nucleo/giro";
+import type { Modo } from "../nucleo/modulos";
 
 /** Lo mínimo de un artículo para escogerlo en una línea. */
 export interface ArticuloOpcion {
@@ -64,11 +66,12 @@ function filaLinea(arts: ArticuloOpcion[], l: LineaForm, n: number, t: TextosEdi
  * más y las vacías se ignoran. Con JavaScript, «Agregar línea» clona una fila
  * y escoger un artículo llena la descripción.
  */
-export function editorLineas(arts: ArticuloOpcion[], lineas: LineaForm[], error?: string, t: TextosEditor = {}): Html {
+export function editorLineas(arts: ArticuloOpcion[], lineas: LineaForm[], error?: string, textos: TextosEditor = {}, modo: Modo = "ambos"): Html {
+  const t: TextosEditor = { articulo: decir(modo, "Producto o servicio"), ...textos };
   const filas = [...lineas, ...Array.from({ length: Math.max(1, 3 - lineas.length) }, () => ({}))];
   return h`<fieldset class="ancho lineas-editor" data-lineas>
     <legend class="tarjeta-titulo">${ico("list", 18)} Líneas</legend>
-    <p class="ayuda-texto">${t.ayuda ?? h`Escoja un producto o servicio y deje el precio vacío para usar el suyo, o escriba la línea a mano. Las filas vacías no se guardan. Los precios van <b>sin ITBMS</b>.`}</p>
+    <p class="ayuda-texto">${t.ayuda ?? h`Escoja un ${decir(modo, "producto o servicio")} y deje el precio vacío para usar el suyo, o escriba la línea a mano. Las filas vacías no se guardan. Los precios van <b>sin ITBMS</b>.`}</p>
     <div data-filas>${filas.map((l, i) => filaLinea(arts, l, i, t))}</div>
     <template data-plantilla>${filaLinea(arts, {}, 999, t)}</template>
     ${error ? h`<span class="err">${error}</span>` : ""}

@@ -349,7 +349,7 @@ export const accionesConexiones = [
   accion({
     id: "canales.qr_reiniciar",
     modulo: "ajustes",
-    titulo: "Reiniciar el servicio del WhatsApp por QR",
+    titulo: "Reiniciar la conexión del WhatsApp por QR",
     descripcion: "Destruye y levanta de nuevo el contenedor que sostiene el WhatsApp. Las credenciales viven aparte: vuelve en menos de un minuto SIN pedir QR. Para cuando no contesta.",
     roles: MANDAN,
     escribe: true,
@@ -445,7 +445,7 @@ export const accionesConexiones = [
     id: "bot.saludo",
     modulo: "crm",
     titulo: "Ver o cambiar el saludo del bot",
-    descripcion: "Cómo se presenta el bot cuando un cliente nuevo solo saluda («Buen día»). El saludo se devuelve solo; aquí va la presentación y la primera pregunta, sin precios ni servicios. Sin `saludo`, solo lo muestra; con texto vacío vuelve al de siempre.",
+    descripcion: "Cómo se presenta el bot cuando un cliente nuevo solo saluda («Buen día»). El saludo se devuelve solo; aquí va la presentación y la primera pregunta, sin precios ni ofertas. Sin `saludo`, solo lo muestra; con texto vacío vuelve al de siempre.",
     roles: MANDAN,
     escribe: true,
     entrada: z.object({ saludo: z.string().trim().max(300).optional() }),
@@ -488,6 +488,7 @@ export const accionesConexiones = [
       }
       const a = ajustesBot(emp);
       const nuevo: Record<string, unknown> = {
+        ...(emp.ajustes.bot as Record<string, unknown> | undefined),
         trato: e.trato ?? a.trato,
         descripcion: e.descripcion ?? a.descripcion,
         saludo: e.saludo ?? a.saludo,
@@ -508,6 +509,28 @@ export const accionesConexiones = [
         sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "ajustes_bot", antes: { ...a, llave: a.llave ? "(puesta)" : null }, despues: { ...nuevo, llave: nuevo.llave ? "(puesta)" : null } }),
       ]);
       return { proveedor: nuevo.proveedor, modelo: nuevo.modelo, llave_puesta: !!nuevo.llave };
+    },
+  }),
+  accion({
+    id: "bot.atencion",
+    modulo: "crm",
+    titulo: "Ajustar cómo atiende el bot",
+    descripcion:
+      "Los tiempos del bot: espera_seg (cuántos segundos espera por si el cliente sigue escribiendo, para contestar una sola vez; 0 a 15), horas_volver (si nadie atiende la conversación en esas horas, la retoma el bot cuando el cliente vuelve a escribir; 0 = nunca) y horas_callado (cuánto calla cuando escribe una persona). Sin datos, solo dice cómo está.",
+    roles: MANDAN,
+    escribe: true,
+    entrada: z.object({ espera_seg: z.number().int().min(0).max(15).optional(), horas_volver: z.number().int().min(0).max(168).optional(), horas_callado: z.number().int().min(1).max(168).optional() }),
+    ejecutar: async (ctx, e, emp) => {
+      const ver = (a: ReturnType<typeof ajustesBot>) => ({ espera_seg: a.espera_seg, horas_volver: a.horas_volver, horas_callado: a.horas_callado });
+      const antes = ver(ajustesBot(emp));
+      const cambios = Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined));
+      if (!Object.keys(cambios).length) return antes;
+      const ajustes = { ...emp.ajustes, bot: { ...(emp.ajustes.bot as Record<string, unknown> | undefined), ...cambios } };
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify(ajustes), ctx.ahora),
+        sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "bot_atencion", antes, despues: { ...antes, ...cambios } }),
+      ]);
+      return { ...antes, ...cambios };
     },
   }),
   accion({

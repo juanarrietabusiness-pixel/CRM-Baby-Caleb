@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { accion } from "./registro";
 import { ADMIN, MANDAN, MANDAN_Y_AGENTE, PERSONAS, TODOS } from "../nucleo/roles";
-import { uno } from "../nucleo/db";
+import { todos, uno } from "../nucleo/db";
+import type { Ctx } from "../nucleo/contexto";
 import { leerEmpresa, type Empresa } from "../nucleo/empresa";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
-import { MODULOS, estaEncendido, moduloPorId } from "../nucleo/modulos";
+import { MODULOS, type Modo, estaEncendido, moduloPorId, modulosDe } from "../nucleo/modulos";
+import { decir, sqlDelModo } from "../nucleo/giro";
 import { correoValido } from "../nucleo/formatos";
-import { GRUPOS_APROBACION, ajustesAprobacion } from "../nucleo/aprobaciones";
+import { GRUPOS_APROBACION, ajustesAprobacion, gruposDe } from "../nucleo/aprobaciones";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -31,8 +33,8 @@ export function datosPublicosEmpresa(e: Empresa) {
 export function estadoModulos(e: Empresa) {
   return MODULOS.map((m) => ({
     id: m.id,
-    nombre: m.nombre,
-    descripcion: m.descripcion,
+    nombre: decir(e.modo, m.nombre),
+    descripcion: modulosDe(e.modo).find((x) => x.id === m.id)?.descripcion ?? m.descripcion,
     encendido: estaEncendido(m.id, e.modulos, e.modo),
     se_puede_cambiar: m.disponible && !m.fijo && !(m.requiereProductos && e.modo === "servicios"),
     nota: !m.disponible
@@ -43,6 +45,45 @@ export function estadoModulos(e: Empresa) {
           ? "Solo aplica si vende productos (cambie el modo)."
           : "",
   }));
+}
+
+export interface VistaModo {
+  de: Modo;
+  a: Modo;
+  a_texto: string;
+  cambia: boolean;
+  se_esconde: string[];
+  aparece: string[];
+  articulos_fuera: number;
+  ejemplos: string[];
+  igualas_activas: number;
+}
+const NOMBRE_MODO: Record<Modo, string> = { productos: "Solo productos", servicios: "Solo servicios", ambos: "Productos y servicios" };
+
+/** Qué pasa si la empresa cambia de giro: se mira antes de tocar nada. */
+export async function verCambioDeModo(ctx: Ctx, emp: Empresa, a: Modo): Promise<VistaModo> {
+  const piezas = (m: Modo): string[] => [
+    ...modulosDe(m).filter((x) => x.requiereProductos && estaEncendido(x.id, emp.modulos, m)).map((x) => x.nombre),
+    ...(m !== "servicios" ? ["Productos y kits"] : []),
+    ...(m !== "productos" ? ["Servicios", "Igualas mensuales"] : []),
+  ];
+  const [hoy, luego] = [piezas(emp.modo), piezas(a)];
+  const fuera = `activo = 1 AND ${sqlDelModo(emp.modo)} AND NOT (${sqlDelModo(a)})`;
+  const [n, ej] = await Promise.all([
+    uno<{ n: number; ig: number }>(ctx.db, `SELECT (SELECT COUNT(*) FROM articulos WHERE ${fuera}) AS n, (SELECT COUNT(*) FROM igualas WHERE estado = 'activa') AS ig`),
+    todos<{ nombre: string }>(ctx.db, `SELECT nombre FROM articulos WHERE ${fuera} ORDER BY nombre COLLATE NOCASE LIMIT 5`),
+  ]);
+  return {
+    de: emp.modo,
+    a,
+    a_texto: NOMBRE_MODO[a],
+    cambia: emp.modo !== a,
+    se_esconde: hoy.filter((x) => !luego.includes(x)),
+    aparece: luego.filter((x) => !hoy.includes(x)),
+    articulos_fuera: n?.n ?? 0,
+    ejemplos: ej.map((x) => x.nombre),
+    igualas_activas: a === "productos" && emp.modo !== "productos" ? (n?.ig ?? 0) : 0,
+  };
 }
 
 export const accionesEmpresa = [
@@ -129,11 +170,21 @@ export const accionesEmpresa = [
     },
   }),
   accion({
+    id: "empresa.ver_cambio_de_modo",
+    modulo: "ajustes",
+    titulo: "Ver qué pasa si cambia lo que vende",
+    descripcion: "Antes de cambiar el modo (productos, servicios o ambos): qué se esconde, qué aparece, cuántos artículos quedan por fuera y cuántas igualas dejarían de facturarse. No cambia nada.",
+    roles: MANDAN_Y_AGENTE,
+    escribe: false,
+    entrada: z.object({ modo: z.enum(["productos", "servicios", "ambos"]) }),
+    ejecutar: async (ctx, e, emp) => verCambioDeModo(ctx, emp, e.modo),
+  }),
+  accion({
     id: "empresa.cambiar_modo",
     modulo: "ajustes",
     titulo: "Cambiar el modo (productos, servicios o ambos)",
     descripcion:
-      "Elige si la empresa vende productos, servicios o ambos. En modo servicios se esconden existencias, bodega y envíos; en modo productos, las igualas.",
+      "Elige si la empresa vende productos, servicios o ambos. Todo se adapta: menú, textos, bot y herramientas. En modo servicios se esconden existencias, compras, bodega y envíos; en modo productos, las igualas (y dejan de facturarse). Nada se borra. Antes de pedirlo, use empresa_ver_cambio_de_modo y dígale a la persona qué queda por fuera.",
     roles: ADMIN,
     escribe: true,
     aprobacion: "modulos",
@@ -177,7 +228,7 @@ export const accionesEmpresa = [
     entrada: z.object({}),
     ejecutar: async (_ctx, _e, emp) => {
       const a = ajustesAprobacion(emp);
-      return { grupos: GRUPOS_APROBACION.map((g) => ({ id: g.id, titulo: g.titulo, detalle: g.detalle, pide_aprobacion: a[g.id] })) };
+      return { grupos: gruposDe(emp.modo).map((g) => ({ id: g.id, titulo: g.titulo, detalle: g.detalle, pide_aprobacion: a[g.id] })) };
     },
   }),
   accion({
@@ -218,7 +269,7 @@ export const accionesEmpresa = [
         `SELECT (SELECT COUNT(*) FROM contactos WHERE archivado = 0) AS contactos,
                 (SELECT COUNT(*) FROM contactos WHERE archivado = 0 AND es_cliente = 1) AS clientes,
                 (SELECT COUNT(*) FROM contactos WHERE archivado = 0 AND es_proveedor = 1) AS proveedores,
-                (SELECT COUNT(*) FROM articulos WHERE activo = 1) AS articulos,
+                (SELECT COUNT(*) FROM articulos WHERE activo = 1 AND ${sqlDelModo(emp.modo)}) AS articulos,
                 (SELECT COUNT(*) FROM acciones_por_confirmar WHERE estado = 'pendiente') AS por_confirmar,
                 (SELECT COUNT(*) FROM notas_actividades WHERE tipo = 'tarea' AND hecha = 0) AS tareas_abiertas`,
       ))!;

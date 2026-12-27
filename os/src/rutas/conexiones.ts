@@ -123,9 +123,11 @@ async function pantalla(c: C, extra?: Html): Promise<Response> {
     <section class="tarjeta" aria-labelledby="t-bot"><div class="tarjeta-titulo" id="t-bot">${ico("bot", 18)} El bot</div>
       <form method="post" action="/ajustes/conexiones/bot" class="form" autocomplete="off">
         ${selector({ nombre: "trato", etiqueta: "Trato con el cliente", opciones: [["usted", "De usted"], ["tu", "De tú"]], valor: a.trato })}
-        ${campo({ nombre: "horas_callado", etiqueta: "Horas que calla cuando responde una persona", tipo: "number", valor: a.horas_callado, inputmode: "numeric" })}
+        ${campo({ nombre: "horas_callado", etiqueta: "Horas que calla cuando responde una persona", tipo: "number", valor: a.horas_callado, inputmode: "numeric", ayuda: "Después de ese tiempo vuelve a contestar solo." })}
+        ${campo({ nombre: "horas_volver", etiqueta: "Si nadie atiende, el bot la retoma a las (horas)", tipo: "number", valor: a.horas_volver, inputmode: "numeric", ayuda: "Cuenta desde lo último que hizo una persona en ese chat. 0: nunca la retoma solo." })}
+        ${campo({ nombre: "espera_seg", etiqueta: "Segundos que espera antes de contestar", tipo: "number", valor: a.espera_seg, inputmode: "numeric", ayuda: "Si el cliente manda varios mensajes seguidos, contesta todo en uno. De 0 a 15." })}
         ${campo({ nombre: "descripcion", etiqueta: "En una frase, qué hace su negocio", tipo: "textarea", valor: a.descripcion, ancho: true, ayuda: "El bot se presenta con esto. Sin precios: esos salen del catálogo." })}
-        ${campo({ nombre: "saludo", etiqueta: "Cómo se presenta cuando el cliente solo saluda", tipo: "textarea", valor: a.saludo, ancho: true, placeholder: saludoPorDefecto(e.nombre, a.trato), ayuda: "El bot devuelve el «Buen día» y sigue con esto. Termine con una pregunta y no ofrezca servicios todavía. Vacío: el texto de siempre." })}
+        ${campo({ nombre: "saludo", etiqueta: "Cómo se presenta cuando el cliente solo saluda", tipo: "textarea", valor: a.saludo, ancho: true, placeholder: saludoPorDefecto(e.nombre, a.trato), ayuda: "El bot devuelve el «Buen día» y sigue con esto. Termine con una pregunta y no ofrezca nada todavía. Vacío: el texto de siempre." })}
         ${selector({ nombre: "proveedor", etiqueta: "Cerebro", opciones: [["simulado", "Simulado (sin IA, sin costo)"], ["anthropic", "Claude (Anthropic, con su llave)"]], valor: a.proveedor, ayuda: "El simulado contesta con las fichas tal cual y pasa a una persona lo que no sabe. Claude conversa, con su propia llave (unos pocos dólares al mes)." })}
         ${selector({ nombre: "modelo", etiqueta: "Modelo de Claude", opciones: MODELOS.map(([m, n]) => [m, n] as [string, string]), valor: a.modelo ?? MODELO_POR_DEFECTO })}
         ${campo({ nombre: "llave", etiqueta: "Llave de API de Anthropic", tipo: "password", placeholder: a.llave ? "•••••• (puesta; vacío la deja igual)" : "sk-ant-…", ancho: true, autocomplete: "off", ayuda: "Se crea en console.anthropic.com › API keys. Se guarda cifrada y nunca se vuelve a mostrar." })}
@@ -185,6 +187,9 @@ conexiones.post("/ajustes/conexiones/bot", async (c) => {
     ...(marcado(b, "quitar_llave") ? { quitar_llave: true } : {}),
   });
   if (!r.ok) return pantalla(c, aviso(r.mensaje, "bad"));
+  const entero = (k: string) => (/^\d+$/.test(txt(b, k) ?? "") ? { [k]: Number(txt(b, k)) } : {});
+  const t = await correrAccion(c, "bot.atencion", { ...entero("horas_volver"), ...entero("espera_seg") });
+  if (!t.ok) return pantalla(c, aviso("Los segundos de espera van de 0 a 15 y las horas, de 0 a 168. Lo demás sí se guardó.", "bad"));
   const g = datosDe<{ proveedor: string }>(r);
   avisar(c, g?.proveedor === "anthropic" ? "Guardado. El bot contesta con Claude." : "Guardado. El bot está en modo simulado (sin IA).");
   return ir(c, "/ajustes/conexiones");

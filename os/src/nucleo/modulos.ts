@@ -6,11 +6,15 @@
  * `disponible` dice si el módulo ya está construido en esta versión. Los que
  * aún no, salen en Ajustes como "llega en la fase N" y no se pueden encender.
  */
+import { cabeEnModo, decir, type Solo } from "./giro";
+
 export type Modo = "productos" | "servicios" | "ambos";
 
 export interface EntradaMenu {
   etiqueta: string;
   ruta: string;
+  /** Solo en los negocios que venden esto. */
+  solo?: Solo;
 }
 
 export interface Modulo {
@@ -45,9 +49,9 @@ export const MODULOS: readonly Modulo[] = [
     fase: 0, disponible: true, porDefecto: true,
     menu: [
       { etiqueta: "Todos", ruta: "/articulos" },
-      { etiqueta: "Productos", ruta: "/articulos?tipo=producto" },
-      { etiqueta: "Servicios", ruta: "/articulos?tipo=servicio" },
-      { etiqueta: "Igualas", ruta: "/articulos?tipo=iguala" },
+      { etiqueta: "Productos", ruta: "/articulos?tipo=producto", solo: "productos" },
+      { etiqueta: "Servicios", ruta: "/articulos?tipo=servicio", solo: "servicios" },
+      { etiqueta: "Igualas", ruta: "/articulos?tipo=iguala", solo: "servicios" },
     ],
   },
   {
@@ -56,7 +60,7 @@ export const MODULOS: readonly Modulo[] = [
     menu: [
       { etiqueta: "Cotizaciones y ventas", ruta: "/ventas" },
       { etiqueta: "Abiertas", ruta: "/ventas?estado=abiertas" },
-      { etiqueta: "Igualas", ruta: "/igualas" },
+      { etiqueta: "Igualas", ruta: "/igualas", solo: "servicios" },
     ],
   },
   {
@@ -215,6 +219,22 @@ export function moduloPorId(id: string): Modulo | undefined {
   return MODULOS.find((m) => m.id === id);
 }
 
+/** En servicios, estas dos hablan de inventario y entregas: se cuentan de otra forma. */
+const EN_SERVICIOS: Record<string, string> = {
+  web: "Compras hechas en su página, por API, y eventos de compra para Meta.",
+  marketing: "Lo que se mueve, correos y difusiones por WhatsApp a sus listas, de a poco.",
+};
+
+/** Los módulos que existen para este giro, con sus palabras y solo sus entradas de menú. */
+export function modulosDe(modo: Modo): Modulo[] {
+  return MODULOS.filter((m) => !(m.requiereProductos && modo === "servicios")).map((m) => ({
+    ...m,
+    nombre: decir(modo, m.nombre),
+    descripcion: (modo === "servicios" && EN_SERVICIOS[m.id]) || decir(modo, m.descripcion),
+    menu: m.menu.filter((e) => cabeEnModo(e.solo, modo)),
+  }));
+}
+
 /** ¿Está encendido este módulo en esta empresa? */
 export function estaEncendido(id: string, interruptores: Record<string, boolean>, modo: Modo): boolean {
   const m = moduloPorId(id);
@@ -225,5 +245,5 @@ export function estaEncendido(id: string, interruptores: Record<string, boolean>
 }
 
 export function modulosEncendidos(interruptores: Record<string, boolean>, modo: Modo): Modulo[] {
-  return MODULOS.filter((m) => estaEncendido(m.id, interruptores, modo));
+  return modulosDe(modo).filter((m) => estaEncendido(m.id, interruptores, modo));
 }
