@@ -264,6 +264,15 @@
     e.preventDefault(); s.focus(); s.scrollIntoView({ block: "nearest" });
   });
 
+  // ── Modo fácil: «Más opciones» enseña lo avanzado de su zona ──────
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-ver-avz]"); if (!b) return;
+    var z = b.closest("[data-avz-zona]") || b.closest("form") || b.closest("section") || $("#contenido");
+    var abierto = z.classList.toggle("ver-avz");
+    b.setAttribute("aria-expanded", abierto ? "true" : "false");
+    var t = $("[data-txt]", b); if (t) { if (!b.dataset.cerrado) b.dataset.cerrado = t.textContent; t.textContent = abierto ? "Menos opciones" : b.dataset.cerrado; }
+  });
+
   // ── Recoger automáticamente la barra lateral (preferencia del navegador) ──
   function aplicarRecoger() {
     var r = false;

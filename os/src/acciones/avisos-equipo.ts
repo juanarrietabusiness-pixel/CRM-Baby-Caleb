@@ -86,6 +86,19 @@ export const accionesAvisosEquipo = [
     },
   }),
   accion({
+    id: "cuenta.vista",
+    modulo: "ajustes",
+    titulo: "Escoger mi modo: fácil o avanzado",
+    descripcion: "facil = pantallas con lo esencial (menos campos, menos columnas, sin palabras técnicas) y lo demás detrás de «Más opciones». avanzado = todo a la vista. negocio = lo que tenga puesto el negocio. Es de cada persona y no apaga nada ni quita permisos. Quien lleva la contabilidad siempre ve el avanzado.",
+    roles: PERSONAS,
+    escribe: true,
+    entrada: z.object({ vista: z.enum(["facil", "avanzado", "negocio"]) }),
+    ejecutar: async (ctx, e) => {
+      await ctx.db.prepare("UPDATE usuarios SET vista = ? WHERE id = ?").bind(e.vista === "negocio" ? null : e.vista, ctx.usuario.id).run();
+      return { vista: e.vista };
+    },
+  }),
+  accion({
     id: "avisos.equipos",
     modulo: "ajustes",
     titulo: "Ver dónde le llegan los avisos",

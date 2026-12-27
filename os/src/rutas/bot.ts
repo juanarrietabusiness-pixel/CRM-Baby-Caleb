@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, textoError, txt } from "./comun";
 import { h, ico, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, interruptor, selector } from "../ui/componentes";
+import { aviso, campo, interruptor, selector, masOpciones } from "../ui/componentes";
 import { uno } from "../nucleo/db";
 import { ErrorUsuario } from "../nucleo/errores";
 import { type AjustesVenta, type Franja, OBJETIVOS, SEGUIMIENTO_POR_DEFECTO } from "../bot/venta";
@@ -45,15 +45,15 @@ async function pantalla(c: C): Promise<Response> {
     (SELECT COUNT(*) FROM preguntas_sin_respuesta WHERE estado = 'pendiente') AS preguntas, (SELECT COUNT(*) FROM canales WHERE activo = 1 AND modo = 'real') AS canales`))!;
   const cuantos = (x: number, uno_: string, varios: string) => `${x} ${x === 1 ? uno_ : varios}`;
   // ruta, icono, título, estado y si pide atención. Todo lo del bot sale desde aquí.
-  const enlaces: [string, string, string, string, boolean][] = [
+  const enlaces: [string, string, string, string, boolean, boolean?][] = [
     ...(moduloEncendido(e, "conocimiento") ? [
       ["/conocimiento", "book-open", "Lo que sabe", n.fichas ? cuantos(n.fichas, "ficha publicada", "fichas publicadas") : "Todavía no sabe nada de su negocio", !n.fichas],
       ...(n.borradores ? [["/bot/ensenar/revisar", "file-text", "Por revisar", cuantos(n.borradores, "ficha en borrador", "fichas en borrador"), true]] : []),
       ["/conocimiento/preguntas", "circle-help", "Lo que no supo contestar", n.preguntas ? cuantos(n.preguntas, "pregunta espera", "preguntas esperan") : "Nada pendiente", n.preguntas! > 0],
-      ["/conocimiento/reglas", "shield-check", "Lo que nunca debe decir", "Sus reglas", false],
-      ["/conocimiento/banco", "list-checks", "Pruebas guardadas", "Preguntas con la respuesta que espera", false],
-      ["/conocimiento/revision", "history", "Revisión de chats", "Dónde contestó mal y por qué", false],
-    ] as [string, string, string, string, boolean][] : []),
+      ["/conocimiento/reglas", "shield-check", "Lo que nunca debe decir", "Sus reglas", false, true],
+      ["/conocimiento/banco", "list-checks", "Pruebas guardadas", "Preguntas con la respuesta que espera", false, true],
+      ["/conocimiento/revision", "history", "Revisión de chats", "Dónde contestó mal y por qué", false, true],
+    ] as [string, string, string, string, boolean, boolean?][] : []),
     ["/ajustes/conexiones", "smartphone", "Dónde contesta", n.canales ? cuantos(n.canales, "canal conectado", "canales conectados") : "Ningún canal conectado", !n.canales],
     ["/ajustes/conexiones#cerebro", "key-round", "Su inteligencia", ab.proveedor === "anthropic" ? "IA encendida" : "Sin IA: solo respuestas de ejemplo", ab.proveedor !== "anthropic"],
   ];
@@ -67,7 +67,7 @@ async function pantalla(c: C): Promise<Response> {
     ["entender_audios", a.entender_audios, "Entender notas de voz", "Las escribe en el chat y contesta. Si no se oye bien, pasa a una persona."],
     ["entender_fotos", a.entender_fotos, "Entender fotos y PDF", conDinero ? "Si es un comprobante, deja el cobro listo para que una persona lo confirme." : "Hace falta la IA encendida."],
   ];
-  const cuerpo = h`
+  const cuerpo = h`<div class="pila-pag" data-avz-zona>
     ${a.falta.map((t) => aviso(t, "warn"))}
     <section class="tarjeta" aria-labelledby="t-res"><div class="tarjeta-titulo" id="t-res">${ico("chart-column", 18)} Lo que ha hecho
         <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${[7, 30, 90].map((d) => h`<a class="btn ${d === dias ? "btn-primario" : ""}" href="/bot?dias=${d}" ${d === dias ? h`aria-current="true"` : ""}>${d} días</a>`)}</span></div>
@@ -80,17 +80,17 @@ async function pantalla(c: C): Promise<Response> {
       <div class="acciones" style="margin-top:12px"><a class="btn btn-primario" href="/conversaciones/probar">${ico("bot", 16)} Probar el bot</a><a class="btn" href="/bot/ensenar">${ico("sparkles", 16)} Enseñarle</a></div>
     </section>
     <section class="tarjeta" aria-labelledby="t-todo"><div class="tarjeta-titulo" id="t-todo">${ico("layout-grid", 18)} Todo lo del bot</div>
-      <nav class="enlaces-bot" aria-label="Todo lo del bot">${enlaces.map(([ruta, icono, t, d, ojo]) => h`<a class="ficha-mini" href="${ruta}" style="flex-direction:row;align-items:center;gap:12px;text-decoration:none;color:inherit;min-height:44px">${ico(icono, 20)}<span><b>${t}</b><br><span class="ayuda-texto" style="font-size:12px;${ojo ? "color:var(--warn)" : ""}">${d}</span></span></a>`)}</nav></section>
+      <nav class="enlaces-bot" aria-label="Todo lo del bot">${enlaces.map(([ruta, icono, t, d, ojo, avz]) => h`<a class="ficha-mini ${avz ? "avz" : ""}" href="${ruta}" style="flex-direction:row;align-items:center;gap:12px;text-decoration:none;color:inherit;min-height:44px">${ico(icono, 20)}<span><b>${t}</b><br><span class="ayuda-texto" style="font-size:12px;${ojo ? "color:var(--warn)" : ""}">${d}</span></span></a>`)}</nav></section>
     <section class="tarjeta" aria-labelledby="t-habla"><div class="tarjeta-titulo" id="t-habla">${ico("messages-square", 18)} Cómo habla y qué busca</div>
       <form method="post" action="/bot/habla" class="form">
         ${selector({ nombre: "objetivo", etiqueta: "Su meta en cada chat", opciones: OBJETIVOS.map(([v, t]) => [v, t] as [string, string]), valor: a.objetivo, ancho: true })}
         ${selector({ nombre: "trato", etiqueta: "Le habla al cliente de", opciones: [["usted", "Usted"], ["tu", "Tú"]], valor: trato })}
-        ${campo({ nombre: "nombre", etiqueta: "Su nombre", valor: a.nombre, placeholder: "p. ej. Sofía", ayuda: "Opcional. Si le preguntan si es una persona, siempre dice que es el asistente virtual." })}
-        ${campo({ nombre: "personalidad", etiqueta: "Su forma de ser", tipo: "textarea", valor: a.personalidad, ancho: true, placeholder: "p. ej. Cercano y paciente. Explica sin palabras técnicas. No usa emojis.", ayuda: "En sus palabras. Sin precios." })}
+        ${campo({ avz: true, nombre: "nombre", etiqueta: "Su nombre", valor: a.nombre, placeholder: "p. ej. Sofía", ayuda: "Opcional. Si le preguntan si es una persona, siempre dice que es el asistente virtual." })}
+        ${campo({ avz: true, nombre: "personalidad", etiqueta: "Su forma de ser", tipo: "textarea", valor: a.personalidad, ancho: true, placeholder: "p. ej. Cercano y paciente. Explica sin palabras técnicas. No usa emojis.", ayuda: "En sus palabras. Sin precios." })}
         ${campo({ nombre: "descripcion", etiqueta: "Su negocio en una o dos frases", tipo: "textarea", valor: ab.descripcion, ancho: true, placeholder: "Qué hace y para quién. Sin precios." })}
-        ${campo({ nombre: "saludo", etiqueta: "Cómo saluda a un cliente nuevo", valor: ab.saludo, ancho: true, placeholder: "Vacío: se presenta y pregunta en qué puede ayudar." })}
-        ${campo({ nombre: "preguntas", etiqueta: "Qué debe averiguar antes de recomendar", tipo: "textarea", valor: a.preguntas.join("\n"), ancho: true, placeholder: "¿Para qué lo necesita?\n¿Para cuándo?", ayuda: "Una pregunta por línea, hasta seis. Las hace de a una, y la respuesta queda en la ficha del cliente." })}
-        <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+        ${campo({ avz: true, nombre: "saludo", etiqueta: "Cómo saluda a un cliente nuevo", valor: ab.saludo, ancho: true, placeholder: "Vacío: se presenta y pregunta en qué puede ayudar." })}
+        ${campo({ avz: true, nombre: "preguntas", etiqueta: "Qué debe averiguar antes de recomendar", tipo: "textarea", valor: a.preguntas.join("\n"), ancho: true, placeholder: "¿Para qué lo necesita?\n¿Para cuándo?", ayuda: "Una pregunta por línea, hasta seis. Las hace de a una, y la respuesta queda en la ficha del cliente." })}
+        <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button>${masOpciones("Más opciones", "nombre, forma de ser, saludo y preguntas")}</div>
       </form>
     </section>
     <section class="tarjeta" aria-labelledby="t-puede"><div class="tarjeta-titulo" id="t-puede">${ico("list-checks", 18)} Qué puede hacer solo</div>
@@ -99,7 +99,8 @@ async function pantalla(c: C): Promise<Response> {
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
     </section>
-    <section class="tarjeta" id="rebajas" aria-labelledby="t-reb"><div class="tarjeta-titulo" id="t-reb">${ico("percent", 18)} Rebajas</div>
+    <div class="solo-facil">${masOpciones("Ver todo lo del bot", "rebajas, horario y seguimiento")}</div>
+    <section class="tarjeta avz" id="rebajas" aria-labelledby="t-reb"><div class="tarjeta-titulo" id="t-reb">${ico("percent", 18)} Rebajas</div>
       <p class="ayuda-texto">Apagado, el bot da el precio del catálogo y no ofrece ni insinúa ninguna rebaja, aunque se la pidan. Solo usted decide encenderlo.</p>
       <form method="post" action="/bot/negociacion" class="form">
         <div class="ancho">${interruptor({ nombre: "activa", marcado: a.negociacion.activa, etiqueta: "Dejar que el bot dé rebajas" })}</div>
@@ -108,7 +109,7 @@ async function pantalla(c: C): Promise<Response> {
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
     </section>
-    <section class="tarjeta" aria-labelledby="t-hora"><div class="tarjeta-titulo" id="t-hora">${ico("clock", 18)} Horario de su equipo</div>
+    <section class="tarjeta avz" aria-labelledby="t-hora"><div class="tarjeta-titulo" id="t-hora">${ico("clock", 18)} Horario de su equipo</div>
       <p class="ayuda-texto">El bot contesta a toda hora. Con esto, cuando pasa a alguien a una persona fuera de horario, le dice cuándo le escriben en vez de «en breve».</p>
       <form method="post" action="/bot/horario" class="form">
         <div class="ancho">${interruptor({ nombre: "activo", marcado: a.horario.activo, etiqueta: "Usar este horario" })}</div>
@@ -117,7 +118,7 @@ async function pantalla(c: C): Promise<Response> {
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
     </section>
-    <section class="tarjeta" id="seguimiento" aria-labelledby="t-seg"><div class="tarjeta-titulo" id="t-seg">${ico("history", 18)} Escribirle a quien no respondió</div>
+    <section class="tarjeta avz" id="seguimiento" aria-labelledby="t-seg"><div class="tarjeta-titulo" id="t-seg">${ico("history", 18)} Escribirle a quien no respondió</div>
       <p class="ayuda-texto">Solo a quien mostró interés, de 8 a. m. a 6 p. m. Nunca a quien ya compró ni a quien atiende una persona. En la API oficial, Instagram y Facebook, solo dentro de las 24 horas que permite Meta.</p>
       <form method="post" action="/bot/seguimiento" class="form">
         <div class="ancho">${interruptor({ nombre: "activo", marcado: a.seguimiento.activo, etiqueta: "Dar seguimiento" })}</div>
@@ -126,7 +127,7 @@ async function pantalla(c: C): Promise<Response> {
         ${campo({ nombre: "mensaje", etiqueta: "Qué le dice", tipo: "textarea", valor: a.seguimiento.mensaje, ancho: true, placeholder: SEGUIMIENTO_POR_DEFECTO[trato], ayuda: "{nombre} se cambia por el nombre del cliente. Vacío: el texto de siempre." })}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
-    </section>`;
+    </section></div>`;
   return html(c, pagina(marco, { titulo: "Mi bot", activo: "crm", ruta: "/bot", migas: [{ etiqueta: "Chats", ruta: "/conversaciones" }, { etiqueta: "Mi bot" }], cuerpo }));
 }
 

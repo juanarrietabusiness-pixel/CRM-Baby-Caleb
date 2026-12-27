@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, textoError, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, cuando, insignia, interruptor, selector, vacio } from "../ui/componentes";
+import { aviso, campo, cuando, insignia, interruptor, selector, vacio, masOpciones } from "../ui/componentes";
 import { ErrorUsuario } from "../nucleo/errores";
 import { todos } from "../nucleo/db";
 import { moduloEncendido } from "../nucleo/empresa";
@@ -123,14 +123,14 @@ async function pantalla(c: C, extra?: Html): Promise<Response> {
     <section class="tarjeta" aria-labelledby="t-bot"><div class="tarjeta-titulo" id="t-bot"><span id="cerebro">${ico("bot", 18)}</span> La inteligencia del bot</div>
       <p class="ayuda-texto">Cómo habla, qué sabe y qué puede hacer solo está en <a href="/bot">Mi bot</a>.</p>
       <form method="post" action="/ajustes/conexiones/bot" class="form" autocomplete="off">
-        ${campo({ nombre: "horas_callado", etiqueta: "Horas que calla cuando responde una persona", tipo: "number", valor: a.horas_callado, inputmode: "numeric", ayuda: "Después de ese tiempo vuelve a contestar solo." })}
-        ${campo({ nombre: "horas_volver", etiqueta: "Si nadie atiende, el bot la retoma a las (horas)", tipo: "number", valor: a.horas_volver, inputmode: "numeric", ayuda: "Cuenta desde lo último que hizo una persona en ese chat. 0: nunca la retoma solo." })}
-        ${campo({ nombre: "espera_seg", etiqueta: "Segundos que espera antes de contestar", tipo: "number", valor: a.espera_seg, inputmode: "numeric", ayuda: "Si el cliente manda varios mensajes seguidos, contesta todo en uno. De 0 a 15." })}
+        ${campo({ avz: true, nombre: "horas_callado", etiqueta: "Horas que calla cuando responde una persona", tipo: "number", valor: a.horas_callado, inputmode: "numeric", ayuda: "Después de ese tiempo vuelve a contestar solo." })}
+        ${campo({ avz: true, nombre: "horas_volver", etiqueta: "Si nadie atiende, el bot la retoma a las (horas)", tipo: "number", valor: a.horas_volver, inputmode: "numeric", ayuda: "Cuenta desde lo último que hizo una persona en ese chat. 0: nunca la retoma solo." })}
+        ${campo({ avz: true, nombre: "espera_seg", etiqueta: "Segundos que espera antes de contestar", tipo: "number", valor: a.espera_seg, inputmode: "numeric", ayuda: "Si el cliente manda varios mensajes seguidos, contesta todo en uno. De 0 a 15." })}
         ${selector({ nombre: "proveedor", etiqueta: "Cerebro", opciones: [["simulado", "Simulado (sin IA, sin costo)"], ["anthropic", "Claude (Anthropic, con su llave)"]], valor: a.proveedor, ayuda: "El simulado contesta con las fichas tal cual y pasa a una persona lo que no sabe. Claude conversa, con su propia llave (unos pocos dólares al mes)." })}
-        ${selector({ nombre: "modelo", etiqueta: "Modelo de Claude", opciones: MODELOS.map(([m, n]) => [m, n] as [string, string]), valor: a.modelo ?? MODELO_POR_DEFECTO })}
+        ${selector({ avz: true, nombre: "modelo", etiqueta: "Modelo de Claude", opciones: MODELOS.map(([m, n]) => [m, n] as [string, string]), valor: a.modelo ?? MODELO_POR_DEFECTO })}
         ${campo({ nombre: "llave", etiqueta: "Llave de API de Anthropic", tipo: "password", placeholder: a.llave ? "•••••• (puesta; vacío la deja igual)" : "sk-ant-…", ancho: true, autocomplete: "off", ayuda: "Se crea en console.anthropic.com › API keys. Se guarda cifrada y nunca se vuelve a mostrar." })}
         ${a.llave ? h`<div class="campo ancho"><label class="check"><input type="checkbox" name="quitar_llave" value="1"> <span>Quitar la llave guardada</span></label></div>` : ""}
-        <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
+        <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button>${masOpciones("Más opciones", "tiempos y modelo")}</div>
       </form>
     </section>
     <section class="tarjeta" aria-labelledby="t-sinbot"><div class="tarjeta-titulo" id="t-sinbot">${ico("bot-off", 18)} Contactos sin bot</div>

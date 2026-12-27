@@ -187,7 +187,7 @@ inicio.get("/guia", async (c) => {
   const q = c.req.query("q") ?? "";
   const g = buscarEnGuia(q, { rol: marco.usuario.rol, empresa: marco.empresa, plataforma: marco.plataforma });
   const fila = (t: { titulo: string; como: string; ruta: string; herramienta_mcp?: string }) => h`<div class="ficha-mini" style="flex-direction:row;align-items:center;gap:12px;flex-wrap:wrap">
-    <div style="flex:1 1 240px"><b>${t.titulo}</b><div class="ayuda-texto">${t.como}</div>${t.herramienta_mcp ? h`<div class="mono apagado" style="font-size:12px">MCP: ${t.herramienta_mcp}</div>` : ""}</div>
+    <div style="flex:1 1 240px"><b>${t.titulo}</b><div class="ayuda-texto">${t.como}</div>${t.herramienta_mcp ? h`<div class="mono apagado avz" style="font-size:12px">MCP: ${t.herramienta_mcp}</div>` : ""}</div>
     <a class="btn" href="${t.ruta}">Llévame ahí ${ico("chevron-right", 16)}</a></div>`;
   const cuerpo = h`
     <form method="get" action="/guia" class="tarjeta" style="display:flex;gap:8px" role="search">

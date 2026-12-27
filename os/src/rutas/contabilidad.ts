@@ -64,7 +64,7 @@ function tablaSaldos(filas: { etiqueta: string | Html; monto: number; enlace?: s
 }
 
 const conMovimiento = (xs: SaldoCuenta[]) => xs.filter((x) => x.debe || x.haber);
-const filasCuenta = (xs: SaldoCuenta[]) => conMovimiento(xs).map((x) => ({ etiqueta: `${x.codigo} · ${x.nombre}`, monto: x.saldo, enlace: `/contabilidad/cuentas/${x.codigo}` }));
+const filasCuenta = (xs: SaldoCuenta[]) => conMovimiento(xs).map((x) => ({ etiqueta: h`<span class="avz">${x.codigo} · </span>${x.nombre}`, monto: x.saldo, enlace: `/contabilidad/cuentas/${x.codigo}` }));
 
 function resultado(r: Resultado0): string {
   return r.ok ? "" : r.mensaje;

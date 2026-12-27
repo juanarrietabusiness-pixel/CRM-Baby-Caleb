@@ -3,7 +3,7 @@ import type { App, C, Cuerpo } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, lista, marcado, paginaDe, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, cambioVista, campo, casilla, columnaOrden, cuando, hilo, insignia, inteligentes, paginador, selector, vacio, type NotaHilo } from "../ui/componentes";
+import { aviso, cambioVista, campo, casilla, columnaOrden, cuando, hilo, insignia, inteligentes, paginador, selector, vacio, type NotaHilo, masOpciones } from "../ui/componentes";
 import type { Contacto, FiltroContactos } from "../acciones/contactos";
 import { celularBonito } from "../nucleo/formatos";
 import { todos, uno } from "../nucleo/db";
@@ -123,15 +123,15 @@ contactos.get("/contactos", async (c) => {
     const debe = await deudaDe(c.get("db"), datos.filas.map((x) => x.id));
     const th = (k: string, t: string, clase = "") => columnaOrden(k, t, f.orden === "nombre" || !f.orden ? "nombre" : f.orden, (o) => `/contactos${consulta({ ...f, orden: o as FiltroContactos["orden"] })}`, clase);
     cuerpoLista = h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-      <thead><tr>${th("nombre", "Nombre")}${th("-debe", "Debe", "num")}<th>Celular</th><th class="extra">Correo</th><th class="extra">Es</th><th class="extra">Etiquetas</th></tr></thead>
+      <thead><tr>${th("nombre", "Nombre")}${th("-debe", "Debe", "num")}<th>Celular</th><th class="extra avz">Correo</th><th class="extra">Es</th><th class="extra avz">Etiquetas</th></tr></thead>
       <tbody>${datos.filas.map(
         (x) => h`<tr>
           <td data-label=""><a class="fila-enlace" href="/contactos/${x.id}">${x.nombre}</a>${x.nombre_confirmado ? "" : h` <span class="apagado" title="Nombre sin confirmar">${ico("circle-help", 14)}</span>`}</td>
           <td data-label="Debe" class="num">${debe.get(x.id) ? formatoDinero(debe.get(x.id)!) : "—"}</td>
           <td data-label="Celular" class="mono">${celularBonito(x.celular) || "—"}</td>
-          <td data-label="Correo" class="extra">${x.correo ?? "—"}</td>
+          <td data-label="Correo" class="extra avz">${x.correo ?? "—"}</td>
           <td data-label="Es" class="extra">${x.es_cliente ? insignia("Cliente", "acento") : ""} ${x.es_proveedor ? insignia("Proveedor", "naranja") : ""}${!x.es_cliente && !x.es_proveedor ? h`<span class="apagado">Contacto</span>` : ""}</td>
-          <td data-label="Etiquetas" class="extra">${chipsEtiquetas(x.etiquetas ?? [])}</td>
+          <td data-label="Etiquetas" class="extra avz">${chipsEtiquetas(x.etiquetas ?? [])}</td>
         </tr>`,
       )}</tbody></table></div></div>`;
   }
@@ -215,23 +215,23 @@ function formContacto(o: { accionUrl: string; v: Partial<Contacto>; errores?: Re
   const v = o.v;
   const err = o.errores ?? {};
   return h`<form method="post" action="${o.accionUrl}" class="form tarjeta">
-    ${selector({ nombre: "tipo", etiqueta: "Es", opciones: [["persona", "Una persona"], ["empresa", "Una empresa"]], valor: v.tipo ?? "persona" })}
+    ${selector({ avz: true, nombre: "tipo", etiqueta: "Es", opciones: [["persona", "Una persona"], ["empresa", "Una empresa"]], valor: v.tipo ?? "persona" })}
     ${campo({ nombre: "nombre", etiqueta: "Nombre", valor: v.nombre, requerido: true, error: err.nombre, ayuda: "El nombre real: es el que va en cotizaciones y facturas.", autocomplete: "off" })}
     ${campo({ nombre: "celular", etiqueta: "Celular", valor: celularBonito(v.celular ?? null), tipo: "tel", inputmode: "tel", error: err.celular, ayuda: "Con o sin +507. Es la llave: no puede haber dos contactos con el mismo celular." })}
     ${campo({ nombre: "correo", etiqueta: "Correo", valor: v.correo, tipo: "email", error: err.correo })}
-    ${campo({ nombre: "ruc", etiqueta: "RUC o cédula", valor: v.ruc, error: err.ruc })}
-    ${campo({ nombre: "dv", etiqueta: "DV", valor: v.dv, error: err.dv, ayuda: "Dígito verificador, si tiene RUC." })}
-    ${selector({ nombre: "tipo_receptor", etiqueta: "Tipo de receptor (factura)", opciones: RECEPTOR, valor: v.tipo_receptor ?? "consumidor_final", ayuda: "Lo pide la factura electrónica de Panamá." })}
-    ${selector({ nombre: "permiso_contacto", etiqueta: "¿Aceptó recibir mensajes?", opciones: PERMISO, valor: v.permiso_contacto ?? "desconocido", ayuda: "Para difusiones y marketing: solo se le escribe a quien aceptó." })}
-    ${campo({ nombre: "direccion", etiqueta: "Dirección", valor: v.direccion, tipo: "textarea", ancho: true })}
-    ${campo({ nombre: "etiquetas", etiqueta: "Etiquetas", valor: (v.etiquetas ?? []).join(", "), ancho: true, placeholder: "VIP, mayorista, referido…", ayuda: "Sepárelas con comas. Sirven para filtrar y guardar listas." })}
+    ${campo({ avz: true, nombre: "ruc", etiqueta: "RUC o cédula", valor: v.ruc, error: err.ruc })}
+    ${campo({ avz: true, nombre: "dv", etiqueta: "DV", valor: v.dv, error: err.dv, ayuda: "Dígito verificador, si tiene RUC." })}
+    ${selector({ avz: true, nombre: "tipo_receptor", etiqueta: "Tipo de receptor (factura)", opciones: RECEPTOR, valor: v.tipo_receptor ?? "consumidor_final", ayuda: "Lo pide la factura electrónica de Panamá." })}
+    ${selector({ avz: true, nombre: "permiso_contacto", etiqueta: "¿Aceptó recibir mensajes?", opciones: PERMISO, valor: v.permiso_contacto ?? "desconocido", ayuda: "Para difusiones y marketing: solo se le escribe a quien aceptó." })}
+    ${campo({ avz: true, nombre: "direccion", etiqueta: "Dirección", valor: v.direccion, tipo: "textarea", ancho: true })}
+    ${campo({ avz: true, nombre: "etiquetas", etiqueta: "Etiquetas", valor: (v.etiquetas ?? []).join(", "), ancho: true, placeholder: "VIP, mayorista, referido…", ayuda: "Sepárelas con comas. Sirven para filtrar y guardar listas." })}
     <div class="ancho" style="display:flex;flex-wrap:wrap;gap:8px 18px">
       ${casilla({ nombre: "es_cliente", etiqueta: "Es cliente", marcada: v.es_cliente === 1 })}
       ${casilla({ nombre: "es_proveedor", etiqueta: "Es proveedor", marcada: v.es_proveedor === 1 })}
       ${casilla({ nombre: "nombre_confirmado", etiqueta: "Es su nombre real", marcada: o.nuevo || v.nombre_confirmado === 1, ayuda: "Para marcarlo como cliente hace falta confirmar el nombre (no un apodo de WhatsApp)." })}
     </div>
     ${err._ ? h`<div class="ancho">${aviso(err._, "bad")}</div>` : ""}
-    <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/contactos" : `/contactos/${v.id}`}">Cancelar</a></div>
+    <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} ${o.nuevo ? "Crear" : "Guardar cambios"}</button><a class="btn" href="${o.nuevo ? "/contactos" : `/contactos/${v.id}`}">Cancelar</a>${masOpciones("Más opciones", "RUC, dirección, etiquetas")}</div>
   </form>`;
 }
 

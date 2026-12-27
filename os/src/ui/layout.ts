@@ -3,9 +3,9 @@ import { h, ico, raw, type Html } from "./html";
 import type { Empresa } from "../nucleo/empresa";
 import { textoSobre, acentoLegible } from "../nucleo/empresa";
 import type { Usuario } from "../nucleo/contexto";
-import type { Tema } from "../seguridad/sesiones";
+import type { Tema, Vista } from "../seguridad/sesiones";
 import { NOMBRE_ROL } from "../nucleo/roles";
-import { armarMenu, type Grupo } from "./menu";
+import { armarMenu, modoFacil, type Grupo } from "./menu";
 
 export interface Marco {
   empresa: Empresa;
@@ -13,6 +13,8 @@ export interface Marco {
   /** La empresa que alquila el sistema (ve «Mis clientes»). */
   plataforma?: boolean;
   tema?: Tema;
+  /** Fácil o avanzado, si la persona escogió; si no, manda el negocio. */
+  vista?: Vista;
   aviso?: { texto: string; tipo: "ok" | "bad" } | null;
 }
 
@@ -49,6 +51,13 @@ function acentoSuave(hex: string): string {
 const estiloAcento = (acento: string): Html =>
   h`<style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))};--accent-en-oscuro:${raw(acentoLegible(acento, "#0F1E33"))};--accent-en-claro:${raw(acentoLegible(acento, "#EEF3FA"))}}</style>`;
 
+/** ¿Esta persona ve el modo fácil? */
+export const esFacil = (marco: Marco): boolean => modoFacil(marco.empresa, marco.usuario.rol, marco.vista);
+
+/** Pasar de fácil a avanzado con un toque. Es de cada persona. Quien lleva los libros siempre ve todo. */
+const botonModo = (marco: Marco): Html | string =>
+  marco.usuario.rol === "contador" ? "" : h`<form method="post" action="/ajustes/cuenta/vista" hx-boost="false"><input type="hidden" name="vista" value="${esFacil(marco) ? "avanzado" : "facil"}"><button class="app-enlace" style="width:100%;background:none;border:0">${ico(esFacil(marco) ? "layout-grid" : "sparkles", 18)}<span>${esFacil(marco) ? "Pasar a modo avanzado" : "Pasar a modo fácil"}</span></button></form>`;
+
 /** Pasar de oscuro a claro con un toque. Recarga la página entera: el tema va en <html>. */
 const botonTema = (tema: Tema): Html =>
   h`<form method="post" action="/ajustes/cuenta/apariencia" hx-boost="false"><input type="hidden" name="tema" value="${tema === "claro" ? "oscuro" : "claro"}"><button class="app-enlace" style="width:100%;background:none;border:0">${tema === "claro" ? ico("moon", 18) : ico("sun", 18)}<span>${tema === "claro" ? "Ver en oscuro" : "Ver en claro"}</span></button></form>`;
@@ -80,7 +89,7 @@ function entradaMenu(g: Grupo, p: Pagina, abierto: boolean): Html {
 }
 
 function navApps(marco: Marco, p: Pagina): Html {
-  const { principales, mas, sencillo } = armarMenu(marco.empresa, marco.usuario.rol, !!marco.plataforma);
+  const { principales, mas, sencillo } = armarMenu(marco.empresa, marco.usuario.rol, !!marco.plataforma, marco.vista);
   const enMas = mas.some((g) => g.activos.includes(p.activo) && !p.ruta.startsWith("/dinero"));
   const lista = h`${mas.map((g) => entradaMenu(g, p, false))}`;
   return h`${principales.map((g) => entradaMenu(g, p, g.id !== "inicio" && sencillo && g.id === "facturacion"))}
@@ -91,7 +100,7 @@ function navApps(marco: Marco, p: Pagina): Html {
 
 /** En el teléfono, los mismos cinco abajo, con «Facturar» en el medio. */
 function barraInferior(marco: Marco, p: Pagina): Html {
-  const { principales } = armarMenu(marco.empresa, marco.usuario.rol, false);
+  const { principales } = armarMenu(marco.empresa, marco.usuario.rol, false, marco.vista);
   const tiene = (id: string) => principales.some((g) => g.id === id);
   const enDinero = p.ruta.startsWith("/dinero");
   const boton = (ruta: string, icono: string, texto: string, activo: boolean, extra: Html | string = "", clase = "") =>
@@ -116,7 +125,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
   const tema = marco.tema ?? "oscuro";
   const conChat = e.encendidos.some((m) => m.id === "crm") && ["vendedor", "gerencia", "administrador"].includes(marco.usuario.rol);
   return h`<!doctype html>
-<html lang="es" data-tema="${tema}">
+<html lang="es" data-tema="${tema}" data-modo="${esFacil(marco) ? "facil" : "avanzado"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -143,8 +152,7 @@ ${estiloAcento(acento)}
     <nav class="apps" aria-label="Menú principal">${navApps(marco, p)}</nav>
     <div class="lateral-pie">
       <a class="app-enlace" href="/guia">${ico("compass", 18)}<span>Guía</span></a>
-      <label><input type="checkbox" id="recoger"> Recoger automáticamente</label>
-      <span>Buscar en todo: <span class="tecla">Ctrl</span> <span class="tecla">K</span></span>
+      <label class="avz"><input type="checkbox" id="recoger"> Recoger automáticamente</label>
     </div>
   </aside>
   <div class="principal">
@@ -161,6 +169,7 @@ ${estiloAcento(acento)}
           <div class="tarjeta" style="position:absolute;right:0;top:46px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:2px">
             <div style="padding:8px 10px"><b>${marco.usuario.nombre}</b><div class="ayuda-texto">${NOMBRE_ROL[marco.usuario.rol]}</div></div>
             <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 16)} Mi cuenta y llaves</a>
+            ${botonModo(marco)}
             ${botonTema(tema)}
             <button type="button" class="app-enlace" data-instalar hidden style="width:100%;background:none;border:0">${ico("monitor-down", 16)} Instalar como aplicación</button>
             <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 16)} Cerrar sesión</button></form>
@@ -190,7 +199,8 @@ ${barraInferior(marco, p)}
   <h2>Cuenta</h2>
   <div class="ayuda-texto" style="padding:4px 10px">${marco.usuario.nombre} · ${NOMBRE_ROL[marco.usuario.rol]}</div>
   <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 18)}<span>Mi cuenta y llaves</span></a>
-  ${botonTema(tema)}
+  ${botonModo(marco)}
+            ${botonTema(tema)}
   <button type="button" class="app-enlace" data-instalar hidden style="width:100%;background:none;border:0">${ico("monitor-down", 18)}<span>Instalar como aplicación</span></button>
   <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 18)}<span>Cerrar sesión</span></button></form>
 </div>

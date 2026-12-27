@@ -16,9 +16,11 @@ export function campo(o: {
   extra?: string;
   autocomplete?: string;
   inputmode?: string;
+  /** Solo en modo avanzado (en el fácil sale al tocar «Más opciones»). */
+  avz?: boolean;
 }): Html {
   const idc = `f-${o.id ?? o.nombre}`;
-  return h`<div class="campo ${o.ancho ? "ancho" : ""} ${o.error ? "con-error" : ""}">
+  return h`<div class="campo ${o.ancho ? "ancho" : ""} ${o.error ? "con-error" : ""} ${o.avz && !o.error ? "avz" : ""}">
     <label for="${idc}">${o.etiqueta}${o.requerido ? h` <span aria-hidden="true" style="color:var(--bad)">*</span>` : ""}${o.ayuda ? ayuda(o.ayuda) : ""}</label>
     ${
       o.tipo === "textarea"
@@ -39,21 +41,30 @@ export function selector(o: {
   ayuda?: string;
   error?: string;
   ancho?: boolean;
+  avz?: boolean;
 }): Html {
   const idc = `f-${o.nombre}`;
-  return h`<div class="campo ${o.ancho ? "ancho" : ""} ${o.error ? "con-error" : ""}">
+  return h`<div class="campo ${o.ancho ? "ancho" : ""} ${o.error ? "con-error" : ""} ${o.avz && !o.error ? "avz" : ""}">
     <label for="${idc}">${o.etiqueta}${o.ayuda ? ayuda(o.ayuda) : ""}</label>
     <select id="${idc}" name="${o.nombre}">${o.opciones.map(([v, t]) => h`<option value="${v}" ${v === o.valor ? raw("selected") : ""}>${t}</option>`)}</select>
     ${o.error ? h`<span class="err">${o.error}</span>` : ""}
   </div>`;
 }
 
-export function casilla(o: { nombre: string; etiqueta: string; marcada?: boolean; ayuda?: string }): Html {
-  return h`<label class="check"><input type="checkbox" name="${o.nombre}" value="1" ${o.marcada ? raw("checked") : ""}> <span>${o.etiqueta}</span>${o.ayuda ? ayuda(o.ayuda) : ""}</label>`;
+export function casilla(o: { nombre: string; etiqueta: string; marcada?: boolean; ayuda?: string; avz?: boolean }): Html {
+  return h`<label class="check ${o.avz ? "avz" : ""}"><input type="checkbox" name="${o.nombre}" value="1" ${o.marcada ? raw("checked") : ""}> <span>${o.etiqueta}</span>${o.ayuda ? ayuda(o.ayuda) : ""}</label>`;
 }
 
 export function interruptor(o: { nombre: string; marcado: boolean; etiqueta: string; deshabilitado?: boolean; extra?: string }): Html {
   return h`<label class="switch"><input type="checkbox" role="switch" name="${o.nombre}" value="1" ${o.marcado ? raw("checked") : ""} ${o.deshabilitado ? raw("disabled") : ""} ${o.extra ? raw(o.extra) : ""}><span class="riel" aria-hidden="true"></span><span>${o.etiqueta}</span></label>`;
+}
+
+/**
+ * En modo fácil, el botón que enseña lo escondido (`.avz`) de su zona: el
+ * formulario, la tarjeta o la página (`data-avz-zona`). En avanzado no sale.
+ */
+export function masOpciones(texto = "Más opciones", pista = ""): Html {
+  return h`<button type="button" class="btn btn-fantasma solo-facil" data-ver-avz aria-expanded="false">${ico("sliders-horizontal", 16)} <span data-txt>${texto}</span>${pista ? h` <span class="ayuda-texto">${pista}</span>` : ""}</button>`;
 }
 
 export function ayuda(texto: string): Html {
