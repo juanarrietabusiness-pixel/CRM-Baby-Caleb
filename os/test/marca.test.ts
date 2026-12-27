@@ -102,7 +102,7 @@ describe("subir el logo propone el color del panel; la persona decide", () => {
     expect(e.color_acento).toBe(antes);
     expect(JSON.parse(e.ajustes).marca).toMatchObject({ propuesto: "#E4572E" });
     // La pantalla lo propone, con una muestra por color.
-    const pantalla = await (await nav.ir("/ajustes")).text();
+    const pantalla = await (await nav.ir("/ajustes?s=marca")).text();
     expect(pantalla).toContain("Colores de su logo");
     expect(pantalla).toContain('value="#E4572E"');
   });

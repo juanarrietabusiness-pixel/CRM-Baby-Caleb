@@ -13,6 +13,7 @@ import { accionesInicio } from "./inicio";
 import { accionesPlataforma } from "./plataforma";
 import { accionesArchivos } from "./archivos";
 import { accionesDocumentos } from "./documentos";
+import { accionesAvisosEquipo } from "./avisos-equipo";
 import { accionesConversaciones, accionesOportunidades } from "./conversaciones";
 import { accionesBot } from "./bot";
 import { accionesPrimerDia } from "./primerdia";
@@ -55,6 +56,7 @@ export const CATALOGO: readonly Accion[] = [
   ...accionesSistema,
   ...accionesArchivos,
   ...accionesDocumentos,
+  ...accionesAvisosEquipo,
   ...accionesConversaciones,
   ...accionesOportunidades,
   ...accionesBot,

@@ -377,10 +377,22 @@ async function fichaConversacion(c: C, v: VistaConversacion, o: OpcionesFicha = 
       : Promise.resolve([]),
   ]);
   const primer = (v.contacto?.nombre ?? v.nombre ?? "").split(/\s+/)[0] ?? "";
+  // Lo de un toque, a mano en el teléfono (en la computadora está al lado, en «Su cuenta»).
+  const fac = docs.find((d) => d.tipo === "fac"), cot = docs.find((d) => d.tipo === "ven");
+  const mandar = (d: { tipo: string; id: string; numero: string }) => h`<form method="post" action="/conversaciones/${v.id}/documento" onsubmit="return confirm('¿Mandarle ${d.numero} a este cliente?')"><input type="hidden" name="doc" value="${d.tipo}:${d.id}"><button class="chip" data-ocupado="Enviando…">${ico("send", 14)} Enviar ${d.numero}</button></form>`;
+  const deUnToque = v.contacto_id
+    ? h`<div class="chips-fila de-un-toque" role="group" aria-label="Acciones rápidas">
+        ${moduloEncendido(c.get("marco").empresa, "ventas") ? h`<a class="chip" href="/ventas/nueva?contacto=${v.contacto_id}">${ico("file-text", 14)} Cotizar</a>` : ""}
+        ${cobra(c) && v.cuenta.saldo > 0 ? h`<a class="chip" href="/conversaciones/${v.id}?pago=1">${ico("banknote", 14)} Cobrar ${v.cuenta.saldo_texto}</a>` : ""}
+        ${cobra(c) ? h`<a class="chip" href="/facturas/nueva?contacto=${v.contacto_id}">${ico("receipt-text", 14)} Facturar</a>` : ""}
+        ${fac ? mandar(fac) : ""}${cot ? mandar(cot) : ""}
+      </div>`
+    : "";
   const centro = h`<div class="chat3-centro">
     ${cabezaConv(c, v)}
     <div class="chat-caja">${chatVivo(c, v)}<button type="button" class="chat-nuevo" id="chat-nuevo" hidden>Mensaje nuevo ${ico("arrow-down", 16)}</button></div>
     ${cajaEnsenar(c, v, o.ensenar ?? {})}
+    ${deUnToque}
     <form id="f-chat" class="redactor-chat" method="post" action="/conversaciones/${v.id}/responder" hx-post="/conversaciones/${v.id}/responder" ${SOLO_CHAT} data-chat-form>
       <div class="chips-fila rapidas">${rapidas.map((r) => h`<button type="button" class="chip" data-rapida="${r.texto.replace(/\{nombre\}/gi, primer)}">${r.titulo}</button>`)}<a class="chip" href="/conversaciones/respuestas">${ico(rapidas.length ? "pencil" : "plus", 14)} ${rapidas.length ? "Cambiar" : "Respuestas rápidas"}</a></div>
       <div class="redactor"><label for="f-texto" class="sr-only">Respuesta</label><textarea id="f-texto" name="texto" rows="1" required maxlength="4000" placeholder="Escriba su respuesta…" enterkeyhint="send">${o.borrador ?? ""}</textarea>
@@ -487,7 +499,9 @@ conversaciones.get("/conversaciones/:id", async (c) => {
   const v = await verConv(c, c.req.param("id"));
   if (!v) return c.notFound();
   const pago = c.req.query("pago");
-  return paginaConv(c, v, await fichaConversacion(c, v, pago && cobra(c) ? { pago: { archivo: pago } } : {}));
+  // Lo que se escribió en la notificación y no salió (public/sw.js): vuelve al redactor.
+  const borrador = c.req.query("borrador")?.slice(0, 1000);
+  return paginaConv(c, v, await fichaConversacion(c, v, { ...(pago && cobra(c) ? { pago: { archivo: pago } } : {}), ...(borrador ? { borrador } : {}) }));
 });
 
 conversaciones.post("/conversaciones/:id/responder", async (c) => {

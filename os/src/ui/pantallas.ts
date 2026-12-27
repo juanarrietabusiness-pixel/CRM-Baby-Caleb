@@ -29,7 +29,7 @@ export const PANTALLAS: readonly Pantalla[] = [
     ["/agente/consumo", "Consumo de IA", "Cuánto ha gastado la inteligencia artificial por mes."],
   ]),
   ...P("ajustes", [
-    ["/ajustes", "Ajustes generales", "Datos de la empresa, marca, módulos, seguridad, aprobaciones, cierre de mes y el freno de emergencia."],
+    ["/ajustes", "Ajustes generales", "Una ficha por cada cosa: su negocio, marca, menú, seguridad, aprobaciones, cierre de mes, freno, usuarios, conexiones y módulos."],
     ["/ajustes/bitacora", "Bitácora", "Quién hizo qué y cuándo. No se puede editar."],
     ["/ajustes/conexiones", "Conexiones", "Los canales (WhatsApp, Instagram, Facebook), la inteligencia del bot y quién recibe conversaciones."],
     ["/ajustes/conexiones/:id/qr", "WhatsApp por código QR", "Vincular el número escaneando el código con el teléfono, y ver si está conectado."],
@@ -170,7 +170,7 @@ export const PANTALLAS: readonly Pantalla[] = [
 /** Direcciones que no son pantallas: pedazos, descargas y el ingreso. */
 export const NO_SON_PANTALLAS: readonly string[] = [
   "/archivos/:id{arc_[a-z0-9]+}", "/archivos/logo", "/buscar", "/ayudante", "/contactos/descargar", "/facturas/:id/imprimir", "/facturas/:id/pdf", "/ventas/:id/pdf", "/facturas/articulos", "/facturas/clientes",
-  "/conversaciones/:id/archivo/:aid{arc_[a-z0-9]+}", "/conversaciones/:id/vivo", "/conversaciones/novedades", "/ajustes/conexiones/:id/qr/bloque",
+  "/conversaciones/:id/archivo/:aid{arc_[a-z0-9]+}", "/conversaciones/:id/vivo", "/conversaciones/novedades", "/avisos/llave", "/ajustes/conexiones/:id/qr/bloque",
   "/ingresar", "/ingresar/2fa", "/ingresar/activar-2fa", "/instalar",
 ];
 

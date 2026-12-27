@@ -10,7 +10,7 @@ import { PEDIDO_WEB, catalogoWeb, llaveWebValida, registrarPedidoWeb, verPedidoW
 import { zonaVista, type Zona } from "../acciones/envios";
 import { ajustesMeta, enviarEventosMeta } from "../web/meta";
 import { asentarPendientes } from "../contabilidad/motor";
-import { despacharAvisosTelegram } from "../acciones/conexiones";
+import { despacharAvisos } from "../acciones/conexiones";
 
 /**
  * La API de la tienda web. Va sin sesión: la empresa sale del subdominio (o de
@@ -87,7 +87,7 @@ async function crearPedido(c: C, reg: EmpresaRegistrada | null) {
       // En modo real Meta puede tardar: no se hace esperar a la tienda.
       if (ajustesMeta(p.emp).modo === "real") c.executionCtx.waitUntil(meta);
       else await meta;
-      await despacharAvisosTelegram(p.ctx).catch(() => 0);
+      await despacharAvisos(p.ctx).catch(() => 0);
     }
     return c.json({ ok: true, ...r }, r.repetido ? 200 : 201);
   } catch (e) {

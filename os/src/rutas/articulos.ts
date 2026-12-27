@@ -84,18 +84,18 @@ articulos.get("/articulos", async (c) => {
     <a class="chip" href="/articulos${q({ inactivos: inactivos ? undefined : "1" })}" aria-current="${inactivos}">${ico("archive", 14)} Archivados</a>
   </div>`;
   const lista = d.filas.length
-    ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-        <thead><tr><th>Código</th><th>Nombre</th><th>Tipo</th><th class="num">Precio (sin impuesto)</th><th>Impuesto</th>${conCosto ? h`<th class="num">Costo</th>` : ""}</tr></thead>
+    ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+        <thead><tr><th class="extra">Código</th><th>Nombre</th><th class="extra">Tipo</th><th class="num">Precio (sin impuesto)</th><th class="extra">Impuesto</th>${conCosto ? h`<th class="num extra">Costo</th>` : ""}</tr></thead>
         <tbody>${d.filas.map(
           (a) => h`<tr>
-            <td data-label="Código" class="mono">${a.codigo ?? "—"}</td>
+            <td data-label="Código" class="mono extra">${a.codigo ?? "—"}</td>
             <td data-label=""><a class="fila-enlace" href="/articulos/${a.id}">${a.nombre}</a>${a.categoria ? h` <span class="apagado" style="font-size:12px">· ${a.categoria}</span>` : ""}</td>
-            <td data-label="Tipo">${insignia(NOMBRE_TIPO[a.tipo], a.tipo === "iguala" ? "naranja" : a.tipo === "servicio" ? "info" : "acento")}</td>
+            <td data-label="Tipo" class="extra">${insignia(NOMBRE_TIPO[a.tipo], a.tipo === "iguala" ? "naranja" : a.tipo === "servicio" ? "info" : "acento")}</td>
             <td data-label="Precio" class="num">${a.precio_texto}${a.tipo === "iguala" && a.periodicidad ? h` <span class="apagado">/${a.periodicidad === "mensual" ? "mes" : a.periodicidad === "anual" ? "año" : "trim."}</span>` : ""}</td>
-            <td data-label="Impuesto">${IMPUESTOS.find(([k]) => k === a.impuesto)?.[1].split(" (")[0] ?? a.impuesto}</td>
-            ${conCosto ? h`<td data-label="Costo" class="num">${formatoDinero(a.costo ?? 0)}</td>` : ""}
+            <td data-label="Impuesto" class="extra">${IMPUESTOS.find(([k]) => k === a.impuesto)?.[1].split(" (")[0] ?? a.impuesto}</td>
+            ${conCosto ? h`<td data-label="Costo" class="num extra">${formatoDinero(a.costo ?? 0)}</td>` : ""}
           </tr>`,
-        )}</tbody></table></div>`
+        )}</tbody></table></div></div>`
     : texto || tipo || inactivos
       ? vacio("search", "Nada con ese filtro", "Pruebe con otras palabras o quite el filtro.")
       : vacio("package", e.modo === "ambos" ? "Todavía no hay productos ni servicios" : `Todavía no hay ${e.modo}`, "Cree el primero, o traiga de una vez la lista que ya tiene en Excel.", mandan(c) ? h`<a class="btn btn-primario" href="/articulos/nuevo">${ico("plus", 16)} Nuevo</a><a class="btn" href="/traer/articulos">${ico("upload", 16)} Traer mi lista</a>` : undefined);

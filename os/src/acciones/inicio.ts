@@ -119,8 +119,8 @@ export async function primerosPasos(ctx: Ctx, emp: Empresa): Promise<Paso[]> {
   const datos = !!(emp.nombre && emp.ruc);
   const configurada = !!(emp.ajustes.asistente as { terminado?: boolean } | undefined)?.terminado;
   const pasos: (Paso & { si: boolean })[] = [
-    { si: true, id: "datos", titulo: "Los datos de su negocio", detalle: "Nombre, RUC y teléfono: salen en sus facturas.", boton: "Llenarlos", ruta: configurada ? "/ajustes" : "/asistente", hecho: datos },
-    { si: true, id: "logo", titulo: "Su logo", detalle: "El sistema toma sus colores de ahí.", boton: "Ponerlo", ruta: configurada ? "/ajustes" : "/asistente", hecho: !!emp.logo_archivo },
+    { si: true, id: "datos", titulo: "Los datos de su negocio", detalle: "Nombre, RUC y teléfono: salen en sus facturas.", boton: "Llenarlos", ruta: configurada ? "/ajustes?s=negocio" : "/asistente", hecho: datos },
+    { si: true, id: "logo", titulo: "Su logo", detalle: "El sistema toma sus colores de ahí.", boton: "Ponerlo", ruta: configurada ? "/ajustes?s=marca" : "/asistente", hecho: !!emp.logo_archivo },
     { si: enc("articulos"), id: "articulo", titulo: emp.modo === "servicios" ? "Un servicio que usted vende" : emp.modo === "productos" ? "Un producto que usted vende" : "Algo que usted vende", detalle: "Con su precio. Uno basta; si ya tiene la lista en Excel, tráigala entera.", boton: "Crearlo", ruta: "/articulos/nuevo", hecho: !!f.articulo },
     { si: enc("contactos"), id: "cliente", titulo: "Su primer cliente", detalle: "El nombre y el celular alcanzan. ¿Ya tiene su lista? Tráigala de una vez.", boton: "Crearlo", ruta: "/contactos/nuevo?cliente=1", hecho: !!f.cliente },
     { si: enc("facturacion"), id: "factura", titulo: "Su primera factura", detalle: "Tres preguntas: a quién, qué y si lleva impuesto.", boton: "Hacerla", ruta: "/facturas/nueva", hecho: !!f.factura },
@@ -198,12 +198,12 @@ export const accionesInicio = [
     id: "cuenta.ver",
     modulo: "ajustes",
     titulo: "Ver mi cuenta",
-    descripcion: "Con qué cuenta está conectado: nombre, correo, puesto, y si tiene la verificación en dos pasos y el Telegram puestos.",
+    descripcion: "Con qué cuenta está conectado: nombre, correo, puesto, la apariencia que usa, y si tiene la verificación en dos pasos y el Telegram puestos.",
     roles: PERSONAS,
     escribe: false,
     entrada: z.object({}),
     ejecutar: async (ctx) => {
-      const u = await uno<{ nombre: string; correo: string; rol: string; totp_activo: number; telegram: number; ultimo_acceso: number | null }>(ctx.db, "SELECT nombre, correo, rol, totp_activo, telegram_chat_id IS NOT NULL AS telegram, ultimo_acceso FROM usuarios WHERE id = ?", ctx.usuario.id);
+      const u = await uno<{ nombre: string; correo: string; rol: string; totp_activo: number; telegram: number; tema: string; ultimo_acceso: number | null }>(ctx.db, "SELECT nombre, correo, rol, totp_activo, telegram_chat_id IS NOT NULL AS telegram, tema, ultimo_acceso FROM usuarios WHERE id = ?", ctx.usuario.id);
       if (!u) throw new ErrorUsuario("No encontré su cuenta.", "no_encontrado");
       return { ...u, totp_activo: !!u.totp_activo, telegram: !!u.telegram };
     },

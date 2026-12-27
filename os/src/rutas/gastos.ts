@@ -51,15 +51,15 @@ gastos.get("/gastos", async (c) => {
     </div>
     <p class="ayuda-texto">${d.total} gasto${d.total === 1 ? "" : "s"} · total <b class="mono">${d.suma_texto}</b> · ITBMS pagado <b class="mono">${formatoDinero(d.itbms)}</b></p>
     ${d.filas.length
-      ? h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
-          <thead><tr><th>Número</th><th>Fecha</th><th>Descripción</th><th>Categoría</th><th class="num">Total</th><th>Estado</th></tr></thead>
+      ? h`<div class="lista-lado" data-lado><div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
+          <thead><tr><th>Número</th><th class="extra">Fecha</th><th>Descripción</th><th class="extra">Categoría</th><th class="num">Total</th><th>Estado</th></tr></thead>
           <tbody>${d.filas.map((g) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/gastos/${g.id}">${g.numero}</a></td>
-            <td data-label="Fecha">${g.fecha}</td>
+            <td data-label="Fecha" class="extra">${g.fecha}</td>
             <td data-label="">${g.descripcion}${g.proveedor ? h` <span class="apagado" style="font-size:12px">· ${g.proveedor}</span>` : ""}${g.archivo_id ? h` ${ico("paperclip", 14)}` : ""}</td>
-            <td data-label="Categoría">${g.categoria_texto}</td>
+            <td data-label="Categoría" class="extra">${g.categoria_texto}</td>
             <td data-label="Total" class="num">${g.total_texto}</td>
-            <td data-label="Estado">${insignia(ESTADO[g.estado][0], ESTADO[g.estado][1])}</td></tr>`)}</tbody></table></div>`
+            <td data-label="Estado">${insignia(ESTADO[g.estado][0], ESTADO[g.estado][1])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("wallet", "No hay gastos aquí", "Registre cada gasto con la foto del recibo: así el ITBMS y la renta salen solos.", registra(c) ? h`<a class="btn btn-primario" href="/gastos/nuevo">${ico("plus", 16)} Nuevo gasto</a>` : undefined)}`;
   return html(c, pagina(c.get("marco"), { titulo: "Gastos", activo: "gastos", ruta: estado ? `/gastos?estado=${estado}` : "/gastos", migas: [{ etiqueta: "Gastos", ruta: "/gastos" }, { etiqueta: estado ? ESTADO[estado as Gasto["estado"]][0] : periodo }], cuerpo }));
 });

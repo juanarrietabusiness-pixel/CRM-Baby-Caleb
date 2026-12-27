@@ -1,8 +1,9 @@
 import { decir } from "../nucleo/giro";
 import { h, ico, raw, type Html } from "./html";
 import type { Empresa } from "../nucleo/empresa";
-import { textoSobre } from "../nucleo/empresa";
+import { textoSobre, acentoLegible } from "../nucleo/empresa";
 import type { Usuario } from "../nucleo/contexto";
+import type { Tema } from "../seguridad/sesiones";
 import { NOMBRE_ROL } from "../nucleo/roles";
 import { armarMenu, type Grupo } from "./menu";
 
@@ -11,6 +12,7 @@ export interface Marco {
   usuario: Usuario;
   /** La empresa que alquila el sistema (ve «Mis clientes»). */
   plataforma?: boolean;
+  tema?: Tema;
   aviso?: { texto: string; tipo: "ok" | "bad" } | null;
 }
 
@@ -42,6 +44,14 @@ function acentoSuave(hex: string): string {
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},.14)`;
 }
+
+/** El color de la empresa en todos sus papeles. El de letra cambia con el tema para que siempre se lea. */
+const estiloAcento = (acento: string): Html =>
+  h`<style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))};--accent-en-oscuro:${raw(acentoLegible(acento, "#0F1E33"))};--accent-en-claro:${raw(acentoLegible(acento, "#EEF3FA"))}}</style>`;
+
+/** Pasar de oscuro a claro con un toque. Recarga la página entera: el tema va en <html>. */
+const botonTema = (tema: Tema): Html =>
+  h`<form method="post" action="/ajustes/cuenta/apariencia" hx-boost="false"><input type="hidden" name="tema" value="${tema === "claro" ? "oscuro" : "claro"}"><button class="app-enlace" style="width:100%;background:none;border:0">${tema === "claro" ? ico("moon", 18) : ico("sun", 18)}<span>${tema === "claro" ? "Ver en oscuro" : "Ver en claro"}</span></button></form>`;
 
 function marca(e: Empresa): Html {
   const nombre = e.nombre || "Mi empresa";
@@ -103,14 +113,15 @@ export function pagina(marco: Marco, p: Pagina): Html {
   const e = marco.empresa;
   const acento = /^#[0-9a-f]{6}$/i.test(e.color_acento) ? e.color_acento : "#1E90FF";
   const migas = p.migas ?? [];
+  const tema = marco.tema ?? "oscuro";
   const conChat = e.encendidos.some((m) => m.id === "crm") && ["vendedor", "gerencia", "administrador"].includes(marco.usuario.rol);
   return h`<!doctype html>
-<html lang="es">
+<html lang="es" data-tema="${tema}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>${p.titulo} · ${e.nombre || "Juancito Ads OS"}</title>
-<meta name="theme-color" content="#050D1F">
+${tema === "equipo" ? h`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#EEF3FA"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050D1F">` : h`<meta name="theme-color" content="${tema === "claro" ? "#EEF3FA" : "#050D1F"}">`}
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/icono-180.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -120,7 +131,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
 <link rel="stylesheet" href="/os.css">
 <script src="/htmx.min.js" defer></script>
 <script src="/os.js" defer></script>
-<style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))}}</style>
+${estiloAcento(acento)}
 </head>
 <body hx-boost="true"${conChat ? raw(' data-chat') : ""}>
 <div class="sin-conexion" id="sin-conexion" role="status" hidden>${ico("wifi-off", 16)} Sin conexión, reintentando…</div>
@@ -150,6 +161,7 @@ export function pagina(marco: Marco, p: Pagina): Html {
           <div class="tarjeta" style="position:absolute;right:0;top:46px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:2px">
             <div style="padding:8px 10px"><b>${marco.usuario.nombre}</b><div class="ayuda-texto">${NOMBRE_ROL[marco.usuario.rol]}</div></div>
             <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 16)} Mi cuenta y llaves</a>
+            ${botonTema(tema)}
             <button type="button" class="app-enlace" data-instalar hidden style="width:100%;background:none;border:0">${ico("monitor-down", 16)} Instalar como aplicación</button>
             <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 16)} Cerrar sesión</button></form>
           </div>
@@ -176,6 +188,7 @@ ${barraInferior(marco, p)}
   <h2>Cuenta</h2>
   <div class="ayuda-texto" style="padding:4px 10px">${marco.usuario.nombre} · ${NOMBRE_ROL[marco.usuario.rol]}</div>
   <a class="app-enlace" href="/ajustes/cuenta">${ico("user", 18)}<span>Mi cuenta y llaves</span></a>
+  ${botonTema(tema)}
   <button type="button" class="app-enlace" data-instalar hidden style="width:100%;background:none;border:0">${ico("monitor-down", 18)}<span>Instalar como aplicación</span></button>
   <form method="post" action="/salir" hx-boost="false"><button class="app-enlace" style="width:100%;background:none;border:0">${ico("log-out", 18)}<span>Cerrar sesión</span></button></form>
 </div>
@@ -216,7 +229,7 @@ export function paginaSuelta(titulo: string, cuerpo: Html, acento = "#1E90FF"): 
 <link rel="stylesheet" href="/os.css">
 <script src="/htmx.min.js" defer></script>
 <script src="/os.js" defer></script>
-<style>:root{--accent:${raw(acento)};--on-accent:${raw(textoSobre(acento))};--accent-soft:${raw(acentoSuave(acento))}}</style>
+${estiloAcento(acento)}
 </head>
 <body>
 <main class="acceso" id="contenido">${cuerpo}</main>

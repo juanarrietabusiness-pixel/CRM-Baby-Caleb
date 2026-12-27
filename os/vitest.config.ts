@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -57,6 +58,7 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             MIGRACIONES: migraciones,
+            ESTILOS: readFileSync(path.join(import.meta.dirname, "src/ui/estilos.css"), "utf8"),
             // Los mensajes se agrupan sin esperar de verdad.
             OS_SIN_ESPERA: "1",
             // SOLO para las pruebas. La de verdad la crea el despliegue con

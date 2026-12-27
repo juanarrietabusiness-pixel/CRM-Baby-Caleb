@@ -62,6 +62,24 @@ export function exigirPeriodoAbierto(e: Pick<Empresa, "fecha_bloqueo">, fecha: s
   }
 }
 
+function luz(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const canal = (c: number) => { const x = c / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * canal((n >> 16) & 255) + 0.7152 * canal((n >> 8) & 255) + 0.0722 * canal(n & 255);
+}
+export const contraste = (a: string, b: string): number => { const [x, y] = [luz(a), luz(b)].sort((p, q) => q - p) as [number, number]; return (x + 0.05) / (y + 0.05); };
+
+/** El color de la empresa escrito como letra: se aclara (fondo oscuro) u oscurece (fondo claro) hasta leerse (4.5 a 1). */
+export function acentoLegible(hex: string, fondo: string): string {
+  const base = /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#1E90FF";
+  const hacia = luz(fondo) > 0.4 ? 0 : 255;
+  const n = parseInt(base.slice(1), 16);
+  const canales = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  let c = base;
+  for (let i = 1; i <= 20 && contraste(c, fondo) < 4.5; i++) c = `#${canales.map((x) => Math.round(x + (hacia - x) * i * 0.05).toString(16).padStart(2, "0")).join("")}`;
+  return c;
+}
+
 /** Texto blanco o azul marino sobre el color de acento, el que se lea mejor. */
 export function textoSobre(hex: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);
