@@ -30,8 +30,8 @@ export function docFactura(e: Empresa, f: FacturaCompleta, o: { conLogo: boolean
     ${cabeza(e, o.conLogo, esNC ? "NOTA DE CRÉDITO" : f.cufe && f.fe_estado !== "simulada" ? "FACTURA" : "COMPROBANTE", f.numero ?? "", h`<span>Fecha: ${f.fecha}</span>${!esNC ? h`<span>Vence: ${f.vence}</span>` : ""}`)}
     ${f.estado === "anulada" ? h`<p class="doc-sello">ANULADA — ${f.motivo ?? ""}</p>` : ""}
     <section class="doc-cliente"><b>${r?.nombre ?? f.contacto?.nombre ?? ""}</b>${r?.ruc ? h`<br>RUC ${r.ruc}${r.dv ? ` DV ${r.dv}` : ""}` : ""}${r?.direccion ? h`<br>${r.direccion}` : ""}${r?.correo ? h`<br>${r.correo}` : ""}</section>
-    ${tablaLineas(f.lineas)}
-    ${totales(f, !esNC && f.pagado ? [["Cobrado", f.pagado], ["Saldo", f.saldo, true]] : [])}
+    ${tablaLineas(f.lineas, e.moneda)}
+    ${totales(f, !esNC && f.pagado ? [["Cobrado", f.pagado], ["Saldo", f.saldo, true]] : [], e.moneda)}
     ${f.nota ? h`<p class="doc-nota">${f.nota}</p>` : ""}
     ${aj.datos_pago && !esNC ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
     ${f.cufe ? h`<p class="doc-fe">CUFE: <span class="mono">${f.cufe}</span>${f.fe_estado === "simulada" ? " — CUFE simulado, sin validez fiscal ante la DGI." : ""}</p>` : o.vista ? "" : h`<p class="doc-fe">Comprobante interno. No es factura electrónica: aún no tiene CUFE de la DGI.</p>`}
@@ -47,8 +47,8 @@ export function docCotizacion(e: Empresa, v: VentaCompleta, o: { conLogo: boolea
     ${cabeza(e, o.conLogo, esCot ? "COTIZACIÓN" : e.modo === "servicios" ? "ORDEN DE SERVICIO" : "PEDIDO", v.numero, h`<span>Fecha: ${v.fecha}</span>${v.valida_hasta && esCot ? h`<span>Válida hasta: ${v.valida_hasta}</span>` : ""}`)}
     ${v.estado === "cancelada" ? h`<p class="doc-sello">CANCELADA</p>` : ""}
     <section class="doc-cliente"><b>${v.contacto?.nombre ?? ""}</b></section>
-    ${tablaLineas(v.lineas)}
-    ${totales(v)}
+    ${tablaLineas(v.lineas, e.moneda)}
+    ${totales(v, [], e.moneda)}
     ${v.nota ? h`<p class="doc-nota">${v.nota}</p>` : ""}
     ${aj.datos_pago ? h`<section class="doc-pago"><b>Cómo pagar</b><br>${raw(esc(aj.datos_pago).replace(/\n/g, "<br>"))}</section>` : ""}
     ${aj.pie ? h`<footer class="doc-pie">${aj.pie}</footer>` : ""}

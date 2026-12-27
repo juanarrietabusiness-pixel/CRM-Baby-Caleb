@@ -7,11 +7,10 @@ import { aviso, campo, cuando, insignia, selector, vacio } from "../ui/component
 import { buscarEnGuia, sinTildes, tareasVisibles } from "../ui/guia";
 import { leerEmpresa, moduloEncendido } from "../nucleo/empresa";
 import { todos, uno } from "../nucleo/db";
-import { MODULOS, modulosDe } from "../nucleo/modulos";
 import { formatoDinero } from "../nucleo/dinero";
 import { celularBonito } from "../nucleo/formatos";
-import { REQUISITOS } from "../plataforma/requisitos";
 import { sentenciaBitacora } from "../nucleo/bitacora";
+import { ajustesFacturacion } from "../acciones/sistema";
 import { avisosPara } from "../nucleo/avisos";
 import type { Paso, Pendiente } from "../acciones/inicio";
 import { verArchivo } from "../acciones/archivos";
@@ -216,114 +215,78 @@ inicio.get("/archivos/logo", async (c) => {
 });
 
 // ── Asistente de configuración (primera vez) ──────────────────────────────
-const PASOS = ["Negocio", "Marca", "Qué vende", "Menú", "Listo"] as const;
+/** Una sola pantalla: cuenta → verificación → su negocio. Lo demás se cambia después en Ajustes. */
+async function pantallaAsistente(c: C, o: { v?: Record<string, string | undefined>; error?: string } = {}): Promise<Html> {
+  const e = await leerEmpresa(c.get("db"));
+  const f = ajustesFacturacion(e);
+  const v = (k: string, d: string | null | undefined) => o.v?.[k] ?? d ?? "";
+  const num = datosDe<{ series: { serie: string; proximo: string; siguiente: number }[] }>(await correrAccion(c, "facturacion.numeracion", {}))?.series.find((x) => x.serie === "factura");
+  const emitio = !!(await uno(c.get("db"), "SELECT 1 FROM facturas WHERE tipo = 'factura' AND numero IS NOT NULL LIMIT 1"));
+  const modo = v("modo", e.modo);
+  const op = (x: string, t: string, d: string) => h`<label class="opcion"><input type="radio" name="modo" value="${x}" ${modo === x ? raw("checked") : ""}><span><b>${t}</b><br><span class="ayuda-texto">${d}</span></span></label>`;
+  return h`<div class="pasos" aria-hidden="true"><span class="hecho"></span><span class="hecho"></span><span class="hecho"></span></div>
+    <p class="ayuda-texto">Último paso. Solo el nombre es obligatorio; todo se cambia después en Ajustes.</p>
+    ${o.error ? aviso(o.error, "bad") : ""}
+    <form method="post" action="/asistente" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:16px">
+      <section class="tarjeta"><div class="tarjeta-titulo">${ico("layout-grid", 18)} Su negocio</div><div class="form">
+        ${campo({ nombre: "nombre", etiqueta: "Nombre del negocio", valor: v("nombre", e.nombre), requerido: true, ancho: true })}
+        <fieldset class="ancho" style="border:0;display:flex;flex-direction:column;gap:8px"><legend class="ayuda-texto" style="margin-bottom:6px">¿Qué vende?</legend>
+          ${op("servicios", "Servicios", "Sin existencias, bodega ni envíos. Con mensualidades.")}${op("productos", "Productos", "Con existencias, combos y envíos.")}${op("ambos", "Los dos", "")}</fieldset>
+        ${campo({ nombre: "ruc", etiqueta: "RUC", valor: v("ruc", e.ruc), ayuda: "El RUC de la empresa o persona natural, como aparece en la DGI." })}
+        ${campo({ nombre: "dv", etiqueta: "DV", valor: v("dv", e.dv), ayuda: "Dígito verificador del RUC." })}
+        ${campo({ nombre: "telefono", etiqueta: "Teléfono", valor: v("telefono", e.telefono), tipo: "tel" })}
+        <div class="campo"><label for="f-logo">Logo (PNG, JPG o SVG, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-colores-logo></div>
+        ${apoyoLogo()}
+      </div></section>
+      <section class="tarjeta"><div class="tarjeta-titulo">${ico("receipt-text", 18)} Sus facturas</div><div class="form">
+        ${campo({ nombre: "datos_pago", etiqueta: "¿Cómo le pagan?", valor: v("datos_pago", f.datos_pago), tipo: "textarea", ancho: true, placeholder: "Banco, tipo y número de cuenta, a nombre de…, Yappy…", ayuda: "Sale en cada factura, tal cual lo escriba." })}
+        ${selector({ nombre: "impuesto", etiqueta: "¿Lo que vende lleva ITBMS?", opciones: [["itbms7", "Sí, 7 %"], ["exento", "No cobro ITBMS"], ["itbms10", "Sí, 10 %"], ["itbms15", "Sí, 15 %"]], valor: v("impuesto", f.impuesto) })}
+        ${selector({ nombre: "moneda", etiqueta: "El dinero se escribe", opciones: [["USD", "$ (dólares)"], ["PAB", "B/. (balboas)"]], valor: v("moneda", e.moneda) })}
+        ${num && !emitio ? campo({ nombre: "siguiente", etiqueta: "¿En qué número sigue su facturación?", valor: v("siguiente", String(num.siguiente)), inputmode: "numeric", ayuda: "Si empieza de cero, déjelo en 1. Después de la primera factura ya no se cambia." }) : ""}
+      </div></section>
+      <div class="acciones"><button class="btn btn-primario">${ico("check", 16)} Listo, empezar</button></div></form>
+    ${coloresDelLogo(paletaGuardada(e), e.color_acento, "/asistente")}`;
+}
+
+const pagAsistente = (c: C, cuerpo: Html, status = 200) =>
+  html(c, pagina(c.get("marco"), { titulo: "Configuración inicial", activo: "ajustes", ruta: "/asistente", migas: [{ etiqueta: "Inicio", ruta: "/" }, { etiqueta: "Configuración inicial" }], cuerpo: h`<div style="max-width:820px;display:flex;flex-direction:column;gap:14px">${cuerpo}</div>` }), status);
 
 inicio.get("/asistente", async (c) => {
-  const marco = c.get("marco");
-  if (marco.usuario.rol !== "administrador") return c.redirect("/", 302);
-  const e = await leerEmpresa(c.get("db"));
-  const paso = Math.min(Math.max(Number(c.req.query("paso") ?? "1") || 1, 1), PASOS.length);
-  const barra = h`<div class="pasos" aria-label="Paso ${paso} de ${PASOS.length}">${PASOS.map((_, i) => h`<span class="${i < paso ? "hecho" : ""}"></span>`)}</div>
-    <p class="etiqueta-sec">Paso ${paso} de ${PASOS.length} · ${PASOS[paso - 1]}</p>`;
-  let contenido: Html;
-  if (paso === 1) {
-    contenido = h`<form method="post" action="/asistente/1" class="form">
-      ${campo({ nombre: "nombre", etiqueta: "Nombre del negocio", valor: e.nombre, requerido: true, ancho: true })}
-      ${campo({ nombre: "ruc", etiqueta: "RUC", valor: e.ruc, ayuda: "El RUC de la empresa o persona natural, como aparece en la DGI." })}
-      ${campo({ nombre: "dv", etiqueta: "DV", valor: e.dv, ayuda: "Dígito verificador del RUC." })}
-      ${campo({ nombre: "telefono", etiqueta: "Teléfono", valor: e.telefono, tipo: "tel" })}
-      ${campo({ nombre: "correo", etiqueta: "Correo del negocio", valor: e.correo, tipo: "email", ayuda: "De aquí saldrán facturas y avisos." })}
-      ${campo({ nombre: "direccion", etiqueta: "Dirección", valor: e.direccion, ancho: true })}
-      <div class="ancho acciones"><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
-  } else if (paso === 2) {
-    contenido = h`<form method="post" action="/asistente/2" class="form" enctype="multipart/form-data" hx-boost="false">
-      <div class="campo"><label for="f-logo">Logo (PNG, JPG o SVG, hasta 1 MB)</label><input id="f-logo" type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-colores-logo></div>
-      ${campo({ nombre: "color_acento", etiqueta: "Color principal", valor: e.color_acento, tipo: "color", ayuda: "Se usa en botones y resaltados. El texto encima se ajusta solo para que se lea. Al escoger el logo, le proponemos el color sacado de él." })}
-      ${apoyoLogo()}
-      <div class="ancho acciones"><a class="btn" href="/asistente?paso=1">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>
-      ${coloresDelLogo(paletaGuardada(e), e.color_acento, "/asistente?paso=2")}`;
-  } else if (paso === 3) {
-    const op = (v: string, t: string, d: string) =>
-      h`<label class="opcion"><input type="radio" name="modo" value="${v}" ${e.modo === v ? raw("checked") : ""}><span><b>${t}</b><br><span class="ayuda-texto">${d}</span></span></label>`;
-    contenido = h`<form method="post" action="/asistente/3" style="display:flex;flex-direction:column;gap:10px">
-      ${op("servicios", "Vendo servicios", "Agencias, consultorías, talleres. Con igualas mensuales; sin existencias, bodega ni envíos.")}
-      ${op("productos", "Vendo productos", "Tiendas y distribuidoras. Existencias, kits, códigos de barras y envíos; sin igualas.")}
-      ${op("ambos", "Vendo los dos", "Todo disponible.")}
-      <div class="acciones"><a class="btn" href="/asistente?paso=2">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
-  } else if (paso === 4) {
-    const sencillo = e.ajustes.menu?.estilo !== "completo";
-    const op = (v: string, si: boolean, t: string, d: string) => h`<label class="opcion"><input type="radio" name="menu" value="${v}" ${si ? raw("checked") : ""}><span><b>${t}</b><br><span class="ayuda-texto">${d}</span></span></label>`;
-    contenido = h`<form method="post" action="/asistente/4" style="display:flex;flex-direction:column;gap:10px">
-      ${op("sencillo", sencillo, "Sencillo (recomendado)", "Cinco botones: Inicio, Chats, Facturar, Clientes y Mi dinero. Lo demás queda guardado en «Ver todo».")}
-      ${op("completo", !sencillo, "Completo", "Todo a la vista, con sus submenús. Para quien ya usó un sistema así.")}
-      <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Escoger función por función (se puede cambiar después)</summary>
-      <div style="display:flex;flex-direction:column;gap:6px">${modulosDe(e.modo).filter((m) => !m.fijo).map((m) => {
-        const posible = m.disponible && !(m.requiereProductos && e.modo === "servicios");
-        const on = posible && (e.modulos[m.id] ?? m.porDefecto);
-        return h`<label class="opcion" style="${posible ? "" : "opacity:.6;cursor:default"}"><input type="checkbox" name="mod_${m.id}" value="1" ${on ? raw("checked") : ""} ${posible ? "" : raw("disabled")}>
-          <span style="flex:1"><b>${ico(m.icono, 16)} ${m.nombre}</b><br><span class="ayuda-texto">${m.descripcion}</span></span></label>`;
-      })}</div></details>
-      <div class="acciones" style="margin-top:8px"><a class="btn" href="/asistente?paso=3">Atrás</a><button class="btn btn-primario">Guardar y seguir ${ico("chevron-right", 16)}</button></div></form>`;
-  } else {
-    contenido = h`<div style="display:flex;flex-direction:column;gap:14px">
-      ${aviso(decir(e.modo, "¡Listo! El sistema ya funciona. En el Inicio le espera una lista corta: su primer producto o servicio, su primer cliente, su primera factura y su WhatsApp."), "ok")}
-      <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Lo que hace falta para conectar cada cosa</summary><ul class="requisitos">${REQUISITOS.map((r) => h`<li>${ico(r.icono, 18)}<div><b>${r.n}. ${decir(e.modo, r.titulo)}</b> <span class="apagado">· ${r.quien}${r.costo ? ` · ${r.costo}` : ""}</span><div class="ayuda-texto">${r.detalle}</div></div></li>`)}</ul></details>
-      <form method="post" action="/asistente/5"><button class="btn btn-primario">${ico("check", 16)} Terminar e ir al Inicio</button></form></div>`;
-  }
-  const cuerpo = h`<section class="tarjeta" style="max-width:760px;display:flex;flex-direction:column;gap:14px">${barra}${contenido}</section>`;
-  return html(c, pagina(marco, { titulo: "Configuración inicial", activo: "ajustes", ruta: "/asistente", migas: [{ etiqueta: "Inicio", ruta: "/" }, { etiqueta: "Configuración inicial" }], cuerpo }));
+  if (c.get("marco").usuario.rol !== "administrador") return c.redirect("/", 302);
+  return pagAsistente(c, await pantallaAsistente(c));
 });
 
-inicio.post("/asistente/:paso", async (c) => {
-  const marco = c.get("marco");
-  if (marco.usuario.rol !== "administrador") return c.redirect("/", 303);
-  const paso = Number(c.req.param("paso"));
+inicio.post("/asistente", async (c) => {
+  if (c.get("marco").usuario.rol !== "administrador") return c.redirect("/", 303);
   const b = await formulario(c);
-  const falla = (m: string) => { avisar(c, m, "bad"); return ir(c, `/asistente?paso=${paso}`); };
-  if (paso === 1) {
-    const r = await correrAccion(c, "empresa.actualizar", {
-      nombre: txt(b, "nombre"), ruc: txt(b, "ruc") ?? "", dv: txt(b, "dv") ?? "", telefono: txt(b, "telefono") ?? "",
-      direccion: txt(b, "direccion") ?? "", ...(txt(b, "correo") ? { correo: txt(b, "correo") } : {}),
-    });
+  const v = Object.fromEntries(["nombre", "modo", "ruc", "dv", "telefono", "datos_pago", "impuesto", "moneda", "siguiente"].map((k) => [k, txt(b, k)]));
+  const falla = async (m: string) => pagAsistente(c, await pantallaAsistente(c, { v, error: m }), 422);
+  const siguiente = Number(v.siguiente);
+  const numero = datosDe<{ series: { serie: string; siguiente: number }[] }>(await correrAccion(c, "facturacion.numeracion", {}))?.series.find((x) => x.serie === "factura")?.siguiente;
+  if (v.siguiente && !(Number.isInteger(siguiente) && siguiente >= 1)) return falla("El número de factura es un número entero, por ejemplo 1200.");
+  const antes = await leerEmpresa(c.get("db"));
+  const pasos: [string, Record<string, unknown>][] = [
+    ["empresa.actualizar", { nombre: v.nombre, ruc: v.ruc ?? "", dv: v.dv ?? "", telefono: v.telefono ?? "", moneda: v.moneda }],
+    ["facturacion.ajustes", { datos_pago: v.datos_pago ?? "", impuesto: v.impuesto }],
+    ...(v.modo && v.modo !== antes.modo ? [["empresa.cambiar_modo", { modo: v.modo }] as [string, Record<string, unknown>]] : []),
+    ...(v.siguiente && siguiente !== numero ? [["facturacion.numeracion", { serie: "factura", siguiente }] as [string, Record<string, unknown>]] : []),
+  ];
+  for (const [accion, args] of pasos) {
+    // Cada acción lee los ajustes que dejó la anterior: van de una en una.
+    const r = await correrAccion(c, accion, args);
     if (!r.ok) return falla(r.mensaje);
-  } else if (paso === 2) {
-    const r = await correrAccion(c, "empresa.actualizar", { color_acento: txt(b, "color_acento") });
-    if (!r.ok) return falla(r.mensaje);
-    const logo = b.logo;
-    if (logo instanceof File && logo.size > 0) {
-      const m = await guardarLogo(c, logo, txt(b, "pixeles_logo"));
-      if (m) return falla(m);
-    }
-  } else if (paso === 3) {
-    const r = await correrAccion(c, "empresa.cambiar_modo", { modo: txt(b, "modo") });
-    if (!r.ok) return falla(r.mensaje);
-  } else if (paso === 4) {
-    const menu = txt(b, "menu");
-    if (menu) {
-      const r = await correrAccion(c, "empresa.menu", { menu });
-      if (!r.ok) return falla(r.mensaje);
-    }
-    const e = await leerEmpresa(c.get("db"));
-    for (const m of MODULOS) {
-      if (m.fijo || !m.disponible || (m.requiereProductos && e.modo === "servicios")) continue;
-      const quiere = marcado(b, `mod_${m.id}`);
-      if (quiere !== moduloEncendido(e, m.id)) {
-        const r = await correrAccion(c, "modulos.cambiar", { modulo: m.id, encendido: quiere });
-        if (!r.ok) return falla(r.mensaje);
-      }
-    }
-  } else if (paso === 5) {
-    const e = await leerEmpresa(c.get("db"));
-    const ajustes = { ...e.ajustes, asistente: { terminado: true } };
-    const ctx = c.get("ctx");
-    await ctx.db.batch([
-      ctx.db.prepare("UPDATE empresa SET ajustes = ?, actualizada_en = ? WHERE id = 1").bind(JSON.stringify(ajustes), ctx.ahora),
-      sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "asistente terminado" }),
-    ]);
-    avisar(c, "Configuración inicial terminada.");
-    return ir(c, "/");
   }
-  return ir(c, `/asistente?paso=${paso + 1}`);
+  if (b.logo instanceof File && b.logo.size > 0) {
+    const m = await guardarLogo(c, b.logo, txt(b, "pixeles_logo"));
+    if (m) return falla(m);
+  }
+  const ctx = c.get("ctx");
+  await ctx.db.batch([
+    ctx.db.prepare("UPDATE empresa SET ajustes = json_set(ajustes, '$.asistente', json('{\"terminado\":true}')), actualizada_en = ? WHERE id = 1").bind(ctx.ahora),
+    sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "asistente terminado" }),
+  ]);
+  avisar(c, "¡Listo! Ya puede trabajar. Aquí abajo está lo que sigue.");
+  return ir(c, "/");
 });
 
 /**

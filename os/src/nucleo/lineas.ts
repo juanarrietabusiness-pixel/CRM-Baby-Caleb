@@ -135,13 +135,17 @@ export async function resolverLineas(db: D1Database, documentoId: string, entrad
     const filas = await todos<ArticuloParaLinea>(db, `SELECT id, nombre, descripcion, precio, impuesto, activo FROM articulos WHERE id IN (${ids.map(() => "?").join(",")})`, ...ids);
     for (const f of filas) arts.set(f.id, f);
   }
+  // Lo escrito a mano sin decir el impuesto lleva el que la empresa puso por defecto.
+  const suelto = entrada.some((l) => !l.impuesto && !l.articulo_id)
+    ? ((await db.prepare("SELECT json_extract(ajustes, '$.facturacion.impuesto') AS i FROM empresa WHERE id = 1").first<{ i: Impuesto | null }>())?.i ?? "itbms7")
+    : "itbms7";
   return entrada.map((l, i) => {
     const a = l.articulo_id ? arts.get(l.articulo_id) : undefined;
     if (l.articulo_id && !a) throw new ErrorUsuario(`Línea ${i + 1}: no encontré ese producto o servicio.`, "no_encontrado");
     if (a && !a.activo) throw new ErrorUsuario(`Línea ${i + 1}: «${a.nombre}» está archivado.`);
     const descripcion = (l.descripcion?.trim() || (a ? a.nombre + (a.descripcion ? ` — ${a.descripcion}` : "") : "")).slice(0, 500);
     if (!descripcion) throw new ErrorUsuario(`Línea ${i + 1}: escriba qué se vende o escoja un producto o servicio.`);
-    const impuesto = l.impuesto ?? a?.impuesto ?? "itbms7";
+    const impuesto = l.impuesto ?? a?.impuesto ?? suelto;
     const escrito = l.precio ?? a?.precio;
     if (escrito === undefined) throw new ErrorUsuario(`Línea ${i + 1}: falta el precio.`);
     // El precio del catálogo va siempre sin ITBMS: solo se separa el que se escribió.

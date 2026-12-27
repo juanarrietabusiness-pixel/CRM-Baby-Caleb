@@ -189,12 +189,12 @@ describe("primeros pasos", () => {
     expect(await (await nav.ir("/")).text()).toContain("Deje su negocio listo");
   });
 
-  it("el asistente deja escoger el menú", async () => {
+  it("el menú se escoge en Ajustes", async () => {
     const g = await persona("prueba", "administrador", { con2fa: true });
     const nav = navegadorPrueba();
     await nav.entrar(g);
-    const t = await (await nav.ir("/asistente?paso=4")).text();
-    expect(t).toContain("Sencillo (recomendado)");
+    const t = await (await nav.ir("/ajustes")).text();
+    expect(t).toContain("Sencillo: cinco botones");
     expect((await nav.enviar("/ajustes/menu", { menu: "completo" })).status).toBe(303);
     expect((await leerEmpresa(dbDe("prueba"))).ajustes.menu).toEqual({ estilo: "completo" });
   });

@@ -9,6 +9,7 @@ import { correr, id, uno } from "../nucleo/db";
 import { ingresar, registrarAcceso } from "../seguridad/acceso";
 import { claveSegura, cifrar, descifrar, hashClave, iguales, sha256 } from "../seguridad/cripto";
 import { COOKIE_EQUIPO, COOKIE_SESION, cookieBorrar, cookieEquipo, equipoRecordado, recordarEquipo, cookieSesion, completarDosfa, crearSesion, leerSesion, cerrarSesion } from "../seguridad/sesiones";
+import { nuevosCodigos, usarCodigo } from "../seguridad/respaldo";
 import { nuevoSecretoTotp, uriTotp, verificarTotp } from "../seguridad/totp";
 import { correoValido } from "../nucleo/formatos";
 import { leerCookie } from "../plataforma/tenencia";
@@ -28,7 +29,7 @@ function cajaIngreso(nombre: string, error?: string, correo = "") {
       ${campo({ nombre: "clave", etiqueta: "Contraseña", tipo: "password", requerido: true, autocomplete: "current-password" })}
       <button class="btn btn-primario" style="width:100%">Entrar</button>
     </form>
-    <p class="ayuda-texto" style="font-size:12px">¿Olvidó su contraseña? Pídale a un administrador de su empresa que se la cambie.</p>
+    <p class="ayuda-texto" style="font-size:12px">¿Olvidó su contraseña? Pídale a un administrador de su empresa que la restablezca en Ajustes › Usuarios.</p>
   </div>`;
 }
 
@@ -78,6 +79,12 @@ function cajaDosfa(error?: string) {
       <label class="check"><input type="checkbox" name="recordar" value="1"> <span>Recordar este equipo 30 días<small class="ayuda-texto" style="display:block">No le pediremos el código aquí. Márquelo solo si es suyo.</small></span></label>
       <button class="btn btn-primario" style="width:100%">Verificar</button>
     </form>
+    <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">No tengo mi teléfono</summary>
+      <form method="post" action="/ingresar/2fa" style="display:flex;flex-direction:column;gap:14px">
+        ${campo({ nombre: "respaldo", etiqueta: "Uno de sus códigos de respaldo", requerido: true, autocomplete: "off", placeholder: "abcde-fghjk", ayuda: "Los que guardó al activar la verificación. Cada uno sirve una vez." })}
+        <button class="btn" style="width:100%">Entrar con este código</button>
+      </form>
+      <p class="ayuda-texto">¿Tampoco los tiene? Un administrador puede restablecer su acceso en Ajustes › Usuarios.</p></details>
   </div>`;
 }
 
@@ -88,7 +95,8 @@ acceso.post("/ingresar/2fa", async (c) => {
   const u = await uno<{ totp_cifrado: string | null; totp_activo: number }>(db, "SELECT totp_cifrado, totp_activo FROM usuarios WHERE id = ?", s.usuario.id);
   if (!u?.totp_activo || !u.totp_cifrado) return c.redirect("/ingresar/activar-2fa", 303);
   const b = await formulario(c);
-  const okCodigo = await verificarTotp(await descifrar(u.totp_cifrado, c.env.OS_MASTER_KEY), txt(b, "codigo") ?? "");
+  const respaldo = txt(b, "respaldo");
+  const okCodigo = respaldo ? await usarCodigo(db, s.usuario.id, respaldo, Date.now()) : await verificarTotp(await descifrar(u.totp_cifrado, c.env.OS_MASTER_KEY), txt(b, "codigo") ?? "");
   if (!okCodigo) {
     await registrarAcceso(db, { evento: "dosfa_fallo", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
     const fallos = await uno<{ n: number }>(db, "SELECT COUNT(*) AS n FROM accesos WHERE usuario_id = ? AND evento = 'dosfa_fallo' AND en > ?", s.usuario.id, Date.now() - 15 * 60_000);
@@ -98,11 +106,11 @@ acceso.post("/ingresar/2fa", async (c) => {
       c.header("Set-Cookie", cookieBorrar(COOKIE_SESION, esSegura(c)), { append: true });
       return html(c, paginaSuelta("Verificación", h`<div class="caja">${aviso("Demasiados códigos incorrectos. La cuenta queda en pausa 15 minutos.", "bad")}<a class="btn" href="/ingresar">Volver</a></div>`), 423);
     }
-    return html(c, paginaSuelta("Verificación", cajaDosfa("Ese código no es correcto o ya venció. Pruebe con el nuevo.")), 401);
+    return html(c, paginaSuelta("Verificación", cajaDosfa(respaldo ? "Ese código de respaldo no es correcto o ya se usó." : "Ese código no es correcto o ya venció. Pruebe con el nuevo.")), 401);
   }
   await completarDosfa(db, s.id);
   if (txt(b, "recordar") === "1") c.header("Set-Cookie", cookieEquipo(await recordarEquipo(db, s.usuario.id, navegador(c), Date.now()), esSegura(c)), { append: true });
-  await registrarAcceso(db, { evento: "dosfa_ok", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
+  await registrarAcceso(db, { evento: respaldo ? "codigo_respaldo" : "dosfa_ok", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   await registrarAcceso(db, { evento: "ingreso", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   return c.redirect(destinoTrasIngreso(c, "/"), 303);
 });
@@ -114,17 +122,31 @@ export function pantallaActivar2fa(secreto: string, uri: string, error?: string,
     <p class="ayuda-texto">Su rol puede aprobar pagos y cambios importantes, así que además de la contraseña se pide un código del teléfono.</p>
     <ol class="ayuda-texto" style="padding-left:18px;list-style:decimal;display:flex;flex-direction:column;gap:6px">
       <li>Instale Google Authenticator, Microsoft Authenticator o 1Password en su teléfono.</li>
-      <li>Escanee este código (o escriba la clave a mano).</li>
-      <li>Escriba el código de 6 dígitos que le muestra la app.</li>
+      <li>¿Está en el teléfono? Toque «Abrir en mi app». ¿En la computadora? Escanee el cuadro con la app.</li>
+      <li>Escriba aquí el código de 6 dígitos que le muestra.</li>
     </ol>
+    <a class="btn btn-primario solo-telefono" href="${uri}" hx-boost="false">${ico("smartphone", 16)} Abrir en mi app</a>
     <div id="qr" data-qr="${uri}" style="background:#fff;border-radius:12px;padding:12px;width:fit-content;margin:0 auto" aria-label="Código QR para la app de autenticación"></div>
-    <div class="campo"><span class="lbl">Clave para escribir a mano</span><code class="mono" style="word-break:break-all;background:var(--bg);padding:10px;border-radius:10px;border:1px solid var(--line)">${secreto.replace(/(.{4})/g, "$1 ").trim()}</code></div>
+    <details><summary class="ayuda-texto" style="cursor:pointer;min-height:44px;display:flex;align-items:center">No puedo escanear: escribir la clave a mano</summary>
+    <div class="campo"><span class="lbl sr-only">Clave para escribir a mano</span><code class="mono" style="word-break:break-all;background:var(--bg);padding:10px;border-radius:10px;border:1px solid var(--line)">${secreto.replace(/(.{4})/g, "$1 ").trim()}</code></div></details>
     ${error ? aviso(error, "bad") : ""}
     <form method="post" action="${accion}" style="display:flex;flex-direction:column;gap:14px">
       ${campo({ nombre: "codigo", etiqueta: "Código de la app", requerido: true, autocomplete: "one-time-code", inputmode: "numeric", extra: 'maxlength="7"' })}
       <button class="btn btn-primario" style="width:100%">Activar</button>
     </form>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
+  </div>`;
+}
+
+/** Los códigos de respaldo recién hechos: se enseñan una sola vez. */
+export function cajaCodigos(codigos: string[], seguir: string, boton: string) {
+  return h`<div class="caja" style="max-width:480px">
+    <div style="display:flex;align-items:center;gap:10px">${ico("key-round", 22)}<h1 style="font-size:20px;font-weight:700">Guarde estos códigos</h1></div>
+    <p>Si un día pierde el teléfono, con uno de estos entra. <b>Se ven solo ahora</b> y cada uno sirve una vez.</p>
+    <pre class="codigo" id="codigos-respaldo" style="white-space:pre-wrap;line-height:1.9;columns:2">${codigos.join("\n")}</pre>
+    <button type="button" class="btn" data-copiar="#codigos-respaldo">${ico("copy", 16)} Copiarlos</button>
+    <p class="ayuda-texto">Una foto, un papel o su gestor de contraseñas: donde no dependa del mismo teléfono.</p>
+    <a class="btn btn-primario" style="width:100%" href="${seguir}">${boton}</a>
   </div>`;
 }
 
@@ -172,7 +194,9 @@ acceso.post("/ingresar/activar-2fa", async (c) => {
   await registrarAcceso(c.get("db"), { evento: "ingreso", usuarioId: s.usuario.id, correo: s.usuario.correo, ip: ip(c), navegador: navegador(c), ahora: Date.now() });
   const e = await leerEmpresa(c.get("db"));
   const sinConfigurar = !(e.ajustes.asistente as { terminado?: boolean } | undefined)?.terminado;
-  return c.redirect(destinoTrasIngreso(c, sinConfigurar ? "/asistente" : "/"), 303);
+  const codigos = await nuevosCodigos(c.get("db"), s.usuario.id, Date.now());
+  c.header("Cache-Control", "no-store");
+  return html(c, paginaSuelta("Códigos de respaldo", cajaCodigos(codigos, destinoTrasIngreso(c, sinConfigurar ? "/asistente" : "/"), "Ya los guardé, seguir"), e.color_acento));
 });
 
 acceso.post("/salir", async (c) => {
@@ -189,8 +213,8 @@ acceso.post("/salir", async (c) => {
 // ── Instalación: el primer usuario de una empresa recién creada ─────────────
 function cajaInstalar(codigo: string, error?: string, v: Record<string, string> = {}) {
   return h`<div class="caja" style="max-width:480px">
-    <div style="display:flex;align-items:center;gap:10px">${ico("sparkles", 22)}<div><h1 style="font-size:20px;font-weight:700">Bienvenido a Juancito Ads OS</h1><div class="ayuda-texto">Paso 1: cree la cuenta del administrador de la empresa.</div></div></div>
-    <div class="pasos" aria-hidden="true"><span class="hecho"></span><span></span><span></span><span></span><span></span></div>
+    <div style="display:flex;align-items:center;gap:10px">${ico("sparkles", 22)}<div><h1 style="font-size:20px;font-weight:700">Bienvenido a Juancito Ads OS</h1><div class="ayuda-texto">Paso 1 de 3: su cuenta. Después, la verificación y su negocio.</div></div></div>
+    <div class="pasos" aria-hidden="true"><span class="hecho"></span><span></span><span></span></div>
     ${error ? aviso(error, "bad") : ""}
     <form method="post" action="/instalar" style="display:flex;flex-direction:column;gap:14px">
       ${campo({ nombre: "codigo", etiqueta: "Código de instalación", valor: codigo, requerido: true, ayuda: "Viene en el enlace de instalación que le dio Juancito Ads. Sirve una sola vez." })}

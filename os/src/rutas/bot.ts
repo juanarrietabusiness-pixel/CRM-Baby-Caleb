@@ -4,6 +4,7 @@ import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, textoErro
 import { h, ico, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, interruptor, selector } from "../ui/componentes";
+import { uno } from "../nucleo/db";
 import { ErrorUsuario } from "../nucleo/errores";
 import { type AjustesVenta, type Franja, OBJETIVOS, SEGUIMIENTO_POR_DEFECTO } from "../bot/venta";
 import { ajustesBot } from "../bot/motor";
@@ -38,7 +39,24 @@ async function pantalla(c: C): Promise<Response> {
   const a = datosDe<Vista>(ra);
   const r = datosDe<Resultados>(rr);
   if (!a || !r) throw new ErrorUsuario(textoError(a ? rr : ra) || "No se pudo abrir.", "invalido");
-  const trato = ajustesBot(e).trato;
+  const ab = ajustesBot(e);
+  const trato = ab.trato;
+  const n = (await uno<Record<string, number>>(c.get("db"), `SELECT (SELECT COUNT(*) FROM fichas WHERE estado = 'publicada') AS fichas, (SELECT COUNT(*) FROM fichas WHERE estado = 'borrador') AS borradores,
+    (SELECT COUNT(*) FROM preguntas_sin_respuesta WHERE estado = 'pendiente') AS preguntas, (SELECT COUNT(*) FROM canales WHERE activo = 1 AND modo = 'real') AS canales`))!;
+  const cuantos = (x: number, uno_: string, varios: string) => `${x} ${x === 1 ? uno_ : varios}`;
+  // ruta, icono, título, estado y si pide atención. Todo lo del bot sale desde aquí.
+  const enlaces: [string, string, string, string, boolean][] = [
+    ...(moduloEncendido(e, "conocimiento") ? [
+      ["/conocimiento", "book-open", "Lo que sabe", n.fichas ? cuantos(n.fichas, "ficha publicada", "fichas publicadas") : "Todavía no sabe nada de su negocio", !n.fichas],
+      ...(n.borradores ? [["/bot/ensenar/revisar", "file-text", "Por revisar", cuantos(n.borradores, "ficha en borrador", "fichas en borrador"), true]] : []),
+      ["/conocimiento/preguntas", "circle-help", "Lo que no supo contestar", n.preguntas ? cuantos(n.preguntas, "pregunta espera", "preguntas esperan") : "Nada pendiente", n.preguntas! > 0],
+      ["/conocimiento/reglas", "shield-check", "Lo que nunca debe decir", "Sus reglas", false],
+      ["/conocimiento/banco", "list-checks", "Pruebas guardadas", "Preguntas con la respuesta que espera", false],
+      ["/conocimiento/revision", "history", "Revisión de chats", "Dónde contestó mal y por qué", false],
+    ] as [string, string, string, string, boolean][] : []),
+    ["/ajustes/conexiones", "smartphone", "Dónde contesta", n.canales ? cuantos(n.canales, "canal conectado", "canales conectados") : "Ningún canal conectado", !n.canales],
+    ["/ajustes/conexiones#cerebro", "key-round", "Su inteligencia", ab.proveedor === "anthropic" ? "IA encendida" : "Sin IA: solo respuestas de ejemplo", ab.proveedor !== "anthropic"],
+  ];
   const conDinero = moduloEncendido(e, "facturacion");
   const conVentas = moduloEncendido(e, "ventas");
   const permisos: [string, boolean, string, string][] = [
@@ -59,13 +77,18 @@ async function pantalla(c: C): Promise<Response> {
         ${conDinero ? contador("receipt-text", "Vendido", r.facturado_texto, `${r.cobrado_texto} ya cobrado`) : ""}
         ${contador("sparkles", "Costo de la IA", `$${r.costo_ia_usd.toFixed(2)}`, `en ${r.dias} días`)}
       </div>
-      <div class="acciones" style="margin-top:12px"><a class="btn btn-primario" href="/conversaciones/probar">${ico("bot", 16)} Probar el bot</a><a class="btn" href="/conocimiento">${ico("book-open", 16)} Lo que sabe</a><a class="btn" href="/ajustes/conexiones">${ico("plug", 16)} Conexiones y llave de la IA</a></div>
+      <div class="acciones" style="margin-top:12px"><a class="btn btn-primario" href="/conversaciones/probar">${ico("bot", 16)} Probar el bot</a><a class="btn" href="/bot/ensenar">${ico("sparkles", 16)} Enseñarle</a></div>
     </section>
+    <section class="tarjeta" aria-labelledby="t-todo"><div class="tarjeta-titulo" id="t-todo">${ico("layout-grid", 18)} Todo lo del bot</div>
+      <nav class="enlaces-bot" aria-label="Todo lo del bot">${enlaces.map(([ruta, icono, t, d, ojo]) => h`<a class="ficha-mini" href="${ruta}" style="flex-direction:row;align-items:center;gap:12px;text-decoration:none;color:inherit;min-height:44px">${ico(icono, 20)}<span><b>${t}</b><br><span class="ayuda-texto" style="font-size:12px;${ojo ? "color:var(--warn)" : ""}">${d}</span></span></a>`)}</nav></section>
     <section class="tarjeta" aria-labelledby="t-habla"><div class="tarjeta-titulo" id="t-habla">${ico("messages-square", 18)} Cómo habla y qué busca</div>
       <form method="post" action="/bot/habla" class="form">
         ${selector({ nombre: "objetivo", etiqueta: "Su meta en cada chat", opciones: OBJETIVOS.map(([v, t]) => [v, t] as [string, string]), valor: a.objetivo, ancho: true })}
+        ${selector({ nombre: "trato", etiqueta: "Le habla al cliente de", opciones: [["usted", "Usted"], ["tu", "Tú"]], valor: trato })}
         ${campo({ nombre: "nombre", etiqueta: "Su nombre", valor: a.nombre, placeholder: "p. ej. Sofía", ayuda: "Opcional. Si le preguntan si es una persona, siempre dice que es el asistente virtual." })}
         ${campo({ nombre: "personalidad", etiqueta: "Su forma de ser", tipo: "textarea", valor: a.personalidad, ancho: true, placeholder: "p. ej. Cercano y paciente. Explica sin palabras técnicas. No usa emojis.", ayuda: "En sus palabras. Sin precios." })}
+        ${campo({ nombre: "descripcion", etiqueta: "Su negocio en una o dos frases", tipo: "textarea", valor: ab.descripcion, ancho: true, placeholder: "Qué hace y para quién. Sin precios." })}
+        ${campo({ nombre: "saludo", etiqueta: "Cómo saluda a un cliente nuevo", valor: ab.saludo, ancho: true, placeholder: "Vacío: se presenta y pregunta en qué puede ayudar." })}
         ${campo({ nombre: "preguntas", etiqueta: "Qué debe averiguar antes de recomendar", tipo: "textarea", valor: a.preguntas.join("\n"), ancho: true, placeholder: "¿Para qué lo necesita?\n¿Para cuándo?", ayuda: "Una pregunta por línea, hasta seis. Las hace de a una, y la respuesta queda en la ficha del cliente." })}
         <div class="ancho acciones"><button class="btn btn-primario">${ico("save", 16)} Guardar</button></div>
       </form>
@@ -117,6 +140,8 @@ async function guardar(c: C, accion: string, args: Record<string, unknown>, ancl
 
 bot.post("/bot/habla", async (c) => {
   const b = await formulario(c);
+  const r = await correrAccion(c, "bot.presentar", { trato: txt(b, "trato"), descripcion: txt(b, "descripcion") ?? "", saludo: txt(b, "saludo") ?? "" });
+  if (!r.ok) { avisar(c, textoError(r), "bad"); return ir(c, "/bot"); }
   return guardar(c, "bot.venta_ajustar", { objetivo: txt(b, "objetivo"), nombre: txt(b, "nombre") ?? "", personalidad: txt(b, "personalidad") ?? "", preguntas: (txt(b, "preguntas") ?? "").split("\n").map((x) => x.trim()).filter(Boolean) });
 });
 

@@ -111,6 +111,15 @@ export function leerExtracto(texto: string): Lectura {
   return leerTabla(lineas.map((l) => separar(l, sep)));
 }
 
+/** Cualquier lista con separador (coma, punto y coma o tabulador), en celdas. */
+export function leerExtractoTabla(texto: string): string[][] {
+  const lineas = texto.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+  const muestra = lineas.slice(0, 20);
+  // El que más celdas saca de cada línea; el tabulador gana los empates (es lo que copia Excel).
+  const sep = ["\t", ";", ","].map((s) => [s, muestra.reduce((n, l) => n + separar(l, s).length, 0)] as const).sort((a, b) => b[1] - a[1])[0]![0];
+  return lineas.map((l) => separar(l, sep));
+}
+
 /** Lo mismo, con las filas ya separadas en celdas (de un CSV, un Excel o una tabla HTML). */
 export function leerTabla(tabla: string[][]): Lectura {
   const errores: string[] = [];

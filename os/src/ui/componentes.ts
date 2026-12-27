@@ -3,6 +3,8 @@ import { h, ico, raw, type Html } from "./html";
 /** Un campo con su etiqueta, su ayuda «?» y su error. */
 export function campo(o: {
   nombre: string;
+  /** Cuando el mismo campo sale varias veces en la pantalla. */
+  id?: string;
   etiqueta: string;
   valor?: string | number | null;
   tipo?: string;
@@ -15,7 +17,7 @@ export function campo(o: {
   autocomplete?: string;
   inputmode?: string;
 }): Html {
-  const idc = `f-${o.nombre}`;
+  const idc = `f-${o.id ?? o.nombre}`;
   return h`<div class="campo ${o.ancho ? "ancho" : ""} ${o.error ? "con-error" : ""}">
     <label for="${idc}">${o.etiqueta}${o.requerido ? h` <span aria-hidden="true" style="color:var(--bad)">*</span>` : ""}${o.ayuda ? ayuda(o.ayuda) : ""}</label>
     ${

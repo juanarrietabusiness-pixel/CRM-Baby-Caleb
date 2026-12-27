@@ -127,10 +127,10 @@ describe("subir el logo propone el color del panel; la persona decide", () => {
   });
 
   it("en el panel: tocar una muestra lo pone, y el asistente también ofrece los colores", async () => {
-    const r = await nav.enviar("/ajustes/marca/usar", { color: "#E4572E", volver: "/asistente?paso=2" });
+    const r = await nav.enviar("/ajustes/marca/usar", { color: "#E4572E", volver: "/asistente" });
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe("/asistente?paso=2");
-    const paso2 = await (await nav.ir("/asistente?paso=2")).text();
+    expect(r.headers.get("location")).toBe("/asistente");
+    const paso2 = await (await nav.ir("/asistente")).text();
     expect(paso2).toContain("data-colores-logo");
     expect(paso2).toContain("El panel ya usa el que proponemos");
   });

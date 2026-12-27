@@ -1,3 +1,4 @@
+import { nuevosCodigos } from "../seguridad/respaldo";
 import { z } from "zod";
 import { accion } from "./registro";
 import { ADMIN, MANDAN, PERSONAS, ROLES, TODOS, esRol } from "../nucleo/roles";
@@ -185,8 +186,8 @@ export const accionesUsuarios = [
       const uid = id("usr");
       await ctx.db.batch([
         ctx.db
-          .prepare("INSERT INTO usuarios (id, nombre, correo, clave_hash, rol, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .bind(uid, e.nombre, e.correo, hash, e.rol, ctx.ahora, ctx.ahora),
+          .prepare("INSERT INTO usuarios (id, nombre, correo, clave_hash, rol, debe_cambiar_clave, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(uid, e.nombre, e.correo, hash, e.rol, temporal ? 1 : 0, ctx.ahora, ctx.ahora),
         sentenciaBitacora(ctx, { entidad: "usuario", entidadId: uid, accion: "creado", despues: { nombre: e.nombre, correo: e.correo, rol: e.rol } }),
       ]);
       return { id: uid, nombre: e.nombre, correo: e.correo, rol: e.rol, ...(temporal ? { clave_temporal: temporal } : {}) };
@@ -235,6 +236,29 @@ export const accionesUsuarios = [
       return exigirUsuario(ctx, e.id);
     },
   }),
+  accion({
+    id: "usuarios.restablecer",
+    modulo: "ajustes",
+    titulo: "Restablecer el acceso de una persona",
+    descripcion: "Para quien olvidó su contraseña o perdió el teléfono: le pone una contraseña temporal (se ve una vez y la cambia al entrar), cierra sus sesiones y, con dosfa: true, le quita la verificación en dos pasos para que la active en su teléfono nuevo. Solo una persona, desde el panel.",
+    roles: ADMIN,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ id: z.string().min(3), dosfa: z.boolean().optional() }),
+    ejecutar: async (ctx, e) => {
+      const u = await exigirUsuario(ctx, e.id);
+      if (u.id === ctx.usuario.id) throw new ErrorUsuario("La suya se cambia en Mi cuenta.", "invalido");
+      if (u.rol === "agente") throw new ErrorUsuario("Un agente no tiene contraseña: entra con llave.", "invalido");
+      const temporal = `${token(9)}7a`;
+      await ctx.db.batch([
+        ctx.db.prepare(`UPDATE usuarios SET clave_hash = ?, debe_cambiar_clave = 1, intentos_fallidos = 0, bloqueado_hasta = NULL, ${e.dosfa ? "totp_cifrado = NULL, totp_activo = 0, " : ""}actualizado_en = ? WHERE id = ?`).bind(await hashClave(temporal), ctx.ahora, u.id),
+        ...(e.dosfa ? [ctx.db.prepare("DELETE FROM codigos_respaldo WHERE usuario_id = ?").bind(u.id)] : []),
+        sentenciaBitacora(ctx, { entidad: "usuario", entidadId: u.id, accion: "acceso restablecido", despues: { dosfa: !!e.dosfa } }),
+      ]);
+      await cerrarTodas(ctx.db, u.id);
+      return { id: u.id, nombre: u.nombre, correo: u.correo, clave_temporal: temporal, dosfa_quitada: !!e.dosfa };
+    },
+  }),
 ];
 
 // ── Mi cuenta ──────────────────────────────────────────────────────────────
@@ -254,12 +278,51 @@ export const accionesCuenta = [
       const debil = claveSegura(e.nueva);
       if (debil) throw new ErrorUsuario(debil);
       await ctx.db.batch([
-        ctx.db.prepare("UPDATE usuarios SET clave_hash = ?, actualizado_en = ? WHERE id = ?").bind(await hashClave(e.nueva), ctx.ahora, ctx.usuario.id),
+        ctx.db.prepare("UPDATE usuarios SET clave_hash = ?, debe_cambiar_clave = 0, actualizado_en = ? WHERE id = ?").bind(await hashClave(e.nueva), ctx.ahora, ctx.usuario.id),
         sentenciaBitacora(ctx, { entidad: "usuario", entidadId: ctx.usuario.id, accion: "contraseña cambiada" }),
         // Contraseña nueva: los equipos recordados vuelven a pedir el código.
         ctx.db.prepare("UPDATE equipos_recordados SET olvidado = 1 WHERE usuario_id = ?").bind(ctx.usuario.id),
       ]);
       return { cambiada: true };
+    },
+  }),
+  accion({
+    id: "cuenta.clave_nueva",
+    modulo: "ajustes",
+    titulo: "Poner mi contraseña (entré con una temporal)",
+    descripcion: "Cambia la contraseña temporal por la propia. Solo vale cuando un administrador creó la cuenta o restableció el acceso. Solo desde el panel.",
+    roles: PERSONAS,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({ nueva: z.string().min(10, "Al menos 10 caracteres, con letras y números.").max(200) }),
+    ejecutar: async (ctx, e) => {
+      const debil = claveSegura(e.nueva);
+      if (debil) throw new ErrorUsuario(debil);
+      const u = await uno<{ clave_hash: string | null }>(ctx.db, "SELECT clave_hash FROM usuarios WHERE id = ? AND debe_cambiar_clave = 1", ctx.usuario.id);
+      if (!u) throw new ErrorUsuario("Su contraseña ya es la suya. Para cambiarla hace falta la actual, en Mi cuenta.", "prohibido");
+      if (u.clave_hash && (await verificarClave(e.nueva, u.clave_hash))) throw new ErrorUsuario("Esa es la temporal: escoja otra.");
+      await ctx.db.batch([
+        ctx.db.prepare("UPDATE usuarios SET clave_hash = ?, debe_cambiar_clave = 0, actualizado_en = ? WHERE id = ?").bind(await hashClave(e.nueva), ctx.ahora, ctx.usuario.id),
+        sentenciaBitacora(ctx, { entidad: "usuario", entidadId: ctx.usuario.id, accion: "contraseña cambiada" }),
+      ]);
+      return { cambiada: true };
+    },
+  }),
+  accion({
+    id: "cuenta.codigos_respaldo",
+    modulo: "ajustes",
+    titulo: "Hacer códigos de respaldo nuevos",
+    descripcion: "Ocho códigos de un solo uso para entrar sin el teléfono. Los anteriores dejan de servir. Se ven una sola vez. Solo desde el panel.",
+    roles: PERSONAS,
+    escribe: true,
+    soloPanel: true,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => {
+      const u = await uno<{ totp_activo: number }>(ctx.db, "SELECT totp_activo FROM usuarios WHERE id = ?", ctx.usuario.id);
+      if (!u?.totp_activo) throw new ErrorUsuario("Primero active la verificación en dos pasos.", "invalido");
+      const codigos = await nuevosCodigos(ctx.db, ctx.usuario.id, ctx.ahora);
+      await sentenciaBitacora(ctx, { entidad: "usuario", entidadId: ctx.usuario.id, accion: "códigos de respaldo nuevos" }).run();
+      return { codigos };
     },
   }),
 ];
