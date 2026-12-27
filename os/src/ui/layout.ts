@@ -151,7 +151,7 @@ ${estiloAcento(acento)}
     ${marca(e)}
     <nav class="apps" aria-label="Menú principal">${navApps(marco, p)}</nav>
     <div class="lateral-pie">
-      <a class="app-enlace" href="/guia">${ico("compass", 18)}<span>Guía</span></a>
+      <a class="app-enlace avz" href="/guia">${ico("compass", 18)}<span>Guía</span></a>
       <label class="avz"><input type="checkbox" id="recoger"> Recoger automáticamente</label>
     </div>
   </aside>

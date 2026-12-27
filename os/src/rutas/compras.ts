@@ -3,7 +3,7 @@ import type { App, C, Cuerpo } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
 import { h, ico, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, insignia, paginador, selector, vacio } from "../ui/componentes";
+import { aviso, campo, insignia, paginador, selector, vacio, fechaCorta } from "../ui/componentes";
 import { editorLineas, lineasAForm, lineasDelForm, selectorContacto, tablaLineas, totales, type ArticuloOpcion, type LineaForm } from "../ui/documentos";
 import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
 import { hoyPanama, todos } from "../nucleo/db";
@@ -63,7 +63,7 @@ compras.get("/compras", async (c) => {
           <tbody>${d.filas.map((k) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/compras/${k.id}">${k.numero}</a></td>
             <td data-label="">${k.proveedor}</td>
-            <td data-label="Fecha" class="extra">${k.fecha}${k.esperada && (k.estado === "borrador" || k.estado === "enviada") ? h` <span class="apagado" style="font-size:12px">· llega ${k.esperada}</span>` : ""}</td>
+            <td data-label="Fecha" class="extra">${fechaCorta(k.fecha)}${k.esperada && (k.estado === "borrador" || k.estado === "enviada") ? h` <span class="apagado" style="font-size:12px">· llega ${k.esperada}</span>` : ""}</td>
             <td data-label="Total" class="num">${k.total_texto}</td>
             <td data-label="Estado">${insignia(NOMBRE_ESTADO_COMPRA[k.estado], TONO[k.estado])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("shopping-cart", texto || estado ? "Nada con ese filtro" : "Todavía no hay compras", texto || estado ? undefined : "Una orden de compra se arma aquí; al recibirla, la mercancía entra al inventario con su costo y queda el gasto del proveedor.", nueva)}

@@ -313,6 +313,44 @@ export const accionesContabilidad = [
     },
   }),
   accion({
+    id: "banco.saldo_inicial",
+    modulo: "contabilidad",
+    titulo: "Poner el saldo inicial del banco",
+    descripcion:
+      "Lo que había en el banco (o en la caja) el día que el negocio empezó a usar el sistema. Entra contra los aportes del dueño, para que «En el banco» no arranque en cero o en negativo. Se pone una sola vez por cuenta; después se corrige con un asiento. Sin monto, solo dice si ya está puesto. Sensible.",
+    roles: ASIENTAN,
+    escribe: true,
+    sensible: true,
+    sinRepetir: 60,
+    entrada: z.object({
+      monto: montoEntrada.optional().describe("Lo que había, en dólares. Sin él, solo consulta."),
+      fecha: FECHA.optional().describe("El día de ese saldo. Por defecto, hoy."),
+      donde: z.enum(["banco", "caja"]).optional().describe("banco (por defecto) o caja (efectivo)."),
+    }),
+    resumen: (e) => (e.monto === undefined ? "Ver el saldo inicial" : `Saldo inicial de ${e.donde ?? "banco"}: ${dinero(e.monto)}`),
+    ejecutar: async (ctx, e, emp) => {
+      const donde = e.donde ?? "banco";
+      const ya = await uno<{ id: string; numero: string; fecha: string; total: number }>(ctx.db, "SELECT id, numero, fecha, total FROM asientos WHERE origen_tipo = 'saldo_inicial' AND origen_id = ? ORDER BY version DESC LIMIT 1", donde);
+      if (e.monto === undefined) return { puesto: !!ya, ...(ya ? { fecha: ya.fecha, monto: ya.total, monto_texto: dinero(ya.total), asiento: ya.numero } : {}) };
+      if (ya) throw new ErrorUsuario(`El saldo inicial de ${donde === "banco" ? "el banco" : "la caja"} ya se puso (${dinero(ya.total)} el ${ya.fecha}, asiento ${ya.numero}). Para corregirlo, haga un asiento en Contabilidad › Libro diario.`, "conflicto");
+      if (e.monto <= 0) throw new ErrorUsuario("Escriba cuánto había, mayor que cero. Si empezó en cero, no hace falta poner nada.");
+      const fecha = e.fecha ?? hoyPanama(ctx.ahora);
+      exigirPeriodoAbierto(emp, fecha);
+      const cuenta = donde === "banco" ? CUENTA.BANCO : CUENTA.CAJA;
+      const partidas = [
+        { cuenta, debe: e.monto, haber: 0, detalle: "Saldo inicial", contacto_id: null },
+        { cuenta: CUENTA.APORTES, debe: 0, haber: e.monto, detalle: "Saldo inicial", contacto_id: null },
+      ];
+      const aid = nuevoId("as");
+      const r = sentenciasAsiento(ctx, { id: aid, fecha, concepto: `Saldo inicial de ${donde === "banco" ? "el banco" : "la caja"}`, origen_tipo: "saldo_inicial", origen_id: donde, evento: "inicial", version: 1, tipo: "asiento", huella: await huellaDe({ fecha, partidas }), partidas }, ctx.usuario.nombre);
+      await ctx.db.batch([
+        ...r.sentencias,
+        sentenciaBitacora(ctx, { entidad: "asiento", entidadId: aid, accion: "saldo_inicial", despues: { fecha, donde, monto: e.monto } }),
+      ]);
+      return { puesto: true, fecha, monto: e.monto, monto_texto: dinero(e.monto), asiento: (await verAsiento(ctx.db, aid)).numero };
+    },
+  }),
+  accion({
     id: "contabilidad.asiento_revertir",
     modulo: "contabilidad",
     titulo: "Revertir un asiento",

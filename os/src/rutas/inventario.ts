@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, paginaDe, txt } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, insignia, interruptor, paginador, selector, vacio } from "../ui/componentes";
+import { aviso, campo, insignia, interruptor, paginador, selector, vacio, fechaCorta } from "../ui/componentes";
 import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
 import { todos } from "../nucleo/db";
 import type { Resultado } from "../acciones/ejecutar";
@@ -149,7 +149,7 @@ inventario.get("/inventario/movimientos", async (c) => {
           <thead><tr><th>Número</th><th>Fecha</th><th>Qué fue</th><th>Detalle</th><th class="num">Productos</th></tr></thead>
           <tbody>${filas.map((o) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/inventario/operaciones/${o.id}">${o.numero}</a></td>
-            <td data-label="Fecha">${o.fecha}</td>
+            <td data-label="Fecha">${fechaCorta(o.fecha)}</td>
             <td data-label="Qué fue">${o.tipo_texto}</td>
             <td data-label="">${o.motivo} <span class="apagado" style="font-size:12px">· ${o.quien}</span></td>
             <td data-label="Productos" class="num">${o.n}</td></tr>`)}</tbody></table></div>`

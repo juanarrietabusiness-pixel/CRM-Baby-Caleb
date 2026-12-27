@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, bajarPdf, correrAccion, datosDe, formulario, html, ir, paginaDe, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina, paginaSuelta } from "../ui/layout";
-import { aviso, campo, columnaOrden, insignia, paginador, selector, vacio } from "../ui/componentes";
+import { aviso, campo, columnaOrden, insignia, paginador, selector, vacio, fechaCorta } from "../ui/componentes";
 import { editorLineas, lineasAForm, lineasDelForm, selectorContacto, tablaLineas, totales, type ArticuloOpcion, type LineaForm } from "../ui/documentos";
 import { exigirModulo } from "../nucleo/empresa";
 import { hoyPanama, todos } from "../nucleo/db";
@@ -107,8 +107,8 @@ facturas.get("/facturas", async (c) => {
             ${marcar ? h`<td class="marca" data-label=""><label class="check"><input type="checkbox" name="ids" value="${f.id}" form="varias" aria-label="Marcar ${f.numero ?? "el borrador"} de ${f.cliente}"></label></td>` : ""}
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/facturas/${f.id}">${f.numero ?? "Borrador"}</a></td>
             <td data-label="">${f.cliente}${f.periodo ? h` <span class="apagado" style="font-size:12px">· iguala ${f.periodo}</span>` : ""}</td>
-            <td data-label="Fecha" class="extra">${f.fecha}</td>
-            <td data-label="Vence" class="extra avz">${f.tipo === "factura" ? f.vence : "—"}</td>
+            <td data-label="Fecha" class="extra">${fechaCorta(f.fecha)}</td>
+            <td data-label="Vence" class="extra avz">${fechaCorta(f.tipo === "factura" ? f.vence : "—")}</td>
             <td data-label="Total" class="num extra tc-der">${formatoDinero(f.total)}</td>
             <td data-label="Saldo" class="num avz">${f.estado === "publicada" && f.tipo === "factura" ? formatoDinero(f.saldo) : "—"}</td>
             <td data-label="Estado">${insigniaFactura(f)}</td>
@@ -265,7 +265,7 @@ facturas.get("/facturas/por-cobrar", async (c) => {
           <td data-label="Facturas" class="num avz">${x.facturas}</td>
           <td data-label="Debe" class="num tc-der">${formatoDinero(x.saldo)}</td>
           <td data-label="Vencido" class="num">${x.vencido ? formatoDinero(x.vencido) : "—"}</td>
-          <td data-label="Desde" class="avz">${x.mas_vieja}</td>
+          <td data-label="Desde" class="avz">${fechaCorta(x.mas_vieja)}</td>
           <td data-label="">${x.vencido && creaFacturas(c) ? h`<a class="btn" href="/facturas/recordar?contacto=${x.contacto_id}">${ico("bell", 16)} Recordar</a>` : ""}</td></tr>`)}</tbody></table></div>`
     : vacio("party-popper", "Nadie le debe", "Cuando publique facturas sin cobrar, aquí sale quién debe y cuánto.");
   return html(c, pagina(c.get("marco"), { titulo: "Quién debe", activo: "facturacion", ruta: "/facturas/por-cobrar", migas: [{ etiqueta: "Facturar", ruta: "/facturas" }, { etiqueta: "Quién debe" }], cuerpo }));
@@ -380,7 +380,7 @@ function listaCobros(c: C, filas: FilaCobro[], conFactura = true): Html {
       (k) => h`<tr>
         <td data-label="Recibo" class="mono">${k.estado === "propuesto" && puede && conFactura ? h`<label class="check"><input type="checkbox" name="ids" value="${k.id}" form="varias" aria-label="Marcar el cobro de ${k.cliente}"> ${k.numero ?? ""}</label>` : k.numero ?? "—"}</td>
         ${conFactura ? h`<td data-label="Factura" class="mono"><a class="fila-enlace" href="/facturas/${k.factura_id}">${k.factura_numero ?? ""}</a></td><td data-label="">${k.cliente}</td>` : ""}
-        <td data-label="Fecha">${k.fecha}</td>
+        <td data-label="Fecha">${fechaCorta(k.fecha)}</td>
         <td data-label="Método">${NOMBRE_METODO[k.metodo]}${k.referencia ? h` <span class="apagado mono">${k.referencia}</span>` : ""}${k.archivo_id && rol(c) !== "vendedor" ? h` <a href="/archivos/${k.archivo_id}" target="_blank" rel="noopener" hx-boost="false">Ver comprobante</a>` : ""}</td>
         <td data-label="Monto" class="num">${formatoDinero(k.monto)}</td>
         <td data-label="Estado">${insignia(ESTADO_COBRO[k.estado][0], ESTADO_COBRO[k.estado][1])}${k.motivo ? h` <span class="apagado" style="font-size:12px">${k.motivo}</span>` : ""}</td>

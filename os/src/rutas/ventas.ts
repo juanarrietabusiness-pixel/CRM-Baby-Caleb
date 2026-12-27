@@ -3,7 +3,7 @@ import type { App, C } from "./comun";
 import { avisar, bajarPdf, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
 import { h, ico, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
-import { aviso, campo, insignia, paginador, selector, vacio } from "../ui/componentes";
+import { aviso, campo, insignia, paginador, selector, vacio, fechaCorta } from "../ui/componentes";
 import { dolares, editorLineas, lineasAForm, lineasDelForm, selectorContacto, tablaLineas, totales, type LineaForm } from "../ui/documentos";
 import { exigirModulo, moduloEncendido } from "../nucleo/empresa";
 import { hoyPanama, todos, uno } from "../nucleo/db";
@@ -56,7 +56,7 @@ ventas.get("/ventas", async (c) => {
           <thead><tr><th>Número</th><th>Cliente</th><th class="extra">Fecha</th><th class="num">Total</th><th>Estado</th></tr></thead>
           <tbody>${d.filas.map((v) => h`<tr>
             <td data-label="Número" class="mono"><a class="fila-enlace" href="/ventas/${v.id}">${v.numero}</a></td>
-            <td data-label="">${v.cliente}</td><td data-label="Fecha" class="extra">${v.fecha}</td>
+            <td data-label="">${v.cliente}</td><td data-label="Fecha" class="extra">${fechaCorta(v.fecha)}</td>
             <td data-label="Total" class="num tc-der">${formatoDinero(v.total)}</td>
             <td data-label="Estado">${insignia(NOMBRE_ESTADO_VENTA[v.estado], TONO[v.estado])}</td></tr>`)}</tbody></table></div></div>`
       : vacio("handshake", texto || estado ? "Nada con ese filtro" : "Todavía no hay cotizaciones", texto || estado ? undefined : "Arme la primera aquí, por MCP o desde el chat.", vende(c) ? h`<a class="btn btn-primario" href="/ventas/nueva">${ico("plus", 16)} Nueva cotización</a>` : undefined)}
@@ -261,7 +261,7 @@ ventas.get("/igualas", async (c) => {
           <td data-label=""><a class="fila-enlace" href="/igualas/${i.id}">${i.cliente}</a></td>
           <td data-label="Servicio">${i.descripcion || i.servicio}</td>
           <td data-label="Precio" class="num">${i.precio_texto}${i.periodicidad !== "mensual" ? h` <span class="apagado">/${i.periodicidad}</span>` : ""}</td>
-          <td data-label="Desde">${i.inicio}${i.fin ? ` → ${i.fin}` : ""}</td>
+          <td data-label="Desde">${fechaCorta(i.inicio)}${i.fin ? ` → ${i.fin}` : ""}</td>
           <td data-label="Estado">${insignia(ESTADO_IGUALA[i.estado][0], ESTADO_IGUALA[i.estado][1])}</td></tr>`)}</tbody></table></div>
       <p class="ayuda-texto">Igualas mensuales activas: <b class="mono">${d.mensual_texto}</b> al mes, sin impuesto.</p>`
     : vacio("calendar", "Todavía no hay igualas", "Una iguala es un servicio que se le cobra cada mes al mismo cliente.", mandan(c) ? h`<a class="btn btn-primario" href="/igualas/nueva">${ico("plus", 16)} Nueva iguala</a>` : undefined);

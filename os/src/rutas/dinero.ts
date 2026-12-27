@@ -3,7 +3,8 @@ import type { App, C } from "./comun";
 import { avisar, correrAccion, datosDe, formulario, html, ir, marcado, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina, paginaSuelta } from "../ui/layout";
-import { aviso, cuando, insignia, vacio } from "../ui/componentes";
+import { aviso, campo, cuando, insignia, vacio } from "../ui/componentes";
+import { hoyPanama, uno } from "../nucleo/db";
 import { exigirModulo } from "../nucleo/empresa";
 import { formatoDinero } from "../nucleo/dinero";
 import { CATEGORIAS_GASTO } from "../acciones/gastos";
@@ -98,12 +99,24 @@ dinero.get("/dinero", async (c) => {
   if (!r) return c.redirect("/", 302);
   const ms = r.por_identificar.total ? datosDe<{ movimientos: MovimientoSugerido[] }>(await correrAccion(c, "banco.sugerencias", { limite: 40 }))?.movimientos ?? [] : [];
   const entran = ms.filter((m) => m.monto > 0), salen = ms.filter((m) => m.monto < 0);
+  const asienta = ["contador", "gerencia", "administrador"].includes(c.get("marco").usuario.rol);
+  const inicial = asienta ? await uno<{ n: number }>(c.get("db"), "SELECT COUNT(*) AS n FROM asientos WHERE origen_tipo = 'saldo_inicial' AND origen_id = 'banco'") : null;
+  const pedirSaldo = asienta && !inicial?.n ? h`<section class="tarjeta" id="saldo-inicial" aria-labelledby="t-saldo">
+      <div class="tarjeta-titulo" id="t-saldo">${ico("landmark", 18)} ¿Cuánto tenía en el banco al empezar?</div>
+      <p class="ayuda-texto">Lo que había en su cuenta el día que empezó a usar el sistema. Sin esto, «En el banco» arranca en cero y puede salir en negativo aunque usted tenga dinero. Se pone una sola vez.</p>
+      <form method="post" action="/dinero/saldo-inicial" class="acciones" style="align-items:flex-end;margin-top:10px">
+        ${campo({ nombre: "monto", etiqueta: "Saldo ($)", inputmode: "decimal", requerido: true, placeholder: "0.00" })}
+        ${campo({ nombre: "fecha", etiqueta: "Ese día fue", tipo: "date", valor: hoyPanama() })}
+        <button class="btn btn-primario" data-ocupado="Guardando…">${ico("save", 16)} Guardar saldo</button>
+      </form>
+    </section>` : "";
   const cuerpo = h`<div class="contadores tres">
       <a class="contador" href="/contabilidad/banco"><span class="que">${ico("landmark", 16)} En el banco</span><span class="num">${r.banco_texto}</span><span class="ayuda-texto">Según lo registrado${r.banco_hasta ? ` · movimientos hasta el ${r.banco_hasta}` : ""}${r.caja ? ` · en caja ${r.caja_texto}` : ""}</span></a>
       <a class="contador" href="/facturas/por-cobrar"><span class="que">${ico("hand-coins", 16)} Le deben</span><span class="num">${r.le_deben.monto_texto}</span><span class="ayuda-texto">${r.le_deben.facturas} factura${r.le_deben.facturas === 1 ? "" : "s"}${r.le_deben.vencido ? h` · <b class="rojo">${r.le_deben.vencido_texto} vencido</b>` : ""}</span></a>
       <a class="contador" href="/gastos?estado=por_pagar"><span class="que">${ico("wallet", 16)} Por pagar</span><span class="num">${r.por_pagar.monto_texto}</span><span class="ayuda-texto">${r.por_pagar.gastos} gasto${r.por_pagar.gastos === 1 ? "" : "s"}</span></a>
     </div>
     ${r.le_deben.vencido && cobra(c) ? h`<div class="acciones"><a class="btn" href="/facturas/recordar">${ico("bell", 16)} Recordarles a los atrasados</a></div>` : ""}
+    ${pedirSaldo}
     ${subir(!r.cargado_en)}
     ${r.cargado_en && !ms.length ? vacio("party-popper", "Todo identificado", `Lo último se cargó ${cuando(r.cargado_en)}. Cuando tenga movimientos nuevos, súbalos arriba.`) : ""}
     ${entran.length ? h`<h2 class="seccion">Entró dinero: ¿de quién es? <span class="n">${r.por_identificar.entradas}</span></h2><div class="pila">${entran.map((m) => deposito(m, cobra(c)))}</div>` : ""}
@@ -119,6 +132,13 @@ function hecho(c: C, d: { nuevas: number; repetidas: number; conciliados_solos: 
   avisar(c, d.nuevas ? `${d.nuevas} movimiento${d.nuevas === 1 ? "" : "s"} nuevo${d.nuevas === 1 ? "" : "s"}${d.repetidas ? ` (${d.repetidas} ya estaban)` : ""}.${d.conciliados_solos ? ` ${d.conciliados_solos} se unieron solos con lo que ya estaba registrado.` : ""}${d.avisos.length ? ` ${d.avisos.length} línea(s) no se pudieron leer.` : ""}` : "Todo eso ya estaba cargado: no se repitió nada.");
   return ir(c, "/dinero");
 }
+
+dinero.post("/dinero/saldo-inicial", async (c) => {
+  const b = await formulario(c);
+  const r = await correrAccion(c, "banco.saldo_inicial", { monto: txt(b, "monto") ?? "", ...(txt(b, "fecha") ? { fecha: txt(b, "fecha") } : {}) });
+  avisar(c, r.ok ? "Saldo inicial guardado. «En el banco» ya parte de ahí." : r.mensaje, r.ok ? "ok" : "bad");
+  return ir(c, "/dinero");
+});
 
 dinero.post("/dinero/subir", async (c) => {
   const b = await formulario(c);

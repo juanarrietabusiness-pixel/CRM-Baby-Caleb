@@ -114,6 +114,7 @@ export async function primerosPasos(ctx: Ctx, emp: Empresa): Promise<Paso[]> {
             EXISTS (SELECT 1 FROM facturas WHERE estado <> 'borrador') AS factura,
             EXISTS (SELECT 1 FROM canales WHERE modo = 'real' AND activo = 1 AND tipo IN ('whatsapp_qr', 'whatsapp_api')) AS whatsapp,
             EXISTS (SELECT 1 FROM banco_importaciones) AS banco,
+            EXISTS (SELECT 1 FROM asientos WHERE origen_tipo = 'saldo_inicial') AS saldo,
             EXISTS (SELECT 1 FROM fichas WHERE estado = 'publicada') AS ensenado`,
   ))[0]!;
   const datos = !!(emp.nombre && emp.ruc);
@@ -126,6 +127,7 @@ export async function primerosPasos(ctx: Ctx, emp: Empresa): Promise<Paso[]> {
     { si: enc("facturacion"), id: "factura", titulo: "Su primera factura", detalle: "Tres preguntas: a quién, qué y si lleva impuesto.", boton: "Hacerla", ruta: "/facturas/nueva", hecho: !!f.factura },
     { si: enc("crm") && enc("conocimiento"), id: "bot", titulo: "Enseñarle a su bot", detalle: "Unas preguntas sobre su negocio, y queda listo para contestar.", boton: "Enseñarle", ruta: "/bot/ensenar", hecho: !!f.ensenado },
     { si: enc("crm"), id: "whatsapp", titulo: "Conectar su WhatsApp", detalle: "Escanee un código con el teléfono, como en WhatsApp Web.", boton: "Conectarlo", ruta: "/ajustes/conexiones", hecho: !!f.whatsapp },
+    { si: enc("contabilidad"), id: "saldo", titulo: "Cuánto tenía en el banco al empezar", detalle: "Así «En el banco» arranca en lo que de verdad tiene, no en cero.", boton: "Ponerlo", ruta: "/dinero#saldo-inicial", hecho: !!f.saldo },
     { si: enc("contabilidad"), id: "banco", titulo: "Subir los movimientos del banco", detalle: "Un Excel o una captura: el sistema dice quién le pagó.", boton: "Subirlos", ruta: "/dinero", hecho: !!f.banco },
   ];
   return pasos.filter((p) => p.si).map(({ si: _si, ...p }) => p);

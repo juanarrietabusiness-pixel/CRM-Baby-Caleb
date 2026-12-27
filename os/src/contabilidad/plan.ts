@@ -88,6 +88,7 @@ export const NOMBRE_ORIGEN: Record<string, string> = {
   cobro: "Cobro",
   gasto: "Gasto",
   manual: "Asiento manual",
+  saldo_inicial: "Saldo inicial",
   banco: "Banco",
   itbms: "Pago de ITBMS",
   inventario: "Inventario",
