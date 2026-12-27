@@ -43,10 +43,9 @@ export const accionesSistema = [
     id: "sistema.freno",
     modulo: "ajustes",
     titulo: "Freno de emergencia",
-    descripcion: "Pone o quita el freno: con el freno puesto, el agente y las llaves de MCP solo pueden leer; nada se crea ni se cambia hasta que una persona lo quite.",
+    descripcion: "Pone o quita el freno: con el freno puesto, el agente y las llaves de MCP solo pueden leer; nada se crea ni se cambia hasta que una persona lo quite en el panel.",
     roles: ["gerencia", "administrador"],
     escribe: true,
-    soloPanel: true,
     entrada: z.object({ puesto: z.boolean(), motivo: z.string().trim().max(300).optional() }),
     ejecutar: async (ctx, e, emp) => {
       const ajustes = { ...emp.ajustes, sistema: { ...(emp.ajustes.sistema ?? {}), freno: e.puesto } };
@@ -65,7 +64,8 @@ export const accionesSistema = [
       "Cierra lo de esa fecha y antes: ya no se crean, publican, anulan ni corrigen facturas, cobros ni gastos con esas fechas. No se cierra si quedan borradores o cobros sin validar en el periodo. Reabrir (una fecha anterior) solo lo hace Administración, con motivo.",
     roles: ["contador", "gerencia", "administrador"],
     escribe: true,
-    soloPanel: true,
+    sensible: true,
+    resumen: (e) => `Cerrar el mes: nada con fecha hasta el ${e.hasta} se podrá cambiar`,
     entrada: z.object({ hasta: FECHA.describe("Último día cerrado, p. ej. 2027-01-31."), motivo: z.string().trim().max(300).optional() }),
     ejecutar: async (ctx, e, emp) => {
       if (e.hasta >= hoyPanama(ctx.ahora)) throw new ErrorUsuario("Solo se cierra un periodo que ya terminó.");

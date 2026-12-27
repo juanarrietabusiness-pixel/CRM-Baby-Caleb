@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
+import { avisar, bajarPdf, correrAccion, datosDe, formulario, html, ir, paginaDe, txt } from "./comun";
 import { h, ico, type Html } from "../ui/html";
 import { pagina } from "../ui/layout";
 import { aviso, campo, insignia, paginador, selector, vacio } from "../ui/componentes";
@@ -104,6 +104,7 @@ async function fichaVenta(c: C, v: VentaCompleta, error?: string): Promise<Html>
   const cabeza = h`<div class="ficha-cabeza">
     <div class="acciones">${insignia(NOMBRE_ESTADO_VENTA[v.estado], TONO[v.estado])} <span class="apagado">Vale hasta ${v.valida_hasta ?? "—"}</span></div>
     <div class="acciones">
+      <a class="btn" href="/ventas/${v.id}/pdf" data-hx-boost="false" download>${ico("download", 16)} PDF</a>
       ${v.factura_id ? h`<a class="btn" href="/facturas/${v.factura_id}">${ico("receipt-text", 16)} Ver factura</a>` : ""}
       ${v.estado === "cotizacion" && vende(c) ? h`<form method="post" action="/ventas/${v.id}/estado"><input type="hidden" name="estado" value="enviada"><button class="btn">${ico("send", 16)} Marcar enviada</button></form>` : ""}
       ${(v.estado === "cotizacion" || v.estado === "enviada") && vende(c) ? h`<form method="post" action="/ventas/${v.id}/estado"><input type="hidden" name="estado" value="confirmada"><button class="btn">${ico("check", 16)} El cliente confirmó</button></form>` : ""}
@@ -146,6 +147,8 @@ async function fichaVenta(c: C, v: VentaCompleta, error?: string): Promise<Html>
 }
 
 const verVenta = async (c: C, vid: string) => datosDe<VentaCompleta>(await correrAccion(c, "ventas.ver", { id: vid }));
+
+ventas.get("/ventas/:id/pdf", async (c) => bajarPdf(await correrAccion(c, "ventas.pdf", { id: c.req.param("id") })) ?? c.notFound());
 
 ventas.get("/ventas/:id", async (c) => {
   const v = await verVenta(c, c.req.param("id"));
@@ -255,13 +258,8 @@ ventas.post("/igualas/facturar", async (c) => {
 ventas.get("/igualas/mes/:periodo", async (c) => {
   const periodo = c.req.param("periodo");
   if (!/^\d{4}-\d{2}$/.test(periodo)) return c.notFound();
-  const filas = await todos<{ id: string; numero: string | null; estado: string; total: number; cliente: string }>(
-    c.get("db"),
-    "SELECT f.id, f.numero, f.estado, f.total, c.nombre AS cliente FROM facturas f JOIN contactos c ON c.id = f.contacto_id WHERE f.origen_tipo = 'iguala' AND f.periodo = ? AND f.estado IN ('borrador', 'publicada') ORDER BY c.nombre COLLATE NOCASE",
-    periodo,
-  );
+  const { filas, total } = datosDe<{ filas: { id: string; numero: string | null; estado: string; total: number; cliente: string }[]; total: number }>(await correrAccion(c, "igualas.facturas", { periodo })) ?? { filas: [], total: 0 };
   const borradores = filas.filter((f) => f.estado === "borrador");
-  const total = filas.reduce((s, f) => s + f.total, 0);
   const cuerpo = h`<div class="tabla"><table class="tablecards" style="width:100%;border-collapse:collapse">
       <thead><tr><th>Cliente</th><th>Factura</th><th class="num">Total (con impuesto)</th></tr></thead>
       <tbody>${filas.map((f) => h`<tr><td data-label=""><a class="fila-enlace" href="/facturas/${f.id}">${f.cliente}</a></td><td data-label="Factura" class="mono">${f.numero ?? insignia("Borrador", "dim")}</td><td data-label="Total" class="num">${formatoDinero(f.total)}</td></tr>`)}</tbody>

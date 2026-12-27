@@ -5,6 +5,7 @@ import type { Empresa } from "../nucleo/empresa";
 import { hoyPanama, id as nuevoId, jsonSeguro, todos, uno } from "../nucleo/db";
 import { NOMBRE_ROL } from "../nucleo/roles";
 import { descifrar } from "../seguridad/cripto";
+import { separarAdjunto } from "../nucleo/adjuntos";
 import { accionesPara, ejecutarAccion } from "../acciones/ejecutar";
 import { esSensible, nombreMcp, type Accion } from "../acciones/registro";
 import { buscarEnGuia } from "../ui/guia";
@@ -123,7 +124,7 @@ async function correrHerramienta(ctx: Ctx, acciones: Accion[], ll: LlamadaHerram
     ? { ok: false, mensaje: r.mensaje, campos: r.campos }
     : "porConfirmar" in r
       ? { ok: true, por_confirmar: true, mensaje: `Quedó POR CONFIRMAR: ${r.porConfirmar.resumen}. Gerencia lo aprueba en el panel o en Telegram; dígaselo así a la persona.` }
-      : { ok: true, datos: r.datos };
+      : { ok: true, datos: separarAdjunto(r.datos).datos };
   return { contenido: recortar(salida), herramienta: a.id, resultado: !r.ok ? { ok: false, mensaje: r.mensaje } : "porConfirmar" in r ? { por_confirmar: r.porConfirmar.id } : { ok: true } };
 }
 

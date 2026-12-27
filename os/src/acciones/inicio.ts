@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { accion } from "./registro";
 import { ADMIN, MANDAN, PERSONAS, TODOS, type Rol } from "../nucleo/roles";
-import { hoyPanama, todos } from "../nucleo/db";
+import { hoyPanama, todos, uno } from "../nucleo/db";
 import { moduloEncendido, type Empresa } from "../nucleo/empresa";
 import { sentenciaBitacora } from "../nucleo/bitacora";
 import { ErrorUsuario } from "../nucleo/errores";
@@ -192,6 +192,20 @@ export const accionesInicio = [
     ejecutar: async (ctx, e, emp) => {
       await cambiarAjuste(ctx, emp, "menu", { estilo: e.menu }, "menú");
       return { menu: e.menu };
+    },
+  }),
+  accion({
+    id: "cuenta.ver",
+    modulo: "ajustes",
+    titulo: "Ver mi cuenta",
+    descripcion: "Con qué cuenta está conectado: nombre, correo, puesto, y si tiene la verificación en dos pasos y el Telegram puestos.",
+    roles: PERSONAS,
+    escribe: false,
+    entrada: z.object({}),
+    ejecutar: async (ctx) => {
+      const u = await uno<{ nombre: string; correo: string; rol: string; totp_activo: number; telegram: number; ultimo_acceso: number | null }>(ctx.db, "SELECT nombre, correo, rol, totp_activo, telegram_chat_id IS NOT NULL AS telegram, ultimo_acceso FROM usuarios WHERE id = ?", ctx.usuario.id);
+      if (!u) throw new ErrorUsuario("No encontré su cuenta.", "no_encontrado");
+      return { ...u, totp_activo: !!u.totp_activo, telegram: !!u.telegram };
     },
   }),
   accion({

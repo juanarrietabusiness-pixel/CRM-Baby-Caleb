@@ -14,7 +14,7 @@ import { NOMBRE_PROVEEDOR_FE, PROVEEDORES_FE } from "../fe/pac";
 import { ErrorUsuario } from "../nucleo/errores";
 import { DESCRIPCION_ROL, NOMBRE_ROL, ROLES, type Rol } from "../nucleo/roles";
 import { empresaPorHost } from "../plataforma/tenencia";
-import { guardarLogo } from "./inicio";
+import { logoDelFormulario } from "./inicio";
 import { paletaGuardada } from "../acciones/marca";
 import { paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
 import { apoyoLogo, coloresDelLogo } from "../ui/marca";
@@ -258,7 +258,7 @@ ajustes.post("/ajustes/marca", async (c) => {
   const logo = b.logo;
   if (logo instanceof File && logo.size > 0) {
     if (!["gerencia", "administrador"].includes(c.get("marco").usuario.rol)) throw new ErrorUsuario("Su rol no permite cambiar el logo.", "prohibido");
-    const m = await guardarLogo(c, logo, txt(b, "pixeles_logo"));
+    const m = await logoDelFormulario(c, logo, txt(b, "pixeles_logo"));
     if (m) { avisar(c, m, "bad"); return ir(c, "/ajustes"); }
   }
   avisar(c, "Marca guardada.");

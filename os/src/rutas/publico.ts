@@ -1,3 +1,5 @@
+import { pdfCotizacion, pdfFactura } from "../ui/pdf";
+import { respuestaPdf } from "./comun";
 import { Hono } from "hono";
 import type { App } from "./comun";
 import { despuesDe, html } from "./comun";
@@ -149,6 +151,22 @@ publico.post("/interno/wa", async (c) => {
 });
 
 // ── El documento que recibe el cliente por chat ────────────────────────────
+/** El mismo documento, en PDF. */
+publico.get("/doc/:slug/:token/pdf", async (c) => {
+  const reg = buscarEmpresa(c.req.param("slug"));
+  const enlace = reg ? await leerEnlace(c.env.OS_MASTER_KEY, reg.slug, c.req.param("token")) : null;
+  if (!reg || !enlace) return c.text("Este enlace no sirve.", 404);
+  const { db, r2 } = recursosDe(c.env, reg);
+  const e = await leerEmpresa(db);
+  if (enlace.tipo === "fac") {
+    const f = await uno<Factura>(db, "SELECT * FROM facturas WHERE id = ?", enlace.id);
+    if (!f || f.estado === "borrador" || f.estado === "descartada") return c.text("Este enlace no sirve.", 404);
+    return respuestaPdf(await pdfFactura(e, await facturaCompleta(db, f), db, r2), `Factura-${f.numero ?? ""}.pdf`);
+  }
+  const v = await uno<Venta>(db, "SELECT * FROM ventas WHERE id = ?", enlace.id);
+  return v ? respuestaPdf(await pdfCotizacion(e, await ventaCompleta(db, v), db, r2), `Cotizacion-${v.numero}.pdf`) : c.text("Este enlace no sirve.", 404);
+});
+
 publico.get("/doc/:slug/:token", async (c) => {
   const reg = buscarEmpresa(c.req.param("slug"));
   const noHay = () => html(c, paginaSuelta("Documento", h`<div class="caja"><b>Este enlace no sirve</b><p class="ayuda-texto">Pida uno nuevo a quien se lo mandó.</p></div>`), 404);
@@ -159,14 +177,15 @@ publico.get("/doc/:slug/:token", async (c) => {
   const e = await leerEmpresa(db);
   c.header("Cache-Control", "private, no-store");
   c.header("X-Robots-Tag", "noindex");
+  const pdf = `/doc/${reg.slug}/${c.req.param("token")}/pdf`;
   if (enlace.tipo === "fac") {
     const f = await uno<Factura>(db, "SELECT * FROM facturas WHERE id = ?", enlace.id);
     if (!f || f.estado === "borrador") return noHay();
     const fc = await facturaCompleta(db, f);
-    return html(c, paginaSuelta(`${f.tipo === "nota_credito" ? "Nota de crédito" : f.cufe ? "Factura" : "Comprobante"} ${f.numero ?? ""}`, docFactura(e, fc, { conLogo: false }), e.color_acento));
+    return html(c, paginaSuelta(`${f.tipo === "nota_credito" ? "Nota de crédito" : f.cufe ? "Factura" : "Comprobante"} ${f.numero ?? ""}`, docFactura(e, fc, { conLogo: false, pdf }), e.color_acento));
   }
   const v = await uno<Venta>(db, "SELECT * FROM ventas WHERE id = ?", enlace.id);
   if (!v) return noHay();
   const vc = await ventaCompleta(db, v);
-  return html(c, paginaSuelta(`Cotización ${v.numero}`, docCotizacion(e, vc, { conLogo: false }), e.color_acento));
+  return html(c, paginaSuelta(`Cotización ${v.numero}`, docCotizacion(e, vc, { conLogo: false, pdf }), e.color_acento));
 });

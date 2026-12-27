@@ -279,7 +279,8 @@ export const accionesConocimiento = [
     descripcion: "nunca_decir: una frase que la respuesta no puede contener (la guardia la frena). pasar_a_persona: un tema que siempre va a una persona (p. ej. «reclamo garantía»). siempre: una instrucción fija de trato.",
     roles: MANDAN,
     escribe: true,
-    soloPanel: true,
+    sensible: true,
+    resumen: (e) => `${e.id ? "Cambiar" : "Agregar"} una regla del bot (${{ nunca_decir: "nunca decir", pasar_a_persona: "pasar a una persona", siempre: "siempre" }[e.tipo]}${e.activa === false ? ", apagada" : ""}): «${e.texto}»`,
     entrada: z.object({ id: z.string().optional(), tipo: z.enum(["nunca_decir", "pasar_a_persona", "siempre"]), texto: z.string().trim().min(3).max(300), activa: z.boolean().optional() }),
     ejecutar: async (ctx, e) => {
       exigirSinDatosVivos(e.texto);

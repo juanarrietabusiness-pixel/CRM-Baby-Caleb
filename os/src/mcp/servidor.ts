@@ -1,3 +1,4 @@
+import { base64DeBytes, separarAdjunto, type Adjunto } from "../nucleo/adjuntos";
 import { z } from "zod";
 import type { Env } from "../env";
 import type { EmpresaRegistrada } from "../plataforma/empresas.gen";
@@ -36,6 +37,15 @@ const json = (cuerpo: unknown, status = 200) =>
 const ok = (id: unknown, result: unknown) => ({ jsonrpc: "2.0", id, result });
 const err = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
 const texto = (t: string) => ({ type: "text", text: t });
+
+/** Un archivo como lo pide MCP: las fotos y los audios en lo suyo; lo demás, como recurso. */
+function contenidoDe(a: Adjunto) {
+  const data = base64DeBytes(a.datos);
+  const tipo = a.tipo.split(";")[0]!.trim();
+  if (/^image\/(png|jpeg|gif|webp)$/.test(tipo)) return { type: "image", data, mimeType: tipo };
+  if (tipo.startsWith("audio/")) return { type: "audio", data, mimeType: tipo };
+  return { type: "resource", resource: { uri: `archivo:///${encodeURIComponent(a.nombre)}`, mimeType: tipo, blob: data } };
+}
 
 interface Quien {
   usuario: Usuario;
@@ -182,8 +192,9 @@ export async function servidorMcp(req: Request, env: Env, empresaHost: EmpresaRe
           }),
         );
       }
-      const salida = JSON.stringify(r.datos ?? null, null, 2);
-      return json(ok(m.id, { content: [texto(salida.length > 60_000 ? `${salida.slice(0, 60_000)}\n…(recortado)` : salida)] }));
+      const { datos, adjunto } = separarAdjunto(r.datos);
+      const salida = JSON.stringify(datos ?? null, null, 2);
+      return json(ok(m.id, { content: [texto(salida.length > 60_000 ? `${salida.slice(0, 60_000)}\n…(recortado: pida menos con los filtros o por páginas)` : salida), ...(adjunto ? [contenidoDe(adjunto)] : [])] }));
     }
     default:
       return m.id === undefined ? new Response(null, { status: 202 }) : json(err(m.id, ERR.metodo, `Método desconocido: ${m.method}`));

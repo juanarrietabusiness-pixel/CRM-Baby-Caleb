@@ -17,7 +17,9 @@ import { ajustesFacturacion } from "../acciones/sistema";
 import { avisosPara } from "../nucleo/avisos";
 import type { Paso, Pendiente } from "../acciones/inicio";
 import { verArchivo } from "../acciones/archivos";
-import { paletaGuardada, sentenciaPaleta } from "../acciones/marca";
+import { paletaGuardada } from "../acciones/marca";
+import { ErrorUsuario } from "../nucleo/errores";
+import { guardarLogo, puedeVerArchivo } from "../acciones/documentos";
 import { paletaDeArchivo, paletaDePixeles, pixelesDeBase64 } from "../nucleo/paleta";
 import { apoyoLogo, coloresDelLogo } from "../ui/marca";
 import { decir } from "../nucleo/giro";
@@ -240,12 +242,8 @@ const CABECERAS_ARCHIVO = { "cache-control": "private, max-age=300", "x-content-
 
 /** Un respaldo (recibo, comprobante). Lo ven quienes ven el gasto o el cobro. */
 inicio.get("/archivos/:id{arc_[a-z0-9]+}", async (c) => {
-  const rol = c.get("marco").usuario.rol;
-  if (rol === "vendedor") return c.notFound();
   const a = await verArchivo(c.get("db"), c.req.param("id"));
-  if (!a) return c.notFound();
-  // Lo que mandó un cliente por chat solo lo ve quien atiende el chat, o quien valida el cobro al que se unió.
-  if (a.entidad === "mensaje" && !["gerencia", "administrador"].includes(rol) && !(await uno(c.get("db"), "SELECT 1 AS si FROM cobros WHERE archivo_id = ?", a.id))) return c.notFound();
+  if (!a || !(await puedeVerArchivo(c.get("ctx"), a))) return c.notFound();
   const obj = await c.get("r2").get(a.clave_r2);
   if (!obj) return c.notFound();
   const nombre = a.nombre.replace(/[^\w.\- ]+/g, "_");
@@ -325,7 +323,7 @@ inicio.post("/asistente", async (c) => {
     if (!r.ok) return falla(r.mensaje);
   }
   if (b.logo instanceof File && b.logo.size > 0) {
-    const m = await guardarLogo(c, b.logo, txt(b, "pixeles_logo"));
+    const m = await logoDelFormulario(c, b.logo, txt(b, "pixeles_logo"));
     if (m) return falla(m);
   }
   const ctx = c.get("ctx");
@@ -337,31 +335,16 @@ inicio.post("/asistente", async (c) => {
   return ir(c, "/");
 });
 
-/**
- * Guarda el logo y, junto con él, sus colores (la propuesta para el panel).
- * Los colores salen de los píxeles que redujo el navegador; sin ellos, el
- * servidor lee el PNG o el SVG. No cambia el color del panel: eso lo decide
- * la persona.
- */
-export async function guardarLogo(c: C, logo: File, pixeles?: string | null): Promise<string | null> {
-  const permitidos = ["image/png", "image/jpeg", "image/svg+xml", "image/webp"];
-  if (!permitidos.includes(logo.type)) return "El logo debe ser PNG, JPG, SVG o WEBP.";
-  if (logo.size > 1_000_000) return "El logo pesa más de 1 MB.";
-  const ctx = c.get("ctx");
-  const aid = `arc_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-  const clave = `marca/${aid}`;
-  const bytes = new Uint8Array(await logo.arrayBuffer());
-  await ctx.r2.put(clave, bytes, { httpMetadata: { contentType: logo.type } });
-  const px = pixelesDeBase64(pixeles);
-  const paleta = px ? paletaDePixeles(px) : await paletaDeArchivo(bytes, logo.type).catch(() => null);
-  const emp = await leerEmpresa(ctx.db);
-  await ctx.db.batch([
-    ...(paleta ? [sentenciaPaleta(ctx, emp, aid, paleta)] : []),
-    ctx.db.prepare("INSERT INTO archivos (id, entidad, entidad_id, nombre, tipo_mime, tamano, clave_r2, subido_por, creado_en) VALUES (?, 'empresa', '1', ?, ?, ?, ?, ?, ?)").bind(aid, logo.name.slice(0, 120), logo.type, logo.size, clave, ctx.usuario.id, ctx.ahora),
-    ctx.db.prepare("UPDATE empresa SET logo_archivo = ?, actualizada_en = ? WHERE id = 1").bind(aid, ctx.ahora),
-    sentenciaBitacora(ctx, { entidad: "empresa", entidadId: "1", accion: "logo", despues: { archivo: aid } }),
-  ]);
-  return null;
+/** El logo que llega de un formulario. Devuelve el error para mostrarlo, o null. */
+export async function logoDelFormulario(c: C, logo: File, pixeles?: string | null): Promise<string | null> {
+  try {
+    const ctx = c.get("ctx");
+    await guardarLogo(ctx, await leerEmpresa(ctx.db), { nombre: logo.name, tipo: logo.type, bytes: new Uint8Array(await logo.arrayBuffer()), pixeles: pixelesDeBase64(pixeles) });
+    return null;
+  } catch (e) {
+    if (e instanceof ErrorUsuario) return e.message;
+    throw e;
+  }
 }
 
 export { cuando, selector };

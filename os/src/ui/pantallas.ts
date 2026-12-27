@@ -169,7 +169,7 @@ export const PANTALLAS: readonly Pantalla[] = [
 
 /** Direcciones que no son pantallas: pedazos, descargas y el ingreso. */
 export const NO_SON_PANTALLAS: readonly string[] = [
-  "/archivos/:id{arc_[a-z0-9]+}", "/archivos/logo", "/buscar", "/ayudante", "/contactos/descargar", "/facturas/:id/imprimir", "/facturas/articulos", "/facturas/clientes",
+  "/archivos/:id{arc_[a-z0-9]+}", "/archivos/logo", "/buscar", "/ayudante", "/contactos/descargar", "/facturas/:id/imprimir", "/facturas/:id/pdf", "/ventas/:id/pdf", "/facturas/articulos", "/facturas/clientes",
   "/conversaciones/:id/archivo/:aid{arc_[a-z0-9]+}", "/conversaciones/:id/vivo", "/conversaciones/novedades", "/ajustes/conexiones/:id/qr/bloque",
   "/ingresar", "/ingresar/2fa", "/ingresar/activar-2fa", "/instalar",
 ];

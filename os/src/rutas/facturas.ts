@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { App, C } from "./comun";
-import { avisar, correrAccion, datosDe, formulario, html, ir, paginaDe, txt, valores } from "./comun";
+import { avisar, bajarPdf, correrAccion, datosDe, formulario, html, ir, paginaDe, txt, valores } from "./comun";
 import { h, ico, raw, type Html } from "../ui/html";
 import { pagina, paginaSuelta } from "../ui/layout";
 import { aviso, campo, columnaOrden, insignia, paginador, selector, vacio } from "../ui/componentes";
@@ -164,7 +164,7 @@ async function fichaFactura(c: C, f: FacturaCompleta, errores?: Record<string, s
     <div class="acciones">${insigniaFactura(f)} ${f.es_comprobante && f.estado === "publicada" ? insignia("Comprobante · sin CUFE", "dim") : ""} ${f.cufe ? (f.fe_estado === "simulada" ? insignia("CUFE simulado · sin validez fiscal", "warn") : insignia(`CUFE ${f.cufe.slice(0, 12)}…`, "ok")) : ""}</div>
     <div class="acciones">
       ${f.estado === "publicada" && !f.cufe && ajustesFe(marco.empresa.ajustes.fe).proveedor !== "ninguno" && ["caja", "gerencia", "administrador"].includes(rol(c)) ? h`<form method="post" action="/facturas/${f.id}/fe"><button class="btn">${ico("send", 16)} Enviar a la DGI</button></form>` : ""}
-      ${f.estado !== "borrador" ? h`<a class="btn" href="/facturas/${f.id}/imprimir" target="_blank" rel="noopener" data-hx-boost="false">${ico("printer", 16)} Imprimir / PDF</a>` : ""}
+      ${f.estado !== "borrador" ? h`<a class="btn" href="/facturas/${f.id}/imprimir" target="_blank" rel="noopener" data-hx-boost="false">${ico("printer", 16)} Imprimir</a><a class="btn" href="/facturas/${f.id}/pdf" data-hx-boost="false" download>${ico("download", 16)} PDF</a>` : ""}
       ${f.estado === "publicada" && !esNC && creaFacturas(c) ? h`<a class="btn" href="/facturas/nueva?repetir=${f.id}">${ico("copy", 16)} Repetir</a>
         ${f.saldo > 0 && f.vence < hoyPanama() ? h`<a class="btn" href="/facturas/recordar?ids=${f.id}">${ico("bell", 16)} Recordar pago</a>` : ""}
         <form method="post" action="/facturas/${f.id}/enviar"><button class="btn btn-primario" data-ocupado="Enviando…">${ico("send", 16)} Enviar al cliente</button></form>` : ""}
@@ -357,8 +357,10 @@ facturas.get("/facturas/:id/imprimir", async (c) => {
   const f = await verFicha(c, c.req.param("id"));
   if (!f || f.estado === "borrador") return c.notFound();
   const e = c.get("marco").empresa;
-  return html(c, paginaSuelta(`${f.tipo === "nota_credito" ? "Nota de crédito" : "Factura"} ${f.numero}`, docFactura(e, f, { conLogo: true, volver: `/facturas/${f.id}` }), e.color_acento));
+  return html(c, paginaSuelta(`${f.tipo === "nota_credito" ? "Nota de crédito" : "Factura"} ${f.numero}`, docFactura(e, f, { conLogo: true, volver: `/facturas/${f.id}`, pdf: `/facturas/${f.id}/pdf` }), e.color_acento));
 });
+
+facturas.get("/facturas/:id/pdf", async (c) => bajarPdf(await correrAccion(c, "facturas.pdf", { id: c.req.param("id") })) ?? c.notFound());
 
 // ── Cobros ─────────────────────────────────────────────────────────────────
 type FilaCobro = Cobro & { cliente: string; factura_numero: string | null };

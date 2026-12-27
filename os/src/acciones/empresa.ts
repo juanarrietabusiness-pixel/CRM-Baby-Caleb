@@ -208,7 +208,8 @@ export const accionesEmpresa = [
     descripcion: "Minutos de inactividad antes de cerrar la sesión (5 a 240).",
     roles: ADMIN,
     escribe: true,
-    soloPanel: true,
+    sensible: true,
+    resumen: (e) => `Cerrar la sesión tras ${e.inactividad_min} minutos sin uso`,
     entrada: z.object({ inactividad_min: z.number().int().min(5).max(240) }),
     ejecutar: async (ctx, e, emp) => {
       const ajustes = { ...emp.ajustes, seguridad: { ...(emp.ajustes.seguridad ?? {}), inactividad_min: e.inactividad_min } };
